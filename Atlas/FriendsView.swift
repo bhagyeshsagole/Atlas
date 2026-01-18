@@ -188,10 +188,11 @@ struct FriendsView: View {
                             } else {
                                 Text("Send")
                                     .appFont(.body, weight: .semibold)
+                                    .responsivePill()
                             }
                         }
                         .foregroundStyle(isValidInput ? primaryColor : secondaryColor)
-                        .frame(width: 80, height: 44)
+                        .frame(minWidth: 60, maxWidth: 90, minHeight: 44)
                         .background(Color.white.opacity(isValidInput ? 0.12 : 0.06))
                         .cornerRadius(14)
                         .overlay(
@@ -359,19 +360,22 @@ struct FriendsView: View {
     private var leaderboardCard: some View {
         GlassCard(cornerRadius: AppStyle.glassCardCornerRadiusLarge, shadowRadius: AppStyle.glassShadowRadiusPrimary) {
             VStack(alignment: .leading, spacing: 12) {
-                HStack {
+                HStack(spacing: 10) {
                     Text("Leaderboard")
                         .appFont(.body, weight: .semibold)
                         .foregroundStyle(primaryColor)
-                    Spacer()
+                        .responsiveTitle()
+                        .compressFirst()
+                    Spacer(minLength: 8)
                     Picker("Metric", selection: $leaderboardMetric) {
                         ForEach(LeaderboardMetric.allCases) { metric in
                             Text(metric.rawValue).tag(metric)
                         }
                     }
                     .pickerStyle(.segmented)
-                    .frame(width: 200)
+                    .frame(minWidth: 140, maxWidth: 220)
                     .controlSize(.mini)
+                    .compressLast()
                 }
 
                 if friendsStore.friends.isEmpty {
@@ -532,6 +536,8 @@ private struct FriendRow: View {
                         Text(friend.username ?? friend.email)
                             .appFont(.body, weight: .semibold)
                             .foregroundStyle(primaryColor)
+                            .responsiveTitle()
+                            .compressFirst()
 
                         // Active indicator
                         if isActive {
@@ -547,9 +553,11 @@ private struct FriendRow: View {
                     Text(statusText)
                         .appFont(.footnote)
                         .foregroundStyle(secondaryColor)
+                        .responsiveCaption()
                 }
+                .compressFirst()
 
-                Spacer()
+                Spacer(minLength: 4)
 
                 // Nudge button (swipe alternative - always visible as icon)
                 Button {
@@ -599,18 +607,20 @@ private struct LeaderboardRow: View {
             Text("#\(rank)")
                 .appFont(.footnote, weight: .bold)
                 .foregroundStyle(isCurrentUser ? .white : .secondary)
-                .frame(width: 30, alignment: .leading)
+                .frame(minWidth: 24, alignment: .leading)
 
             Text(name)
                 .appFont(.body, weight: isCurrentUser ? .bold : .semibold)
                 .foregroundStyle(isCurrentUser ? .white : .primary)
-                .lineLimit(1)
+                .responsiveTitle()
+                .compressFirst()
 
-            Spacer()
+            Spacer(minLength: 8)
 
             Text(value)
                 .appFont(.body, weight: .semibold)
                 .foregroundStyle(isCurrentUser ? .white : .secondary)
+                .responsiveNumeric()
         }
         .padding(.vertical, 6)
         .padding(.horizontal, 10)

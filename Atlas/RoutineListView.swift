@@ -371,11 +371,14 @@ private struct GroupSectionCard: View {
                     Text(section.title)
                         .appFont(.title3, weight: .bold)
                         .foregroundStyle(.primary)
+                        .responsiveTitle()
                     Text("\(section.count) routines")
                         .appFont(.footnote, weight: .semibold)
                         .foregroundStyle(.secondary)
+                        .responsiveCaption()
                 }
-                Spacer()
+                .compressFirst()
+                Spacer(minLength: 8)
                 if section.isCoach == false {
                     Button(action: onAddRoutine) {
                         Image(systemName: "plus")
@@ -457,27 +460,29 @@ private struct RoutineRowCard: View {
                     Text(routine.name)
                         .appFont(.title3, weight: .semibold)
                         .foregroundStyle(.primary)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                    Spacer()
+                        .responsiveTitle()
+                        .compressFirst()
+                    Spacer(minLength: 8)
                     AtlasHeaderIconButton(systemName: "ellipsis", action: onMenu)
                 }
                 Text(routineOverviewText(routine))
                     .appFont(.footnote, weight: .semibold)
                     .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
+                    .responsiveCaption()
                 let tags = routineTags(routine)
                 if !tags.isEmpty {
-                    HStack(spacing: 8) {
-                        ForEach(tags, id: \.self) { tag in
-                            Text(tag)
-                                .appFont(.caption, weight: .semibold)
-                                .foregroundStyle(.primary)
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 6)
-                                .background(Capsule().fill(.white.opacity(0.08)))
-                                .overlay(Capsule().stroke(.white.opacity(0.15), lineWidth: 1))
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(tags, id: \.self) { tag in
+                                Text(tag)
+                                    .appFont(.caption, weight: .semibold)
+                                    .foregroundStyle(.primary)
+                                    .responsiveTag()
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 6)
+                                    .background(Capsule().fill(.white.opacity(0.08)))
+                                    .overlay(Capsule().stroke(.white.opacity(0.15), lineWidth: 1))
+                            }
                         }
                     }
                 }

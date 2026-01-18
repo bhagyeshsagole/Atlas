@@ -60,6 +60,8 @@ final class WorkoutSession {
     var durationSeconds: Int?
     var aiPostSummaryGeneratedAt: Date?
     var aiPostSummaryModel: String?
+    var updatedAt: Date = Date()
+    var deletedAt: Date?
     @Relationship(deleteRule: .cascade) var exercises: [ExerciseLog]
 
     init(
@@ -109,6 +111,8 @@ final class ExerciseLog {
     var name: String
     var orderIndex: Int
     var session: WorkoutSession?
+    var updatedAt: Date = Date()
+    var deletedAt: Date?
     @Relationship(deleteRule: .cascade) var sets: [SetLog]
 
     init(

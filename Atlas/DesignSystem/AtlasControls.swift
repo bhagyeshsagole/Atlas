@@ -166,9 +166,11 @@ struct AtlasPillButton: View {
                     Image(systemName: systemImage)
                         .symbolRenderingMode(.monochrome)
                         .font(.system(size: AppStyle.pillImageSize, weight: AppStyle.pillWeight))
+                        .flexibleShrink(minSize: 14)
                 }
                 Text(title)
                     .appFont(.pill, weight: .semibold)
+                    .responsivePill()
             }
             .foregroundStyle(.primary)
             .frame(maxWidth: .infinity, minHeight: AtlasControlTokens.pillHeightPrimary)
@@ -180,6 +182,7 @@ struct AtlasPillButton: View {
 
 /// Shared pill/card shell for rows (routines, settings rows, list cards).
 /// VISUAL TWEAK: Use `pillHeightRow`/`pillCornerRadius` to align all row pills.
+/// NOTE: Uses minHeight so rows can expand for Dynamic Type / wrapped text.
 struct AtlasRowPill<Content: View>: View {
     @ViewBuilder let content: Content
 
@@ -192,6 +195,7 @@ struct AtlasRowPill<Content: View>: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(AppStyle.glassContentPadding)
             .frame(minHeight: AtlasControlTokens.pillHeightRow, alignment: .leading)
+            .fixedSize(horizontal: false, vertical: true) // Allow vertical expansion
             .atlasGlassCard()
     }
 }

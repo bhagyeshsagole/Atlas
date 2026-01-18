@@ -408,7 +408,9 @@ struct WorkoutSessionView: View {
                                     Text(exercise.name)
                                         .appFont(.body, weight: .semibold)
                                         .foregroundStyle(.primary)
-                                    Spacer()
+                                        .responsiveTitle()
+                                        .compressFirst()
+                                    Spacer(minLength: 8)
                                     if let sets = loggedSets[exercise.id], sets.isEmpty == false {
                                         Circle()
                                             .fill(Color.green.opacity(0.8))
@@ -560,6 +562,7 @@ struct WorkoutSessionView: View {
             }
             Text(currentExercise.name)
                 .appFont(.title, weight: .semibold)
+                .responsiveTitle()
                 .frame(maxWidth: .infinity, alignment: .center)
                 .transaction { $0.animation = nil }
 
@@ -569,16 +572,14 @@ struct WorkoutSessionView: View {
                     Text("Primary: \(muscles.primary.joined(separator: ", "))")
                         .appFont(.caption, weight: .medium)
                         .foregroundStyle(.secondary.opacity(0.85))
-                        .lineLimit(1)
-                        .truncationMode(.tail)
+                        .responsiveCaption()
                         .frame(maxWidth: .infinity, alignment: .center)
                 }
                 if !muscles.secondary.isEmpty {
                     Text("Secondary: \(muscles.secondary.joined(separator: ", "))")
                         .appFont(.caption, weight: .medium)
                         .foregroundStyle(.secondary.opacity(0.85))
-                        .lineLimit(1)
-                        .truncationMode(.tail)
+                        .responsiveCaption()
                         .frame(maxWidth: .infinity, alignment: .center)
                 }
             }
@@ -652,7 +653,7 @@ struct WorkoutSessionView: View {
             Text(currentSuggestion?.techniqueTips ?? "Tips unavailable — continue logging.")
                 .appFont(.body, weight: .regular)
                 .foregroundStyle(.primary)
-                .fixedSize(horizontal: false, vertical: true)
+                .responsiveBody()
         }
     }
 
@@ -688,7 +689,7 @@ struct WorkoutSessionView: View {
             Text(thisSessionPlanText)
                 .appFont(.body, weight: .regular)
                 .foregroundStyle(.primary)
-                .fixedSize(horizontal: false, vertical: true)
+                .responsiveBody()
         }
     }
 
@@ -705,18 +706,21 @@ struct WorkoutSessionView: View {
                         Text("Last Set")
                             .appFont(.caption, weight: .bold)
                             .foregroundStyle(.secondary)
+                            .compressFirst()
                         if let tag = SetTag(rawValue: lastSet.tag) {
                             Text(tag.displayName)
                                 .appFont(.caption, weight: .bold)
+                                .responsiveTag()
                                 .padding(.horizontal, 8)
                                 .padding(.vertical, 4)
                                 .background(Capsule().fill(.white.opacity(0.08)))
                         }
                         Text("\(weightText(for: lastSet)) × \(lastSet.reps)")
                             .appFont(.body, weight: .semibold)
-                            .monospacedDigit()
+                            .responsiveNumeric()
                             .foregroundStyle(.primary)
-                        Spacer()
+                            .compressLast()
+                        Spacer(minLength: 4)
                         Image(systemName: "chevron.down")
                             .font(.footnote.weight(.bold))
                             .foregroundStyle(.secondary)

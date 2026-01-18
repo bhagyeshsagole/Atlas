@@ -12,12 +12,8 @@ struct PostWorkoutSummaryView: View {
 
     /// VISUAL TWEAK: Change `bodyLineSpacing` to make the text tighter/looser.
     private let bodyLineSpacing: CGFloat = 6
-    /// VISUAL TWEAK: Change `titleScale` to make routine name bigger/smaller.
-    private let titleScale: CGFloat = 1.0
     /// VISUAL TWEAK: Toggle `showsIndicators` to true if you ever want scroll bar back.
     private let showsIndicators: Bool = false
-    /// VISUAL TWEAK: Adjust `minScale` if text feels too tight.
-    private let minScale: CGFloat = 0.9
 
     init(sessionID: UUID, onDone: @escaping () -> Void = {}, loader: PostWorkoutSummaryLoader? = nil) {
         self.sessionID = sessionID
@@ -30,14 +26,11 @@ struct PostWorkoutSummaryView: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text(sessionTitle)
                     .appFont(.title, weight: .semibold)
-                    .scaleEffect(titleScale, anchor: .leading)
-                    .lineLimit(1)
-                    .minimumScaleFactor(minScale)
+                    .responsiveTitle()
                 Text(sessionDateText)
                     .appFont(.body, weight: .regular)
                     .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(minScale)
+                    .responsiveCaption()
             }
 
             ScrollView(.vertical, showsIndicators: showsIndicators) {

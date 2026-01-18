@@ -176,7 +176,7 @@ struct StatsView: View {
             HStack(spacing: 14) {
                 ForEach(store.dashboard.cards) { card in
                     TrendCardView(card: card)
-                        .frame(width: 220)
+                        .frame(minWidth: 180, maxWidth: 240)
                         .onTapGesture {
                             Haptics.playLightTap()
                             if let detail = store.dashboard.detail[card.metric] {
@@ -185,7 +185,7 @@ struct StatsView: View {
                         }
                 }
                 if store.dashboard.cards.isEmpty {
-                    GlassSkeleton(height: 140, width: 220)
+                    GlassSkeleton(height: 140, width: 200)
                 }
             }
             .padding(.vertical, 4)
@@ -392,14 +392,17 @@ private struct MuscleRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(muscle.muscle.displayName)
                     .appFont(.body, weight: .semibold)
+                    .responsiveTitle()
                 Text("\(muscle.latestSets) sets / wk")
                     .appFont(.caption, weight: .semibold)
                     .foregroundStyle(.secondary)
+                    .responsiveCaption()
             }
-            Spacer()
+            .compressFirst()
+            Spacer(minLength: 8)
             if muscle.weekly.isEmpty == false {
                 MiniLineChart(series: muscle.weekly, baseline: nil)
-                    .frame(width: 90, height: 48)
+                    .frame(minWidth: 60, maxWidth: 100, minHeight: 40, maxHeight: 48)
             }
         }
     }
@@ -416,13 +419,14 @@ private struct TrendCardView: View {
                         Text(card.title)
                             .appFont(.footnote, weight: .semibold)
                             .foregroundStyle(.secondary)
-                            .lineLimit(1)
+                            .responsiveCaption()
                         Text(card.primaryValue)
                             .appFont(.title3, weight: .bold)
                             .foregroundStyle(.primary)
-                            .lineLimit(1)
+                            .responsiveNumeric()
                     }
-                    Spacer()
+                    .compressFirst()
+                    Spacer(minLength: 8)
                     Image(systemName: arrowName(card.direction))
                         .font(.system(size: 16, weight: .semibold))
                         .foregroundStyle(card.direction == .down ? Color.red.opacity(0.8) : Color.green.opacity(0.9))
@@ -430,14 +434,16 @@ private struct TrendCardView: View {
                 Text(card.comparisonText)
                     .appFont(.footnote, weight: .semibold)
                     .foregroundStyle(.secondary)
+                    .responsiveCaption()
                 Text(card.streakText)
                     .appFont(.caption, weight: .semibold)
                     .foregroundStyle(.secondary)
+                    .responsiveCaption()
                 if let context = card.context {
                     Text(context)
                         .appFont(.caption, weight: .semibold)
                         .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                        .responsiveCaption()
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
