@@ -2,13 +2,19 @@ import SwiftUI
 
 struct AuthGateView: View {
     @EnvironmentObject private var authStore: AuthStore
+    @EnvironmentObject private var usernameStore: UsernameStore
 
     var body: some View {
         Group {
-            if authStore.isAuthenticated == false {
+            // Show splash while restoring session (prevents login flash on cold launch)
+            if authStore.isRestoring && !authStore.isAuthenticated {
+                SplashRestoreView()
+            } else if authStore.isAuthenticated == false {
                 AuthLandingView()
             } else if authStore.isProfileLoaded == false {
                 ProfileLoadingView()
+            } else if authStore.lastProfileRefreshSucceeded && (authStore.username?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true) {
+                UsernameCompletionView()
             } else if authStore.needsOnboarding {
                 TrainingProfileOnboardingView { }
             } else {
@@ -19,6 +25,12 @@ struct AuthGateView: View {
             authStore.startIfNeeded()
         }
         .atlasBackgroundTheme(.auth)
+        .onChange(of: authStore.username) { _, newValue in
+            if let newValue, newValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false {
+                usernameStore.username = newValue
+                usernameStore.dismissedPrompt = true
+            }
+        }
     }
 }
 
@@ -38,9 +50,126 @@ private struct ProfileLoadingView: View {
     }
 }
 
+private struct SplashRestoreView: View {
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.95)
+                .ignoresSafeArea()
+            VStack(spacing: 16) {
+                Text("Atlas")
+                    .font(.system(size: 42, weight: .bold, design: .rounded))
+                    .foregroundStyle(.primary.opacity(0.9))
+            }
+        }
+    }
+}
+
+private struct UsernameCompletionView: View {
+    @EnvironmentObject private var authStore: AuthStore
+    @EnvironmentObject private var usernameStore: UsernameStore
+    @State private var input: String = ""
+    @State private var statusText: String?
+    @State private var isSaving = false
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Complete your profile")
+                        .appFont(.brand)
+                        .foregroundStyle(.primary)
+                    Text("Choose a username to finish setup.")
+                        .appFont(.title3, weight: .semibold)
+                        .foregroundStyle(.primary)
+                        .opacity(0.9)
+                }
+
+                GlassInputRow(
+                    title: "Username",
+                    placeholder: "atlas_user",
+                    text: $input,
+                    icon: "person.fill",
+                    isSecure: false,
+                    keyboard: .asciiCapable,
+                    onSubmit: { Task { await save() } }
+                )
+
+                Button {
+                    Haptics.playLightTap()
+                    Task { await save() }
+                } label: {
+                    HStack {
+                        if isSaving { ProgressView().tint(.primary) }
+                        Text("Save Username")
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding()
+                    .atlasGlassCard()
+                }
+                .disabled(isSaving || !isValid)
+
+                if let statusText {
+                    Text(statusText)
+                        .appFont(.body)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.leading)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+
+                Spacer(minLength: 120)
+            }
+            .padding(.horizontal, AppStyle.screenHorizontalPadding)
+            .padding(.top, AppStyle.screenTopPadding + AppStyle.headerTopPadding)
+            .padding(.bottom, AppStyle.settingsBottomPadding)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .tint(.primary)
+        .atlasBackground()
+        .atlasBackgroundTheme(.auth)
+        .onAppear {
+            if let remote = authStore.username, remote.isEmpty == false {
+                input = remote
+            } else if usernameStore.hasUsername {
+                input = usernameStore.username
+            }
+        }
+    }
+
+    private var isValid: Bool {
+        let normalized = normalizedInput()
+        guard normalized.count >= 3 && normalized.count <= 20 else { return false }
+        return normalized.range(of: "^[a-z0-9_]+$", options: .regularExpression) != nil
+    }
+
+    private func normalizedInput() -> String {
+        input.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
+
+    @MainActor
+    private func save() async {
+        guard isSaving == false else { return }
+        guard isValid else {
+            statusText = "Usernames are 3–20 chars: a–z, 0–9, underscore."
+            return
+        }
+        isSaving = true
+        statusText = nil
+        let normalized = normalizedInput()
+        let errorMessage = await authStore.setUsername(normalized)
+        isSaving = false
+        if let errorMessage {
+            statusText = errorMessage
+        } else {
+            usernameStore.username = normalized
+            usernameStore.dismissedPrompt = true
+            statusText = "Saved!"
+        }
+    }
+}
+
 private struct AuthLandingView: View {
     @EnvironmentObject private var authStore: AuthStore
-    @State private var usernameInput: String = ""
+    @EnvironmentObject private var usernameStore: UsernameStore
     @State private var emailInput: String = ""
     @State private var passwordInput: String = ""
     @State private var status: Status?
@@ -85,7 +214,6 @@ private struct AuthLandingView: View {
                     }
 
                     VStack(spacing: 12) {
-                        GlassInputRow(title: "Username", placeholder: "atlas_user", text: $usernameInput, icon: "person.fill", isSecure: false, keyboard: .asciiCapable)
                         GlassInputRow(title: "Email", placeholder: "you@example.com", text: $emailInput, icon: "envelope.fill", isSecure: false, keyboard: .emailAddress)
                         GlassInputRow(title: "Password", placeholder: "••••••••", text: $passwordInput, icon: "lock.fill", isSecure: true, keyboard: .default, onSubmit: { Task { await signIn() } })
                     }
@@ -103,7 +231,7 @@ private struct AuthLandingView: View {
                             .padding()
                             .atlasGlassCard()
                         }
-                        .disabled(isWorking || !isFormValid)
+                        .disabled(isWorking || !isSignInValid)
 
                         Button {
                             Haptics.playLightTap()
@@ -115,19 +243,7 @@ private struct AuthLandingView: View {
                                 .atlasGlassCard()
                                 .opacity(0.9)
                         }
-                        .disabled(isWorking || !isFormValid)
-
-                        Button {
-                            Haptics.playLightTap()
-                            authStore.activateDemoMode()
-                        } label: {
-                            Text("Continue in Demo Mode")
-                                .frame(maxWidth: .infinity)
-                                .padding()
-                                .atlasGlassCard()
-                                .opacity(0.85)
-                        }
-                        .disabled(isWorking)
+                        .disabled(isWorking || !isSignUpValid)
                     }
 
                     if let status {
@@ -148,10 +264,14 @@ private struct AuthLandingView: View {
         .atlasBackground()
     }
 
-    private var isFormValid: Bool {
-        usernameInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false &&
+    private var isSignInValid: Bool {
         emailInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false &&
         passwordInput.isEmpty == false
+    }
+
+    private var isSignUpValid: Bool {
+        emailInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false &&
+        passwordInput.count >= 6
     }
 
     @MainActor
@@ -184,11 +304,14 @@ private struct AuthLandingView: View {
         status = nil
         defer { isWorking = false }
 
-        let errorMessage = await authStore.signUp(email: emailInput, password: passwordInput, username: usernameInput)
+        let errorMessage = await authStore.signUp(email: emailInput, password: passwordInput)
         if let errorMessage {
             status = .error(errorMessage)
         } else {
             status = .success("Check your email and verify account, then sign in.")
+            if authStore.username?.isEmpty == false, let name = authStore.username {
+                usernameStore.username = name
+            }
         }
     }
 

@@ -252,7 +252,7 @@ struct ReviewRoutineView: View {
             let safeBody = body ?? ""
             let base = SupabaseConfig.url?.absoluteString ?? "unknown Supabase URL"
             if status == 403 {
-                return "Sign in required to use AI. (HTTP 403) \(safeBody)"
+                return "AI blocked by server policy (HTTP 403). \(safeBody)"
             } else if status == 500 {
                 return "Edge function deployed but crashing (HTTP 500) at \(base)/functions/v1/\(AIProxy.functionName). \(safeBody)"
             }

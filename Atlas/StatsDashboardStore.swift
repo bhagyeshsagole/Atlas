@@ -54,6 +54,11 @@ final class StatsDashboardStore: ObservableObject {
     }
 
     func updateSessions(_ sessions: [WorkoutSession]) {
+        #if DEBUG
+        let endedCount = sessions.filter { $0.endedAt != nil && $0.totalSets > 0 }.count
+        print("[STATS] StatsDashboardStore.updateSessions total=\(sessions.count) ended=\(endedCount)")
+        #endif
+        cache.removeAll()
         self.sessions = sessions.map { session in
             let exercises = session.exercises.map { exercise in
                 ExerciseData(
@@ -123,6 +128,10 @@ final class StatsDashboardStore: ObservableObject {
                 )
             }.value
 
+            #if DEBUG
+            let workload = result.workload
+            print("[STATS] timeframe=\(selectedRange.rawValue) total_sets=\(workload.totalSets) warmup_sets=\(workload.warmupSets) total_volume=\(Int(workload.totalVolumeKg)) warmup_volume=\(Int(workload.warmupVolumeKg))")
+            #endif
             self.dashboard = result
             self.cache[key] = (Date(), result)
             self.isLoading = false

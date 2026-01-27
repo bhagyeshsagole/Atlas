@@ -37,6 +37,10 @@ final class StatsStore: ObservableObject {
     }
 
     func updateSessions(_ sessions: [WorkoutSession]) {
+        #if DEBUG
+        let endedCount = sessions.filter { $0.endedAt != nil && $0.totalSets > 0 }.count
+        print("[STATS] StatsStore.updateSessions total=\(sessions.count) ended=\(endedCount)")
+        #endif
         latestSessions = sessions
         recomputeAll()
     }
@@ -64,7 +68,7 @@ final class StatsStore: ObservableObject {
 
     private func computeMetrics(for lens: StatsLens, sessions: [WorkoutSession], now: Date) -> (StatsMetrics, Int) {
         let filtered = filter(sessions: sessions, for: lens, now: now)
-        let workload = computeWorkload(from: filtered)
+        let workload = computeWorkload(from: filtered, lens: lens)
         let muscle = computeMuscleScores(for: lens, sessions: filtered)
         let coach = computeCoach(from: sessions, now: now)
         let metrics = StatsMetrics(lens: lens, muscle: muscle, workload: workload, coach: coach)
@@ -74,6 +78,8 @@ final class StatsStore: ObservableObject {
     private func filter(sessions: [WorkoutSession], for lens: StatsLens, now: Date) -> [WorkoutSession] {
         let calendar = DateRanges.isoCalendar()
         return sessions.filter { session in
+            guard session.isHidden == false else { return false }
+            guard session.deletedAt == nil else { return false }
             guard let ended = session.endedAt, session.totalSets > 0 else { return false }
             switch lens {
             case .all:
@@ -90,16 +96,58 @@ final class StatsStore: ObservableObject {
         }
     }
 
-    private func computeWorkload(from sessions: [WorkoutSession]) -> WorkloadSummary {
+    private func computeWorkload(from sessions: [WorkoutSession], lens: StatsLens) -> WorkloadSummary {
         var volume: Double = 0
         var sets: Int = 0
         var reps: Int = 0
+        var warmupSets: Int = 0
+        var warmupVolume: Double = 0
+        var workingSets: Int = 0
+        var workingVolume: Double = 0
+
         for session in sessions {
-            volume += session.volumeKg
-            sets += session.totalSets
-            reps += session.totalReps
+            // Check if session has exercises with sets (full graph available)
+            let hasFullGraph = session.exercises.contains { exercise in
+                exercise.sets.contains { $0.deletedAt == nil }
+            }
+
+            if hasFullGraph {
+                // Normal path: iterate exercises/sets for detailed stats
+                for exercise in session.exercises {
+                    for set in exercise.sets where set.deletedAt == nil {
+                        let isWarmup = SetTag(rawValue: set.tagRaw) == .W
+                        let setVolume = (set.weightKg ?? 0) * Double(set.reps)
+                        if set.reps > 0 {
+                            if isWarmup {
+                                warmupSets += 1
+                                warmupVolume += setVolume
+                            } else {
+                                workingSets += 1
+                                workingVolume += setVolume
+                            }
+                            sets += 1
+                            reps += set.reps
+                            volume += setVolume
+                        }
+                    }
+                }
+            } else if session.totalSets > 0 {
+                // FALLBACK: session exists but exercises/sets missing (partial sync)
+                // Use session-level totals to avoid blank stats
+                #if DEBUG
+                print("[STATS][FALLBACK] session=\(session.id) using session-level totals: sets=\(session.totalSets) reps=\(session.totalReps) volumeKg=\(session.volumeKg)")
+                #endif
+                sets += session.totalSets
+                reps += session.totalReps
+                volume += session.volumeKg
+                workingSets += session.totalSets  // Assume all working sets (conservative)
+                workingVolume += session.volumeKg
+            }
         }
-        return WorkloadSummary(volume: volume, sets: sets, reps: reps)
+        #if DEBUG
+        print("[STATS] timeframe=\(lens.rawValue) total_sets=\(sets) warmup_sets=\(warmupSets) total_volume=\(Int(volume)) warmup_volume=\(Int(warmupVolume))")
+        #endif
+        return WorkloadSummary(volume: volume, sets: sets, reps: reps, warmupSets: warmupSets, warmupVolume: warmupVolume, workingSets: workingSets, workingVolume: workingVolume)
     }
 
     private func computeMuscleScores(for lens: StatsLens, sessions: [WorkoutSession]) -> [MuscleGroup: BucketScore] {

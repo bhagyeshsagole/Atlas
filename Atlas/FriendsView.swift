@@ -4,21 +4,14 @@ struct FriendsView: View {
     @EnvironmentObject private var authStore: AuthStore
     @EnvironmentObject private var friendsStore: FriendsStore
     @EnvironmentObject private var usernameStore: UsernameStore
+    @EnvironmentObject private var syncService: SyncService
     @State private var usernameInput: String = ""
-    @State private var leaderboardMetric: LeaderboardMetric = .streak
     @State private var isSendingRequest: Bool = false
     @State private var showShareSheet: Bool = false
     @State private var showCopiedToast: Bool = false
+    @FocusState private var isInputFocused: Bool
     private let primaryColor = Color.white
     private let secondaryColor = Color.white.opacity(0.72)
-
-    enum LeaderboardMetric: String, CaseIterable, Identifiable {
-        case streak = "Streak"
-        case weeklyVolume = "Volume"
-        case sessions = "Sessions"
-
-        var id: String { rawValue }
-    }
 
     var body: some View {
         ZStack {
@@ -38,6 +31,10 @@ struct FriendsView: View {
                 .padding(.horizontal, AppStyle.screenHorizontalPadding)
                 .padding(.top, AppStyle.screenTopPadding + AppStyle.headerTopPadding)
                 .padding(.bottom, AppStyle.settingsBottomPadding)
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .onTapGesture {
+                isInputFocused = false
             }
 
             // Toast overlay
@@ -160,6 +157,7 @@ struct FriendsView: View {
                         .foregroundStyle(primaryColor)
                         .tint(primaryColor)
                         .appFont(.body, weight: .regular)
+                        .focused($isInputFocused)
                         .padding(.horizontal, 14)
                         .frame(height: 44)
                         .background(Color.white.opacity(0.06))
@@ -313,72 +311,120 @@ struct FriendsView: View {
                             .appFont(.caption)
                             .foregroundStyle(secondaryColor.opacity(0.7))
                     }
+                    .onAppear {
+                        #if DEBUG
+                        print("[FRIENDS][VIEW] RENDER_BRANCH=empty friends.count=\(friendsStore.friends.count) isLoading=\(friendsStore.isLoading)")
+                        #endif
+                    }
                 } else {
                     VStack(spacing: 10) {
                         ForEach(friendsStore.friends) { friend in
                             FriendRow(
                                 friend: friend,
+                                title: friendTitle(friend),
                                 initials: initials(for: friend),
-                                statusText: friendStatusText(friend: friend),
-                                isActive: isRecentlyActive(friend: friend)
+                                statusText: friendStatusText(friend: friend)
                             )
                         }
+                    }
+                    .onAppear {
+                        #if DEBUG
+                        print("[FRIENDS][VIEW] RENDER_BRANCH=list friends.count=\(friendsStore.friends.count)")
+                        #endif
                     }
                 }
             }
         }
     }
 
-    private func friendStatusText(friend: AtlasFriend) -> String {
-        if isRecentlyActive(friend: friend) {
-            return "Active"
+    private func friendTitle(_ friend: AtlasFriend) -> String {
+        if let username = friend.username, username.isEmpty == false {
+            return "@\(username)"
         }
-        if let date = friend.createdAt {
-            let formatted = date.formatted(.dateTime.month().day())
-            return "Last workout \(formatted)"
-        }
-        return "No workouts yet"
+        return "Friend \(friend.id.prefix(4))"
     }
 
-    private func isRecentlyActive(friend: AtlasFriend) -> Bool {
-        guard let date = friend.createdAt else { return false }
-        let twoDaysAgo = Calendar.current.date(byAdding: .day, value: -2, to: Date()) ?? Date()
-        return date >= twoDaysAgo
+    private func friendStatusText(friend: AtlasFriend) -> String {
+        let lastPart: String
+        if let last = friend.lastWorkoutAt {
+            let formatted = last.formatted(.dateTime.month().day())
+            lastPart = "last \(formatted)"
+        } else {
+            lastPart = "no recent workouts"
+        }
+        if let count = friend.workouts7d, count > 0 {
+            return "\(count) in 7d · \(lastPart)"
+        }
+        return lastPart
+    }
+
+    private var leaderboardEntries: [AtlasFriend] {
+        friendsStore.leaderboardEntries()
+    }
+
+    private func leaderboardValue(for friend: AtlasFriend) -> String {
+        let count = friend.workouts7d ?? 0
+        return "\(count) in 7d"
+    }
+
+    private func leaderboardDetail(for friend: AtlasFriend) -> String {
+        if let last = friend.lastWorkoutAt {
+            return "last \(last.formatted(.dateTime.month().day()))"
+        }
+        return "no recent workout"
     }
 
     private func initials(for friend: AtlasFriend) -> String {
-        let base = friend.username ?? friend.email
+        let base = friend.username ?? "??"
         let comps = base.split(separator: " ")
         if comps.count >= 2 {
             return "\(comps[0].first.map(String.init) ?? "")\(comps[1].first.map(String.init) ?? "")"
         }
-        return base.prefix(2).uppercased()
+        return base
+            .replacingOccurrences(of: "@", with: "")
+            .prefix(2)
+            .uppercased()
     }
 
-    // MARK: - Leaderboard Card (Batch 4: better empty state)
+    // MARK: - Leaderboard Card (3-mode: Volume/Sessions/Streak)
+
+    private var sortedLeaderboardEntries: [LeaderboardEntry] {
+        friendsStore.sortedLeaderboard()
+    }
 
     private var leaderboardCard: some View {
         GlassCard(cornerRadius: AppStyle.glassCardCornerRadiusLarge, shadowRadius: AppStyle.glassShadowRadiusPrimary) {
             VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 10) {
+                HStack {
                     Text("Leaderboard")
                         .appFont(.body, weight: .semibold)
                         .foregroundStyle(primaryColor)
                         .responsiveTitle()
-                        .compressFirst()
-                    Spacer(minLength: 8)
-                    Picker("Metric", selection: $leaderboardMetric) {
-                        ForEach(LeaderboardMetric.allCases) { metric in
-                            Text(metric.rawValue).tag(metric)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                    .frame(minWidth: 140, maxWidth: 220)
-                    .controlSize(.mini)
-                    .compressLast()
+
+                    Spacer()
+
+                    // 7D pill
+                    Text("7D")
+                        .appFont(.caption, weight: .bold)
+                        .foregroundStyle(secondaryColor)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(Capsule().fill(Color.white.opacity(0.08)))
                 }
 
-                if friendsStore.friends.isEmpty {
+                // Mode segmented control
+                leaderboardModeSelector
+
+                if let lbError = friendsStore.leaderboardError {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Leaderboards unavailable")
+                            .appFont(.footnote, weight: .semibold)
+                            .foregroundStyle(.yellow)
+                        Text(lbError)
+                            .appFont(.caption)
+                            .foregroundStyle(secondaryColor.opacity(0.8))
+                    }
+                } else if sortedLeaderboardEntries.isEmpty {
                     VStack(alignment: .leading, spacing: 6) {
                         Text("Add friends to compete")
                             .appFont(.footnote)
@@ -389,21 +435,11 @@ struct FriendsView: View {
                     }
                 } else {
                     VStack(spacing: 8) {
-                        LeaderboardRow(
-                            rank: 1,
-                            name: "You",
-                            value: leaderboardValueForSelf(),
-                            metric: leaderboardMetric,
-                            isCurrentUser: true
-                        )
-
-                        ForEach(Array(friendsStore.friends.prefix(5).enumerated()), id: \.element.id) { index, friend in
-                            LeaderboardRow(
-                                rank: index + 2,
-                                name: friend.username ?? friend.email.prefix(10).description,
-                                value: "—",
-                                metric: leaderboardMetric,
-                                isCurrentUser: false
+                        ForEach(Array(sortedLeaderboardEntries.enumerated()), id: \.element.id) { index, entry in
+                            LeaderboardEntryRow(
+                                rank: index + 1,
+                                entry: entry,
+                                mode: friendsStore.leaderboardMode
                             )
                         }
                     }
@@ -412,11 +448,28 @@ struct FriendsView: View {
         }
     }
 
-    private func leaderboardValueForSelf() -> String {
-        switch leaderboardMetric {
-        case .streak: return "—"
-        case .weeklyVolume: return "—"
-        case .sessions: return "—"
+    private var leaderboardModeSelector: some View {
+        HStack(spacing: 6) {
+            ForEach(LeaderboardMode.allCases, id: \.self) { mode in
+                Button {
+                    Haptics.playLightTap()
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        friendsStore.leaderboardMode = mode
+                    }
+                    Task { await friendsStore.refreshLeaderboard() }
+                } label: {
+                    Text(mode.rawValue)
+                        .appFont(.caption, weight: .semibold)
+                        .foregroundStyle(friendsStore.leaderboardMode == mode ? primaryColor : secondaryColor)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(
+                            Capsule().fill(Color.white.opacity(friendsStore.leaderboardMode == mode ? 0.15 : 0.06))
+                        )
+                }
+                .buttonStyle(.plain)
+            }
+            Spacer()
         }
     }
 
@@ -431,7 +484,7 @@ struct FriendsView: View {
                     .foregroundStyle(secondaryColor)
                 Button {
                     Haptics.playLightTap()
-                    Task { await authStore.signOut() }
+                    Task { await authStore.signOutAndWipe(syncService: syncService) }
                 } label: {
                     Text("Go to Sign In")
                         .frame(maxWidth: .infinity)
@@ -449,6 +502,9 @@ struct FriendsView: View {
         guard username.isEmpty == false else { return }
 
         Haptics.playLightTap()
+        // Dismiss keyboard immediately when send is tapped
+        isInputFocused = false
+        dismissKeyboard()
         isSendingRequest = true
 
         Task {
@@ -458,7 +514,6 @@ struct FriendsView: View {
                 if friendsStore.lastErrorMessage == nil && friendsStore.uiError == nil && friendsStore.errorMessage == nil {
                     Haptics.playMediumTap()
                     usernameInput = ""
-                    dismissKeyboard()
                 } else {
                     Haptics.playHeavyImpact()
                 }
@@ -484,8 +539,14 @@ struct FriendsView: View {
 
     @MainActor
     private func refreshIfReady() async {
+        #if DEBUG
+        print("[FRIENDS][VIEW] refreshIfReady isReadyForFriends=\(authStore.isReadyForFriends)")
+        #endif
         if authStore.isReadyForFriends {
             await friendsStore.refreshAll()
+            #if DEBUG
+            print("[FRIENDS][VIEW] AFTER_REFRESH friends=\(friendsStore.friends.count) isLoading=\(friendsStore.isLoading) leaderboardError=\(friendsStore.leaderboardError ?? "nil")")
+            #endif
         } else {
             setNotReadyMessage()
         }
@@ -508,11 +569,9 @@ struct FriendsView: View {
 
 private struct FriendRow: View {
     let friend: AtlasFriend
+    let title: String
     let initials: String
     let statusText: String
-    let isActive: Bool
-
-    @State private var showNudgeSheet: Bool = false
 
     private let primaryColor = Color.white
     private let secondaryColor = Color.white.opacity(0.72)
@@ -533,22 +592,11 @@ private struct FriendRow: View {
                 // Name and status
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 6) {
-                        Text(friend.username ?? friend.email)
+                        Text(title)
                             .appFont(.body, weight: .semibold)
                             .foregroundStyle(primaryColor)
                             .responsiveTitle()
                             .compressFirst()
-
-                        // Active indicator
-                        if isActive {
-                            Text("Active")
-                                .appFont(.caption, weight: .semibold)
-                                .foregroundStyle(.green)
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 2)
-                                .background(Color.green.opacity(0.15))
-                                .cornerRadius(4)
-                        }
                     }
                     Text(statusText)
                         .appFont(.footnote)
@@ -559,20 +607,6 @@ private struct FriendRow: View {
 
                 Spacer(minLength: 4)
 
-                // Nudge button (swipe alternative - always visible as icon)
-                Button {
-                    Haptics.playLightTap()
-                    showNudgeSheet = true
-                } label: {
-                    Image(systemName: "hand.wave")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(secondaryColor)
-                        .frame(width: 32, height: 32)
-                        .background(Color.white.opacity(0.06))
-                        .cornerRadius(8)
-                }
-                .buttonStyle(.plain)
-
                 Image(systemName: "chevron.right")
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(secondaryColor)
@@ -582,25 +616,17 @@ private struct FriendRow: View {
         }
         .buttonStyle(.plain)
         .simultaneousGesture(TapGesture().onEnded { Haptics.playLightTap() })
-        .sheet(isPresented: $showNudgeSheet) {
-            ShareSheet(items: [nudgeMessage])
-        }
-    }
-
-    private var nudgeMessage: String {
-        let name = friend.username ?? friend.email.prefix(10).description
-        return "Hey \(name)! Get your workout in today. Let's keep the streak going!"
     }
 }
 
-// MARK: - Leaderboard Row
+// MARK: - Leaderboard Row (Legacy)
 
 private struct LeaderboardRow: View {
     let rank: Int
     let name: String
     let value: String
-    let metric: FriendsView.LeaderboardMetric
     let isCurrentUser: Bool
+    let detail: String?
 
     var body: some View {
         HStack(spacing: 12) {
@@ -609,11 +635,19 @@ private struct LeaderboardRow: View {
                 .foregroundStyle(isCurrentUser ? .white : .secondary)
                 .frame(minWidth: 24, alignment: .leading)
 
-            Text(name)
-                .appFont(.body, weight: isCurrentUser ? .bold : .semibold)
-                .foregroundStyle(isCurrentUser ? .white : .primary)
-                .responsiveTitle()
-                .compressFirst()
+            VStack(alignment: .leading, spacing: 2) {
+                Text(name)
+                    .appFont(.body, weight: isCurrentUser ? .bold : .semibold)
+                    .foregroundStyle(isCurrentUser ? .white : .primary)
+                    .responsiveTitle()
+                    .compressFirst()
+                if let detail {
+                    Text(detail)
+                        .appFont(.caption, weight: .semibold)
+                        .foregroundStyle(.secondary)
+                        .responsiveCaption()
+                }
+            }
 
             Spacer(minLength: 8)
 
@@ -625,6 +659,89 @@ private struct LeaderboardRow: View {
         .padding(.vertical, 6)
         .padding(.horizontal, 10)
         .background(isCurrentUser ? Color.white.opacity(0.1) : Color.clear)
+        .cornerRadius(8)
+    }
+}
+
+// MARK: - Leaderboard Entry Row (RPC-backed with 3 modes)
+
+private struct LeaderboardEntryRow: View {
+    let rank: Int
+    let entry: LeaderboardEntry
+    let mode: LeaderboardMode
+    @AppStorage("weightUnit") private var weightUnit: String = "kg"
+
+    private var preferredUnit: WorkoutUnits {
+        WorkoutUnits(from: weightUnit)
+    }
+
+    private var displayName: String {
+        if let username = entry.username, !username.isEmpty {
+            return entry.isMe ? "You (@\(username))" : "@\(username)"
+        }
+        return entry.isMe ? "You" : "Friend \(entry.id.prefix(4))"
+    }
+
+    private var valueText: String {
+        switch mode {
+        case .volume:
+            return formatVolume(entry.value)
+        case .sessions:
+            return "\(Int(entry.value)) sessions"
+        case .streak:
+            return "\(Int(entry.value))d streak"
+        }
+    }
+
+    private var detailText: String {
+        switch mode {
+        case .volume:
+            return formatVolume(entry.value)
+        case .sessions:
+            return "\(Int(entry.value)) sessions"
+        case .streak:
+            return "\(Int(entry.value))d streak"
+        }
+    }
+
+    private func formatVolume(_ kg: Double) -> String {
+        let displayValue = preferredUnit == .lb ? kg * WorkoutSessionFormatter.kgToLb : kg
+        let unitLabel = preferredUnit.label
+        if displayValue >= 1000 {
+            return String(format: "%.1fk %@", displayValue / 1000, unitLabel)
+        }
+        return String(format: "%.0f %@", displayValue, unitLabel)
+    }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Text("#\(rank)")
+                .appFont(.footnote, weight: .bold)
+                .foregroundStyle(entry.isMe ? .white : .secondary)
+                .frame(minWidth: 24, alignment: .leading)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(displayName)
+                    .appFont(.body, weight: entry.isMe ? .bold : .semibold)
+                    .foregroundStyle(entry.isMe ? .white : .primary)
+                    .responsiveTitle()
+                    .compressFirst()
+                Text(detailText)
+                    .appFont(.caption, weight: .semibold)
+                    .foregroundStyle(.secondary)
+                    .responsiveCaption()
+            }
+
+            Spacer(minLength: 8)
+
+            Text(valueText)
+                .appFont(.body, weight: .semibold)
+                .foregroundStyle(entry.isMe ? .white : .secondary)
+                .responsiveNumeric()
+        }
+        .padding(.vertical, 6)
+        .padding(.horizontal, 10)
+        .background(entry.isMe ? Color.white.opacity(0.1) : Color.clear)
         .cornerRadius(8)
     }
 }

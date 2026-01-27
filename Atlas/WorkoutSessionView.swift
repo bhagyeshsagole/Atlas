@@ -77,6 +77,12 @@ struct WorkoutSessionView: View {
         var tag: String = "S"
     }
 
+    struct NoteEditorTarget: Identifiable {
+        let id = UUID()
+        let exerciseName: String
+        let initialText: String
+    }
+
     enum Field {
         case weight
         case reps
@@ -89,6 +95,7 @@ struct WorkoutSessionView: View {
     @Environment(\.openURL) private var openURL
     @EnvironmentObject private var historyStore: HistoryStore
     @EnvironmentObject private var routineStore: RoutineStore
+    @EnvironmentObject private var notesStore: ExerciseNotesStore
     @AppStorage("weightUnit") private var weightUnit: String = "lb"
 
     @State private var exerciseIndex: Int = 0 // Tracks which exercise the user is editing.
@@ -135,6 +142,8 @@ struct WorkoutSessionView: View {
     @State private var isEnding = false
     @State private var showSetHistorySheet = false
     @State private var showJumpSheet = false
+    @State private var showNotesSheet = false
+    @State private var noteEditorTarget: NoteEditorTarget?
     @State private var sheetLastSessionSets: [SetLog] = []
     @State private var sheetLastSessionDate: Date? = nil
     @State private var sheetBestRecentSet: SetLog? = nil
@@ -187,6 +196,19 @@ struct WorkoutSessionView: View {
         .sheet(isPresented: $showTimerSheet) { timerSheet }
         .sheet(isPresented: $showNewWorkoutSheet) { newWorkoutSheet }
         .sheet(isPresented: $showJumpSheet) { jumpSheet }
+        .sheet(isPresented: $showNotesSheet) { notesSheet }
+        .sheet(item: $noteEditorTarget) { target in
+            ExerciseNoteEditor(
+                exerciseName: target.exerciseName,
+                initialText: target.initialText,
+                onSave: { text in
+                    saveNote(for: target.exerciseName, text: text)
+                },
+                onDelete: {
+                    notesStore.deleteNote(for: target.exerciseName)
+                }
+            )
+        }
         .toolbar { sessionToolbar }
         .onReceive(timer) { _ in
             guard let remaining = timerRemaining, remaining >= 0 else { return }
@@ -455,6 +477,16 @@ struct WorkoutSessionView: View {
         .presentationDetents([.medium, .large])
     }
 
+    @ViewBuilder private var notesSheet: some View {
+        ExerciseNotesSheet(
+            sessionExercises: sessionExerciseNames,
+            onSelect: { name in
+                showNotesSheet = false
+                presentNoteEditor(for: name)
+            }
+        )
+    }
+
     private func removeExerciseFromSession(_ exercise: SessionExercise) {
         // Only allow removal if no sets have been logged
         guard loggedSets[exercise.id]?.isEmpty ?? true else { return }
@@ -526,6 +558,22 @@ struct WorkoutSessionView: View {
                 }
                 .buttonStyle(.plain)
 
+                // Notes pill - opens notes sheet
+                Button {
+                    Haptics.playLightTap()
+                    showNotesSheet = true
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "square.and.pencil")
+                        Text("Notes")
+                    }
+                    .appFont(.footnote, weight: .semibold)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(Capsule().fill(Color.white.opacity(0.08)))
+                }
+                .buttonStyle(.plain)
+
                 // Add pill - adds new exercise to session
                 Button {
                     Haptics.playLightTap()
@@ -534,7 +582,7 @@ struct WorkoutSessionView: View {
                 } label: {
                     HStack(spacing: 6) {
                         Image(systemName: "plus")
-                        Text("Add")
+                        Text("Add Workout")
                     }
                     .appFont(.footnote, weight: .semibold)
                     .padding(.horizontal, 10)
@@ -583,6 +631,8 @@ struct WorkoutSessionView: View {
                         .frame(maxWidth: .infinity, alignment: .center)
                 }
             }
+
+            exerciseNoteCard
 
             GlassCard {
                 ScrollView {
@@ -644,6 +694,46 @@ struct WorkoutSessionView: View {
                 }
             }
         }
+    }
+
+    private var exerciseNoteCard: some View {
+        let _ = notesStore.refreshToken
+        let note = notesStore.note(for: currentExercise.name)
+        let preview = note?.noteText.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return Button {
+            Haptics.playLightTap()
+            presentNoteEditor(for: currentExercise.name)
+        } label: {
+            AtlasRowPill {
+                HStack(alignment: .top, spacing: 12) {
+                    Image(systemName: preview.isEmpty ? "square.and.pencil" : "pencil.and.list.clipboard")
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundStyle(.primary)
+                        .padding(8)
+                        .background(Circle().fill(Color.white.opacity(0.08)))
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Exercise Note")
+                            .appFont(.caption, weight: .bold)
+                            .foregroundStyle(.secondary)
+                        if preview.isEmpty {
+                            Text("Add note")
+                                .appFont(.body, weight: .semibold)
+                                .foregroundStyle(.primary)
+                        } else {
+                            Text(preview)
+                                .appFont(.body, weight: .regular)
+                                .foregroundStyle(.primary)
+                                .lineLimit(2)
+                        }
+                    }
+                    Spacer(minLength: 8)
+                    Image(systemName: "chevron.right")
+                        .font(.footnote.weight(.bold))
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+        .buttonStyle(.plain)
     }
 
     private var coachingSection: some View {
@@ -824,6 +914,18 @@ struct WorkoutSessionView: View {
         sessionExercises[exerciseIndex]
     }
 
+    private var sessionExerciseNames: [String] {
+        var seen = Set<String>()
+        var names: [String] = []
+        for exercise in sessionExercises {
+            let key = ExerciseKeyNormalizer.normalize(exercise.name)
+            if seen.insert(key).inserted {
+                names.append(exercise.name)
+            }
+        }
+        return names
+    }
+
     private var currentSuggestion: RoutineAIService.ExerciseSuggestion? {
         suggestions[currentExercise.id]
     }
@@ -871,7 +973,7 @@ struct WorkoutSessionView: View {
         return "Warmup: light × 8–12 reps\nWorking: 3–4 sets × 6–10 reps."
     }
 
-    private func addSet(weightKgOverride: Double? = nil, repsOverride: Int? = nil, tagOverride: SetTag? = nil, enteredUnitOverride: WorkoutUnits? = nil) {
+    private func addSet(weightKgOverride: Double? = nil, repsOverride: Int? = nil, tagOverride: SetTag? = nil, enteredUnitOverride: WorkoutUnits? = nil, enteredWeightOverride: Double? = nil) {
         guard !isAddingSet else { return }
         let reps: Int
         if let repsOverride {
@@ -883,15 +985,19 @@ struct WorkoutSessionView: View {
         }
 
         let weightKg: Double?
+        let enteredWeight: Double?
         if let weightKgOverride {
             weightKg = weightKgOverride
+            enteredWeight = enteredWeightOverride
         } else {
             let trimmedWeight = setDraft.weight.trimmingCharacters(in: .whitespacesAndNewlines)
             let parsedWeight = Double(trimmedWeight)
             if let parsedWeight {
                 weightKg = preferredUnit == .kg ? parsedWeight : parsedWeight / WorkoutSessionFormatter.kgToLb
+                enteredWeight = parsedWeight  // Store exactly what user entered
             } else {
                 weightKg = nil
+                enteredWeight = nil
             }
         }
 
@@ -912,7 +1018,8 @@ struct WorkoutSessionView: View {
             tag: tag,
             weightKg: weightKg,
             reps: reps,
-            enteredUnit: enteredUnit
+            enteredUnit: enteredUnit,
+            enteredWeight: enteredWeight
         )
 
         if let exerciseLog = session.exercises.first(where: { $0.orderIndex == currentExercise.orderIndex }) {
@@ -949,7 +1056,8 @@ struct WorkoutSessionView: View {
             routineId: routine.id,
             routineTitle: routine.name,
             exercises: exerciseNames,
-            routineTemplateId: routine.id
+            routineTemplateId: routine.id,
+            weightUnit: preferredUnit
         )
         session = started
         activeSessionID = started.id
@@ -1128,6 +1236,15 @@ struct WorkoutSessionView: View {
         let totalSets = newLoggedSets.values.reduce(0) { $0 + $1.count }
         print("[SESSION][RELOAD] refetched session id=\(sessionID) exercises=\(freshSession.exercises.count) totalSets=\(totalSets)")
         #endif
+    }
+
+    private func presentNoteEditor(for exerciseName: String) {
+        let existing = notesStore.note(for: exerciseName)?.noteText ?? ""
+        noteEditorTarget = NoteEditorTarget(exerciseName: exerciseName, initialText: existing)
+    }
+
+    private func saveNote(for exerciseName: String, text: String) {
+        _ = notesStore.upsertNote(exerciseName: exerciseName, text: text)
     }
 
     private func cleanExerciseName(_ raw: String) async -> String {
@@ -1475,6 +1592,8 @@ private struct SetLogSheetView: View {
     let config = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)
     let container = try! ModelContainer(for: schema, configurations: config)
     let context = ModelContext(container)
+    let routineStore = RoutineStore(storageURL: FileManager.default.temporaryDirectory.appendingPathComponent("preview_routines.json"))
+    let notesStore = ExerciseNotesStore(modelContext: context, syncService: nil, userIdProvider: { UUID() })
     NavigationStack {
         WorkoutSessionView(
             routine: Routine(
@@ -1490,6 +1609,8 @@ private struct SetLogSheetView: View {
         )
         .environment(\.modelContext, context)
         .environmentObject(HistoryStore(modelContext: context))
+        .environmentObject(routineStore)
+        .environmentObject(notesStore)
     }
     .modelContainer(container)
 }

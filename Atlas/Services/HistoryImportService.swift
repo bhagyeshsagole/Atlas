@@ -184,9 +184,11 @@ final class HistoryImportService {
     }
 
     /// Import parsed sessions to SwiftData with idempotency check
-    static func importSessions(_ sessions: [ImportedSession], to context: ModelContext) throws -> (imported: Int, skipped: Int) {
+    /// Returns (imported count, skipped count, list of imported WorkoutSession objects for syncing)
+    static func importSessions(_ sessions: [ImportedSession], to context: ModelContext) throws -> (imported: Int, skipped: Int, sessions: [WorkoutSession]) {
         var imported = 0
         var skipped = 0
+        var importedSessions: [WorkoutSession] = []
 
         for session in sessions where session.isValid {
             // Idempotency check: skip if session with same title and date already exists
@@ -237,13 +239,16 @@ final class HistoryImportService {
                         weightKg: weightKg,
                         reps: set.reps,
                         enteredUnit: unit,
-                        createdAt: session.date
+                        enteredWeight: set.weightValue,  // Preserve original entered value for display
+                        createdAt: session.date,
+                        updatedAt: session.date
                     )
                 }
 
                 return ExerciseLog(
                     name: exercise.name,
                     orderIndex: index,
+                    updatedAt: session.date,
                     sets: setLogs
                 )
             }
@@ -251,10 +256,18 @@ final class HistoryImportService {
             // Create workout session
             let endDate = session.durationMinutes.map { session.date.addingTimeInterval(TimeInterval($0 * 60)) } ?? session.date
 
+            // Infer predominant unit from sets for session-level unit tracking
+            let allUnits = session.exercises.flatMap { $0.sets }.map { $0.weightUnit.lowercased() }
+            let lbCount = allUnits.filter { $0 == "lb" }.count
+            let sessionUnit: WorkoutUnits = lbCount > allUnits.count / 2 ? .lb : .kg
+
             let workoutSession = WorkoutSession(
                 id: session.id,
                 routineId: nil,
                 routineTitle: session.routineTitle,
+                weightUnit: sessionUnit,
+                displayUnit: sessionUnit,
+                volumeValue: sessionUnit == .kg ? volumeKg : volumeKg * WorkoutSessionFormatter.kgToLb,
                 startedAt: session.date,
                 endedAt: endDate,
                 totalSets: totalSets,
@@ -262,10 +275,14 @@ final class HistoryImportService {
                 volumeKg: volumeKg,
                 isCompleted: true,
                 durationSeconds: session.durationMinutes.map { $0 * 60 },
+                updatedAt: session.date,
                 exercises: exerciseLogs
             )
+            let detail = SessionDetailTextBuilder.build(session: workoutSession)
+            workoutSession.detailText = detail.isEmpty ? nil : detail
 
             context.insert(workoutSession)
+            importedSessions.append(workoutSession)
             imported += 1
 
             #if DEBUG
@@ -277,7 +294,7 @@ final class HistoryImportService {
             try context.save()
         }
 
-        return (imported, skipped)
+        return (imported, skipped, importedSessions)
     }
 
     private static func buildParsingPrompt(rawText: String) -> String {

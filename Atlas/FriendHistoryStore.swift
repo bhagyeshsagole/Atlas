@@ -42,10 +42,8 @@ final class FriendHistoryStore: ObservableObject {
 
         let service = FriendHistoryService(client: client)
         do {
-            async let sessionsTask = service.listSessions(targetUserId: friendId, from: nil, to: nil, limit: 200)
-            async let statsTask = service.fetchStats(targetUserId: friendId)
-            let fetchedSessions = try await sessionsTask
-            let fetchedStats = try await statsTask
+            let fetchedSessions = try await service.listSessions(targetUserId: friendId, from: nil, to: nil, limit: 200)
+            let fetchedStats = service.computeStats(from: fetchedSessions)
             await MainActor.run {
                 sessions = fetchedSessions.sorted { $0.endedAt > $1.endedAt }
                 stats = fetchedStats

@@ -30,6 +30,7 @@ struct FriendsPill: View {
 
 struct FriendsSheet: View {
     @EnvironmentObject private var authStore: AuthStore
+    @EnvironmentObject private var syncService: SyncService
     @ObservedObject var store: FriendsStore
     let onDismiss: () -> Void
     @State private var dragOffset: CGFloat = 0
@@ -161,7 +162,7 @@ struct FriendsSheet: View {
             Button {
                 Haptics.playLightTap()
                 onDismiss()
-                Task { await authStore.signOut() }
+                Task { await authStore.signOutAndWipe(syncService: syncService) }
             } label: {
                 Text("Go to Sign In")
                     .frame(maxWidth: .infinity)
@@ -291,14 +292,14 @@ struct FriendsSheet: View {
                 ForEach(store.friends) { friend in
                     NavigationLink(destination: FriendDetailView(friend: friend)) {
                         HStack {
-                            Text(friend.username.map { "@\($0)" } ?? friend.email)
-                                .appFont(.body, weight: .semibold)
-                            Spacer()
-                            if let date = friend.createdAt {
-                                Text(date.formatted(date: .abbreviated, time: .shortened))
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(friendDisplayName(friend))
+                                    .appFont(.body, weight: .semibold)
+                                Text(friendStatusText(friend))
                                     .appFont(.footnote)
                                     .foregroundStyle(.secondary)
                             }
+                            Spacer()
                             Image(systemName: "chevron.right")
                                 .font(.system(size: 14, weight: .semibold))
                                 .foregroundStyle(.secondary)
@@ -316,5 +317,25 @@ struct FriendsSheet: View {
         #if canImport(UIKit)
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
         #endif
+    }
+
+    private func friendDisplayName(_ friend: AtlasFriend) -> String {
+        if let username = friend.username, username.isEmpty == false {
+            return "@\(username)"
+        }
+        return "Friend \(friend.id.prefix(4))"
+    }
+
+    private func friendStatusText(_ friend: AtlasFriend) -> String {
+        let lastPart: String
+        if let last = friend.lastWorkoutAt {
+            lastPart = "last \(last.formatted(.dateTime.month().day()))"
+        } else {
+            lastPart = "no recent workouts"
+        }
+        if let count = friend.workouts7d, count > 0 {
+            return "\(count) in 7d · \(lastPart)"
+        }
+        return lastPart
     }
 }

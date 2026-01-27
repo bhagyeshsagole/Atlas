@@ -3,11 +3,12 @@ import SwiftData
 
 struct SessionHistoryDetailSheetView: View {
     let session: WorkoutSession
-    let onRemove: () -> Void
+    let onRemove: () async -> Bool
     let preferredUnit: WorkoutUnits
 
     @Environment(\.dismiss) private var dismiss
     @State private var showConfirm = false
+    @State private var deleteError: String?
 
     var body: some View {
         let vm = SessionDetailVM(session: session, preferredUnit: preferredUnit)
@@ -16,7 +17,17 @@ struct SessionHistoryDetailSheetView: View {
                 VStack(alignment: .leading, spacing: 16) {
                     SessionHeaderCard(title: vm.headerTitle, dateText: vm.headerDateString)
                     SummaryRow(sets: vm.summarySetsText, reps: vm.summaryRepsText, volume: vm.summaryVolumeText)
-                    ExerciseSectionList(sections: vm.exerciseSections)
+                    if let detail = vm.detailText {
+                        DetailTextCard(text: detail)
+                    }
+                    if vm.exerciseSections.isEmpty == false {
+                        ExerciseSectionList(sections: vm.exerciseSections)
+                    }
+                    if let deleteError {
+                        Text(deleteError)
+                            .appFont(.footnote, weight: .semibold)
+                            .foregroundStyle(.red)
+                    }
                     removeButton
                 }
                 .padding(AppStyle.contentPaddingLarge)
@@ -40,7 +51,18 @@ struct SessionHistoryDetailSheetView: View {
                     isPresented: $showConfirm,
                     onPrimary: {
                         Haptics.playMediumImpact()
-                        onRemove()
+                        Task {
+                            let success = await onRemove()
+                            await MainActor.run {
+                                showConfirm = false
+                                if success {
+                                    deleteError = nil
+                                    dismiss()
+                                } else {
+                                    deleteError = "Could not delete session. Try again."
+                                }
+                            }
+                        }
                     },
                     onSecondary: {}
                 )
@@ -89,6 +111,7 @@ private struct SessionDetailVM {
     let summarySetsText: String
     let summaryRepsText: String
     let summaryVolumeText: String
+    let detailText: String?
     let exerciseSections: [ExerciseSection]
 
     init(session: WorkoutSession, preferredUnit: WorkoutUnits) {
@@ -98,16 +121,27 @@ private struct SessionDetailVM {
         summaryRepsText = "\(session.totalReps)"
         summaryVolumeText = WorkoutSessionFormatter.volumeString(volumeKg: session.volumeKg, unit: preferredUnit)
 
+        let storedDetail = session.detailText?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let generatedDetail = SessionDetailTextBuilder.build(session: session)
+        if let storedDetail, storedDetail.isEmpty == false {
+            detailText = storedDetail
+        } else if generatedDetail.isEmpty == false {
+            detailText = generatedDetail
+        } else {
+            detailText = nil
+        }
+
         let exercises = session.exercises
             .filter { $0.hasLoggedWork }
             .sorted(by: { $0.orderIndex < $1.orderIndex })
         exerciseSections = exercises.map { exercise in
             let sets = exercise.sets.sorted(by: { $0.createdAt < $1.createdAt })
             let rows: [SetRow] = sets.enumerated().map { idx, set in
+                // Use SetLog's displayWeightText which handles snapshot vs legacy
                 return SetRow(
                     id: set.id,
                     title: "Set \(idx + 1)",
-                    weightText: WeightFormatter.format(set.weightKg ?? 0, unit: preferredUnit),
+                    weightText: set.displayWeightText(preferredUnit: preferredUnit),
                     repsText: "× \(set.reps)",
                     tag: SetTag(rawValue: set.tag)
                 )
@@ -207,6 +241,26 @@ private struct ExerciseSectionCard: View {
                         SetRowView(row: row)
                     }
                 }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(AppStyle.glassContentPadding)
+        }
+    }
+}
+
+private struct DetailTextCard: View {
+    let text: String
+
+    var body: some View {
+        GlassCard {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Detail")
+                    .appFont(.footnote, weight: .semibold)
+                    .foregroundStyle(.secondary)
+                Text(text)
+                    .appFont(.body, weight: .medium)
+                    .textSelection(.enabled)
+                    .multilineTextAlignment(.leading)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(AppStyle.glassContentPadding)

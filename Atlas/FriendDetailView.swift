@@ -1,26 +1,64 @@
 import SwiftUI
-import SwiftData
 
 struct FriendDetailView: View {
     let friend: AtlasFriend
     @EnvironmentObject private var authStore: AuthStore
     @EnvironmentObject private var friendsStore: FriendsStore
     @StateObject private var model: FriendDetailModel
+    @AppStorage("weightUnit") private var weightUnit: String = "kg"
     @Environment(\.dismiss) private var dismiss
     @State private var showRemoveConfirm = false
     @State private var removalSuccessMessage: String?
-    @StateObject private var myStatsStore = StatsStore()
-    @Query(sort: \WorkoutSession.startedAt, order: .reverse) private var mySessions: [WorkoutSession]
-    @State private var selectedRange: StatsLens = .week
+    @State private var selectedSession: FriendRecentSessionDTO?
+    private let sheetDetents: Set<PresentationDetent> = [.medium, .large]
 
     private var title: String {
         if let username = friend.username, username.isEmpty == false {
             return "@\(username)"
         }
-        return friend.email.isEmpty ? "Friend" : friend.email
+        return "Friend \(friend.id.prefix(4))"
+    }
+
+    private var handle: String? {
+        guard let username = friend.username, username.isEmpty == false else { return nil }
+        return "@\(username)"
     }
 
     private var friendUUID: UUID? { UUID(uuidString: friend.id) }
+
+    private var compareDisplay: CompareDisplay? {
+        if let rpc = model.compare {
+            return CompareDisplay(
+                meSessions: rpc.viewerSessions,
+                friendSessions: rpc.friendSessions,
+                meVolumeKg: rpc.viewerVolumeKg,
+                friendVolumeKg: rpc.friendVolumeKg,
+                meSets: rpc.viewerSets,
+                friendSets: rpc.friendSets,
+                meReps: rpc.viewerReps,
+                friendReps: rpc.friendReps,
+                meStreak: rpc.viewerStreakDays,
+                friendStreak: rpc.friendStreakDays,
+                meLast: nil,
+                friendLast: rpc.friendLastWorkoutAt
+            )
+        }
+        return nil
+    }
+
+    private func friendStatusText(_ friend: AtlasFriend) -> String {
+        let lastDate = model.compare?.friendLastWorkoutAt ?? friend.lastWorkoutAt
+        let lastPart: String
+        if let last = lastDate {
+            lastPart = "last \(last.formatted(.dateTime.month().day()))"
+        } else {
+            lastPart = "no recent workouts"
+        }
+        if let count = friend.workouts7d, count > 0 {
+            return "\(count) in 7d · \(lastPart)"
+        }
+        return lastPart
+    }
 
     init(friend: AtlasFriend) {
         self.friend = friend
@@ -30,21 +68,35 @@ struct FriendDetailView: View {
 
     var body: some View {
         ZStack {
+            LinearGradient(
+                colors: [
+                    Color.white.opacity(0.12),
+                    Color.white.opacity(0.04),
+                    Color.black.opacity(0.28)
+                ],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+            .ignoresSafeArea()
+
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     header
-                    Picker("Range", selection: $selectedRange) {
-                        ForEach(StatsLens.allCases) { range in
-                            Text(range.rawValue).tag(range)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                    .controlSize(.small)
+                    recentSessionsSection
 
                     if let error = model.errorMessage {
-                        Text(error)
-                            .appFont(.footnote)
-                            .foregroundStyle(.red)
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text(error)
+                                .appFont(.footnote)
+                                .foregroundStyle(.red)
+                            if error.contains("You can’t view this user’s workouts") {
+                                AtlasPillButton("Back to Friends") {
+                                    Haptics.playLightTap()
+                                    dismiss()
+                                }
+                                .tint(.primary)
+                            }
+                        }
                     } else if let success = removalSuccessMessage {
                         Text(success)
                             .appFont(.footnote, weight: .semibold)
@@ -126,16 +178,21 @@ struct FriendDetailView: View {
             }
         }
         .onAppear {
+            #if DEBUG
+            print("[FRIEND_DETAIL] appear friendId=\(friend.id)")
+            #endif
             Task {
-                await loadIfNeeded()
+                await loadIfNeeded(myUserId: authStore.currentUserId)
             }
-            myStatsStore.updateSessions(Array(mySessions))
         }
-        .onChange(of: mySessions) { _, newValue in
-            myStatsStore.updateSessions(Array(newValue))
+        .sheet(item: $selectedSession) { session in
+            FriendSessionDetailView(session: session, weightUnit: WorkoutUnits(from: weightUnit))
+                .presentationDetents(sheetDetents)
         }
         .navigationTitle("Friend")
         .navigationBarTitleDisplayMode(.inline)
+        .atlasBackground()
+        .atlasBackgroundTheme(.friends)
     }
 
     private var header: some View {
@@ -143,164 +200,187 @@ struct FriendDetailView: View {
             Text(title)
                 .appFont(.title3, weight: .semibold)
                 .foregroundStyle(.primary)
-            if let email = friend.email.isEmpty ? nil : friend.email {
-                Text(email)
-                    .appFont(.footnote)
+            if let handle {
+                Text(handle)
+                    .appFont(.footnote, weight: .semibold)
                     .foregroundStyle(.secondary)
+            }
+            Text(friendStatusText(friend))
+                .appFont(.footnote)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private var recentSessionsSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Recent Workouts")
+                .appFont(.section, weight: .bold)
+                .foregroundStyle(.primary)
+            GlassCard(cornerRadius: AppStyle.glassCardCornerRadiusLarge, shadowRadius: AppStyle.glassShadowRadiusPrimary) {
+                VStack(alignment: .leading, spacing: 10) {
+                    let sortedSessions = model.sessions.sorted(by: { $0.endedAt > $1.endedAt })
+                    if model.isLoading && model.sessions.isEmpty {
+                        HStack {
+                            ProgressView().tint(.primary)
+                            Text("Loading workouts…")
+                                .appFont(.footnote, weight: .semibold)
+                                .foregroundStyle(.secondary)
+                        }
+                    } else if sortedSessions.isEmpty {
+                        Text("No workouts yet")
+                            .appFont(.footnote, weight: .semibold)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 12) {
+                                ForEach(sortedSessions) { session in
+                                    FriendSessionPill(session: session, preferredUnit: WorkoutUnits(from: weightUnit))
+                                        .onTapGesture {
+                                            Haptics.playLightTap()
+                                            selectedSession = session
+                                        }
+                                }
+                            }
+                            .padding(.vertical, 4)
+                        }
+                    }
+                }
+                .padding(AppStyle.glassContentPadding)
             }
         }
     }
 
     private var comparisonCards: some View {
-        let myMetrics = myStatsStore.metrics(for: selectedRange)
-        let friendMetrics = metricsForFriend(range: selectedRange)
-        return VStack(alignment: .leading, spacing: 16) {
-            // Quick comparison cards - 2x2 grid
-            HStack(spacing: 12) {
-                CompareStatCard(
-                    title: "Sessions",
-                    myValue: "\(mySessions.count)",
-                    friendValue: "\(filterFriendSessions(for: selectedRange, sessions: model.sessions).count)",
-                    icon: "figure.strengthtraining.traditional"
-                )
-                CompareStatCard(
-                    title: "Volume",
-                    myValue: formatVolume(myMetrics.workload.volume),
-                    friendValue: formatVolume(friendMetrics.workload.volume),
-                    icon: "scalemass"
-                )
-            }
+        VStack(alignment: .leading, spacing: 16) {
+            Text("Compare (28d)")
+                .appFont(.section, weight: .bold)
+                .foregroundStyle(.primary)
 
-            HStack(spacing: 12) {
-                CompareStatCard(
-                    title: "Sets",
-                    myValue: "\(myMetrics.workload.sets)",
-                    friendValue: "\(friendMetrics.workload.sets)",
-                    icon: "list.bullet"
-                )
-                CompareStatCard(
-                    title: "Streak",
-                    myValue: "\(myMetrics.coach.streakWeeks) wks",
-                    friendValue: "\(friendMetrics.coach.streakWeeks) wks",
-                    icon: "flame"
-                )
-            }
-
-            // Muscle coverage summary - simplified
-            GlassCard(cornerRadius: AppStyle.glassCardCornerRadiusLarge, shadowRadius: AppStyle.glassShadowRadiusPrimary) {
-                VStack(alignment: .leading, spacing: 12) {
-                    Text("Muscle Coverage")
-                        .appFont(.section, weight: .bold)
-                        .foregroundStyle(.primary)
-                    // Show only top 4 muscle groups for cleaner UI
-                    ForEach(Array(MuscleGroup.allCases.prefix(4))) { bucket in
-                        HStack(spacing: 10) {
-                            Text(bucket.displayName)
-                                .appFont(.footnote, weight: .semibold)
-                                .foregroundStyle(.primary)
-                                .frame(width: 70, alignment: .leading)
-
-                            // Compact comparison bars
-                            VStack(spacing: 4) {
-                                coverageBar(label: "You", score: myMetrics.muscle[bucket]?.progress01 ?? 0)
-                                coverageBar(label: "Friend", score: friendMetrics.muscle[bucket]?.progress01 ?? 0)
-                            }
-                        }
-                    }
+            if model.isLoading && compareDisplay == nil {
+                HStack(spacing: 8) {
+                    ProgressView().tint(.primary)
+                    Text("Loading comparison…")
+                        .appFont(.footnote, weight: .semibold)
+                        .foregroundStyle(.secondary)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-        }
-    }
-
-    private func formatVolume(_ volume: Double) -> String {
-        if volume >= 1000 {
-            return String(format: "%.1fk", volume / 1000)
-        }
-        return String(format: "%.0f", volume)
-    }
-
-    private func coverageBar(label: String, score: Double) -> some View {
-        HStack(spacing: 6) {
-            Text(label)
-                .appFont(.caption, weight: .semibold)
-                .foregroundStyle(.secondary)
-                .frame(width: 40, alignment: .leading)
-            GeometryReader { geo in
-                RoundedRectangle(cornerRadius: 4)
-                    .fill(Color.white.opacity(0.08))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 4)
-                            .fill(Color.white.opacity(0.3))
-                            .frame(width: max(0, min(1, score)) * geo.size.width),
-                        alignment: .leading
-                    )
-            }
-            .frame(height: 6)
-        }
-    }
-
-    private func coverageRow(label: String, score: Double, display: Int) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                Text(label)
+            } else if let compare = compareDisplay {
+                GlassCard(cornerRadius: AppStyle.glassCardCornerRadiusLarge, shadowRadius: AppStyle.glassShadowRadiusPrimary) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("You vs \(friend.username.map { "@\($0)" } ?? "Friend")")
+                            .appFont(.body, weight: .semibold)
+                            .foregroundStyle(.primary)
+                        compareRow(title: "Sessions", me: compare.meSessions, friend: compare.friendSessions, subtitle: "Last 28 days", delta: deltaText(me: compare.meSessions, friend: compare.friendSessions))
+                        compareRow(title: "Volume", me: volumeText(compare.meVolumeKg), friend: volumeText(compare.friendVolumeKg), subtitle: "Last 28 days", delta: volumeDeltaText(meKg: compare.meVolumeKg, friendKg: compare.friendVolumeKg))
+                        compareRow(title: "Sets", me: compare.meSets, friend: compare.friendSets, subtitle: "Last 28 days", delta: deltaText(me: compare.meSets, friend: compare.friendSets))
+                        compareRow(title: "Reps", me: compare.meReps, friend: compare.friendReps, subtitle: "Last 28 days", delta: deltaText(me: compare.meReps, friend: compare.friendReps))
+                        compareRow(title: "Streak", me: compare.meStreak, friend: compare.friendStreak, subtitle: "Consecutive days", delta: deltaText(me: compare.meStreak, friend: compare.friendStreak))
+                        compareRow(title: "Friend last workout", meText: "—", friendText: formatDate(compare.friendLast), subtitle: "Most recent")
+                    }
+                    .padding(AppStyle.glassContentPadding)
+                }
+            } else {
+                Text("No comparison data yet. Pull to refresh or ensure you’re friends.")
                     .appFont(.footnote, weight: .semibold)
                     .foregroundStyle(.secondary)
-                Spacer()
-                Text("\(display) / 10")
-                    .appFont(.footnote, weight: .semibold)
-                    .foregroundStyle(.primary)
             }
-            RoundedRectangle(cornerRadius: 10)
-                .fill(Color.white.opacity(0.08))
-                .frame(height: 8)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 10)
-                        .fill(Color.white.opacity(0.25))
-                        .frame(width: CGFloat(max(0, min(1, score)) * 180), alignment: .leading),
-                    alignment: .leading
-                )
         }
     }
 
-    private func workloadRow(label: String, metrics: WorkloadSummary) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(label)
-                .appFont(.footnote, weight: .semibold)
-                .foregroundStyle(.secondary)
+    private func compareRow(title: String, me: Int, friend: Int, subtitle: String, delta: String? = nil) -> some View {
+        compareRow(title: title, meText: "\(me)", friendText: "\(friend)", subtitle: subtitle, delta: delta)
+    }
+
+    private func compareRow(title: String, me: String, friend: String, subtitle: String, delta: String? = nil) -> some View {
+        compareRow(title: title, meText: me, friendText: friend, subtitle: subtitle, delta: delta)
+    }
+
+    private func compareRow(title: String, meText: String, friendText: String, subtitle: String, delta: String? = nil) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
             HStack {
-                statColumn(title: "Volume", value: String(format: "%.0f kg", metrics.volume))
+                Text(title)
+                    .appFont(.caption, weight: .semibold)
+                    .foregroundStyle(.secondary)
                 Spacer()
-                statColumn(title: "Sets", value: "\(metrics.sets)")
-                Spacer()
-                statColumn(title: "Reps", value: "\(metrics.reps)")
+                Text(subtitle)
+                    .appFont(.caption, weight: .semibold)
+                    .foregroundStyle(.secondary.opacity(0.7))
+            }
+            HStack(spacing: 12) {
+                statColumn(label: "You", value: meText)
+                statColumn(label: friend.username.map { "@\($0)" } ?? "Friend", value: friendText)
+                if let delta {
+                    deltaBadge(delta)
+                }
             }
         }
     }
 
-    private func statColumn(title: String, value: String) -> some View {
+    private func statColumn(label: String, value: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(title)
+            Text(label)
                 .appFont(.caption, weight: .semibold)
                 .foregroundStyle(.secondary)
             Text(value)
-                .appFont(.body, weight: .semibold)
+                .appFont(.body, weight: .bold)
                 .foregroundStyle(.primary)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func coachRow(title: String, summary: CoachSummary, isFriend: Bool = false) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title)
-                .appFont(.footnote, weight: .semibold)
-                .foregroundStyle(.secondary)
-            Text("Streak: \(summary.streakWeeks) wks")
-                .appFont(.body, weight: .semibold)
-                .foregroundStyle(.primary)
-            Text(summary.next.isEmpty ? (isFriend ? "No data yet" : "Keep going") : summary.next)
-                .appFont(.footnote)
-                .foregroundStyle(.secondary)
+    private func deltaBadge(_ text: String) -> some View {
+        Text(text)
+            .appFont(.caption, weight: .semibold)
+            .foregroundStyle(.primary)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(Color.white.opacity(0.08))
+            .clipShape(Capsule(style: .continuous))
+    }
+
+    private func volumeText(_ volumeKg: Double) -> String {
+        let unit = WorkoutUnits(from: weightUnit)
+        let value = unit == .lb ? volumeKg * WorkoutSessionFormatter.kgToLb : volumeKg
+        let formatted: String
+        if value >= 1000 {
+            formatted = String(format: "%.1fk", value / 1000)
+        } else {
+            formatted = String(format: "%.0f", value)
         }
+        return "\(formatted) \(unit.label)"
+    }
+
+    private func formatStreak(_ days: Int, longest: Int) -> String {
+        let clamped = max(0, days)
+        let longestClamped = max(0, longest)
+        return "\(clamped)d • best \(longestClamped)d"
+    }
+
+    private func deltaText(me: Int, friend: Int) -> String? {
+        let diff = me - friend
+        guard diff != 0 else { return nil }
+        let sign = diff > 0 ? "+" : "-"
+        return "\(sign)\(abs(diff))"
+    }
+
+    private func volumeDeltaText(meKg: Double, friendKg: Double) -> String? {
+        let unit = WorkoutUnits(from: weightUnit)
+        let diffKg = meKg - friendKg
+        let converted = unit == .lb ? diffKg * WorkoutSessionFormatter.kgToLb : diffKg
+        let absolute = abs(converted)
+        guard absolute >= 0.5 else { return nil }
+        let sign = converted > 0 ? "+" : "-"
+        let formatted: String
+        if absolute >= 1000 {
+            formatted = String(format: "%.1fk", absolute / 1000)
+        } else {
+            formatted = String(format: "%.0f", absolute)
+        }
+        return "\(sign)\(formatted) \(unit.label)"
+    }
+
+    private func formatDate(_ date: Date?) -> String {
+        guard let date else { return "—" }
+        return date.formatted(.dateTime.month().day())
     }
 
     private var removeFriendButton: some View {
@@ -336,11 +416,17 @@ struct FriendDetailView: View {
     }
 
     private func refresh() async {
-        await loadIfNeeded(force: true)
+        #if DEBUG
+        print("[FRIEND_DETAIL] refresh friendId=\(friend.id)")
+        #endif
+        await loadIfNeeded(force: true, myUserId: authStore.currentUserId)
     }
 
-    private func loadIfNeeded(force: Bool = false) async {
-        guard let id = friendUUID else {
+    private func loadIfNeeded(force: Bool = false, myUserId: UUID?) async {
+        #if DEBUG
+        print("[FRIEND_DETAIL] loadIfNeeded(force=\(force)) friendId=\(friend.id) sessionsEmpty=\(model.sessions.isEmpty)")
+        #endif
+        guard friendUUID != nil else {
             await MainActor.run { model.errorMessage = "Invalid friend." }
             return
         }
@@ -348,51 +434,18 @@ struct FriendDetailView: View {
             await MainActor.run { model.errorMessage = "Not signed in." }
             return
         }
+        guard let myUserId else {
+            await MainActor.run { model.errorMessage = "Not signed in." }
+            return
+        }
         model.setService(FriendHistoryService(client: client))
-        if force || model.sessions.isEmpty || model.friendStats == nil {
-            await model.refresh()
-        }
-        if model.friendStats == nil {
-            await model.refresh()
+        if force || model.sessions.isEmpty || model.compare == nil {
+            await model.refresh(myUserId: myUserId)
+        } else if model.compare == nil {
+            await model.refresh(myUserId: myUserId)
         }
     }
 
-    private func metricsForFriend(range: StatsLens) -> StatsMetrics {
-        let filtered = filterFriendSessions(for: range, sessions: model.sessions)
-        var volume: Double = 0
-        var sets: Int = 0
-        var reps: Int = 0
-        for session in filtered {
-            volume += session.volumeKg
-            sets += session.totalSets
-            reps += session.totalReps
-        }
-        let workload = WorkloadSummary(volume: volume, sets: sets, reps: reps)
-        let emptyMuscle = Dictionary(uniqueKeysWithValues: MuscleGroup.allCases.map {
-            ($0, BucketScore(bucket: $0, score0to10: 0, progress01: 0, coveredTags: [], missingTags: [], hardSets: 0, trainingDays: 0, reasons: ["No exercise breakdown available"], suggestions: []))
-        })
-        let coach = CoachSummary(streakWeeks: filtered.isEmpty ? 0 : 1, next: filtered.isEmpty ? "No data yet" : "Invite to log more", reason: "")
-        return StatsMetrics(lens: range, muscle: emptyMuscle, workload: workload, coach: coach)
-    }
-
-    private func filterFriendSessions(for range: StatsLens, sessions: [FriendWorkoutSessionSummary]) -> [FriendWorkoutSessionSummary] {
-        let now = Date()
-        let start: Date?
-        switch range {
-        case .week:
-            start = Calendar.current.date(byAdding: .day, value: -7, to: now)
-        case .month:
-            start = Calendar.current.date(byAdding: .day, value: -30, to: now)
-        case .all:
-            start = nil
-        }
-        return sessions.filter { session in
-            if let start {
-                return session.endedAt >= start && session.endedAt <= now
-            }
-            return true
-        }
-    }
 }
 
 // MARK: - Compare Stat Card
@@ -438,20 +491,197 @@ private struct CompareStatCard: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
+
+}
+
+// MARK: - Friend session list + detail
+
+private struct FriendSessionPill: View {
+    let session: FriendRecentSessionDTO
+    let preferredUnit: WorkoutUnits
+
+    private var endedText: String {
+        session.endedAt.formatted(.dateTime.month().day())
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(session.routineTitle.isEmpty ? "Workout" : session.routineTitle)
+                    .appFont(.body, weight: .semibold)
+                    .foregroundStyle(.primary)
+                Spacer(minLength: 6)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.secondary)
+            }
+            Text(endedText)
+                .appFont(.caption, weight: .semibold)
+                .foregroundStyle(.secondary)
+            HStack(spacing: 8) {
+                statPill(title: "Sets", value: "\(session.totalSets)")
+                statPill(title: "Reps", value: "\(session.totalReps)")
+                statPill(title: "Volume", value: volumeText(session.volumeKg))
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .background(Color.white.opacity(0.08))
+        .overlay(
+            RoundedRectangle(cornerRadius: 16)
+                .stroke(Color.white.opacity(0.14), lineWidth: 1)
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+
+    private func statPill(title: String, value: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title)
+                .appFont(.caption, weight: .semibold)
+                .foregroundStyle(.secondary)
+            Text(value)
+                .appFont(.caption, weight: .semibold)
+                .foregroundStyle(.primary)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(Color.white.opacity(0.10))
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+
+    private func volumeText(_ volumeKg: Double) -> String {
+        let value = preferredUnit == .lb ? volumeKg * WorkoutSessionFormatter.kgToLb : volumeKg
+        if value >= 1000 {
+            return String(format: "%.1fk %@", value / 1000, preferredUnit.label)
+        }
+        return String(format: "%.0f %@", value, preferredUnit.label)
+    }
+}
+
+private struct FriendSessionDetailView: View {
+    let session: FriendRecentSessionDTO
+    let weightUnit: WorkoutUnits
+
+    private var endedText: String {
+        session.endedAt.formatted(.dateTime.month().day().hour().minute())
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(session.routineTitle.isEmpty ? "Session" : session.routineTitle)
+                        .appFont(.title3, weight: .bold)
+                    Text(endedText)
+                        .appFont(.footnote, weight: .semibold)
+                        .foregroundStyle(.secondary)
+                }
+
+                GlassCard {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("Summary")
+                            .appFont(.footnote, weight: .semibold)
+                            .foregroundStyle(.secondary)
+                        HStack(spacing: 12) {
+                            summaryItem(title: "Sets", value: "\(session.totalSets)")
+                            summaryItem(title: "Reps", value: "\(session.totalReps)")
+                            summaryItem(title: "Volume", value: volumeText(session.volumeKg))
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(AppStyle.glassContentPadding)
+                }
+
+                if let detail = session.detailText, detail.isEmpty == false {
+                    GlassCard {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text("Detail")
+                                .appFont(.footnote, weight: .semibold)
+                                .foregroundStyle(.secondary)
+                            Text(detail)
+                                .appFont(.body)
+                                .foregroundStyle(.primary)
+                                .multilineTextAlignment(.leading)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(AppStyle.glassContentPadding)
+                    }
+                } else {
+                    GlassCard {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text("Summary text")
+                                .appFont(.footnote, weight: .semibold)
+                                .foregroundStyle(.secondary)
+                            Text(defaultDetailText())
+                                .appFont(.body)
+                                .foregroundStyle(.primary)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(AppStyle.glassContentPadding)
+                    }
+                }
+            }
+            .padding(AppStyle.contentPaddingLarge)
+        }
+        .atlasBackground()
+        .atlasBackgroundTheme(.friends)
+    }
+
+    private func summaryItem(title: String, value: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title)
+                .appFont(.caption, weight: .semibold)
+                .foregroundStyle(.secondary)
+            Text(value)
+                .appFont(.body, weight: .semibold)
+                .foregroundStyle(.primary)
+        }
+    }
+
+    private func volumeText(_ volumeKg: Double) -> String {
+        let value = weightUnit == .lb ? volumeKg * WorkoutSessionFormatter.kgToLb : volumeKg
+        if value >= 1000 {
+            return String(format: "%.1fk %@", value / 1000, weightUnit.label)
+        }
+        return String(format: "%.0f %@", value, weightUnit.label)
+    }
+
+    private func defaultDetailText() -> String {
+        let volume = volumeText(session.volumeKg)
+        return "Sets \(session.totalSets) · Reps \(session.totalReps) · Volume \(volume)"
+    }
+}
+
+private struct CompareDisplay {
+    let meSessions: Int
+    let friendSessions: Int
+    let meVolumeKg: Double
+    let friendVolumeKg: Double
+    let meSets: Int
+    let friendSets: Int
+    let meReps: Int
+    let friendReps: Int
+    let meStreak: Int
+    let friendStreak: Int
+    let meLast: Date?
+    let friendLast: Date?
 }
 
 #if DEBUG
 #Preview {
+    let authStore = AuthStore()
+    let friendsStore = FriendsStore(authStore: authStore)
     NavigationStack {
         FriendDetailView(
             friend: AtlasFriend(
                 id: UUID().uuidString,
-                email: "friend@example.com",
                 username: "friend",
-                createdAt: Date()
+                lastWorkoutAt: nil,
+                workouts7d: 0
             )
         )
-        .environmentObject(FriendHistoryStore(authStore: AuthStore()))
+        .environmentObject(authStore)
+        .environmentObject(friendsStore)
     }
 }
 #endif

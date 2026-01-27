@@ -34,11 +34,12 @@ final class PostWorkoutSummaryLoader: ObservableObject {
             return
         }
 
-        localSummaryLines = makeLocalSummary(for: session, unit: unitPreference)
+        let displayUnit = session.displayUnit
+        localSummaryLines = makeLocalSummary(for: session, unit: displayUnit)
 
         if session.aiPostSummaryJSON.isEmpty == false {
             payload = try? JSONDecoder().decode(PostWorkoutSummaryPayload.self, from: Data(session.aiPostSummaryJSON.utf8))
-            aiSummaryText = payload.map { formattedAISummary(from: $0, unit: unitPreference, session: session) } ?? session.aiPostSummaryText
+            aiSummaryText = payload.map { formattedAISummary(from: $0, unit: displayUnit, session: session) } ?? session.aiPostSummaryText
             isLoading = false
             return
         }
@@ -65,7 +66,7 @@ final class PostWorkoutSummaryLoader: ObservableObject {
             previous[name] = log
         }
 
-        let result = await RoutineAIService.generatePostWorkoutSummary(session: session, previousSessionsByExercise: previous, unitPreference: unitPreference)
+        let result = await RoutineAIService.generatePostWorkoutSummary(session: session, previousSessionsByExercise: previous, unitPreference: session.displayUnit)
         await MainActor.run {
             isLoadingAI = false
             guard let result else {

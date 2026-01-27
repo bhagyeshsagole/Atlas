@@ -51,7 +51,6 @@ struct ContentView: View {
     @State private var showSettings = false // Drives the full-screen settings sheet.
     @State private var showIntro = true // Controls the launch overlay visibility.
     @State private var didLogBootPersistenceCheck = false
-    @AppStorage("appearanceMode") private var appearanceMode = "light" // Persists appearance choice in UserDefaults.
 
     private enum Route: Hashable {
         case routines
@@ -106,7 +105,7 @@ struct ContentView: View {
                 }
             }
         }
-        .preferredColorScheme(resolvedColorScheme)
+        .preferredColorScheme(.dark)
         .fullScreenCover(isPresented: $showSettings) {
             SettingsView(onDismiss: { showSettings = false })
         }
@@ -138,12 +137,7 @@ struct ContentView: View {
 
     /// Resolves the app-wide color scheme based on stored appearance.
     /// Change impact: Tweaking mapping changes how the entire UI responds to appearance selection.
-    private var resolvedColorScheme: ColorScheme? {
-        switch appearanceMode {
-        case "dark": return .dark
-        default: return .light
-        }
-    }
+    private var resolvedColorScheme: ColorScheme? { .dark }
 }
 
 struct RoutineDraft: Hashable {

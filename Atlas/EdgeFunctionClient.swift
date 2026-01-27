@@ -25,112 +25,106 @@ enum EdgeFunctionClient {
         return client
     }
 
-    private static func fetchAccessToken(requiresAuth: Bool) async throws -> (token: String?, userId: String?) {
+    /// Builds an authorized Edge Function request with current access token + anon key.
+    static func makeAuthorizedEdgeRequest(path: String, method: String, body: Data?) async throws -> URLRequest {
         let client = try requireClient()
-        do {
-            let session = try await client.auth.session
-            return (session.accessToken, session.user.id.uuidString)
-        } catch {
-            if let current = client.auth.currentSession {
-                _ = try? await client.auth.refreshSession(refreshToken: current.refreshToken)
-            }
-            if let refreshed = try? await client.auth.session {
-                return (refreshed.accessToken, refreshed.user.id.uuidString)
-            }
-            if requiresAuth {
-                #if DEBUG
-                if allowUnauthenticatedInDebug == false {
-                    throw OpenAIError(statusCode: 401, message: "Session expired — sign in again.")
-                }
-                #else
-                throw OpenAIError(statusCode: 401, message: "Session expired — sign in again.")
-                #endif
-            }
-            let fallback = client.auth.currentSession
-            return (fallback?.accessToken, fallback?.user.id.uuidString)
+        
+        // Fetch access token asynchronously
+        let accessToken = try await fetchAccessToken(client: client)
+        guard !accessToken.isEmpty else {
+            #if DEBUG
+            print("[AI][EDGE][AUTH] No access token available")
+            #endif
+            throw OpenAIError(statusCode: 401, message: "Sign in required.")
         }
+        
+        return try buildRequest(path: path, method: method, body: body, accessToken: accessToken)
     }
 
-    private static func invokeFunction(
-        path: String?,
-        method: FunctionInvokeOptions.Method,
+    /// Fetch the current access token, refreshing if expired.
+    private static func fetchAccessToken(client: SupabaseClient) async throws -> String {
+        // Try to get current session (non-async) first
+        if let session = client.auth.currentSession, !session.isExpired {
+            #if DEBUG
+            let tokenPrefix = String(session.accessToken.prefix(8))
+            print("[AI][EDGE][AUTH] Using current session token prefix=\(tokenPrefix)... expiresAt=\(session.expiresAt)")
+            #endif
+            return session.accessToken
+        }
+        
+        // Try to get session async (refresh if needed)
+        let session = try await client.auth.session
+        #if DEBUG
+        let tokenPrefix = String(session.accessToken.prefix(8))
+        print("[AI][EDGE][AUTH] Fetched session async token prefix=\(tokenPrefix)... expiresAt=\(session.expiresAt)")
+        #endif
+        return session.accessToken
+    }
+
+    private static func buildRequest(path: String, method: String, body: Data?, accessToken: String) throws -> URLRequest {
+        guard let anonKey = SupabaseConfig.anonKey else {
+            throw OpenAIError(statusCode: nil, message: "Supabase anon key missing.")
+        }
+        let base = URL(string: "https://\(projectRef).functions.supabase.co")!
+        let url = base.appendingPathComponent(path)
+        var request = URLRequest(url: url)
+        request.httpMethod = method
+        request.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
+        request.setValue(anonKey, forHTTPHeaderField: "apikey")
+        if let body {
+            request.httpBody = body
+            if request.value(forHTTPHeaderField: "Content-Type") == nil {
+                request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            }
+        }
+        #if DEBUG
+        let tokenPrefix = String(accessToken.prefix(8))
+        print("[AI][EDGE][REQ] Building request with token prefix=\(tokenPrefix)...")
+        #endif
+        return request
+    }
+
+    private static func send(
+        path: String,
+        method: String,
         body: Encodable?,
         requiresAuth: Bool
     ) async throws -> Response {
-        let client = try requireClient()
-        var headers: [String: String] = [:]
-        if let anonKey = SupabaseConfig.anonKey {
-            headers["apikey"] = anonKey
+        var payloadData: Data?
+        if let body {
+            payloadData = try JSONEncoder().encode(AnyEncodable(body))
         }
 
-        var lastError: OpenAIError?
+        let request = try await makeAuthorizedEdgeRequest(path: path, method: method, body: payloadData)
+        #if DEBUG
+        let hasAuth = request.value(forHTTPHeaderField: "Authorization") != nil
+        let tokenPrefix = hasAuth ? String(request.value(forHTTPHeaderField: "Authorization")?.prefix(20) ?? "") : "none"
+        print("[AI][EDGE][REQ] url=\(request.url?.absoluteString ?? "nil") method=\(method) hasAuth=\(hasAuth) tokenPrefix=\(tokenPrefix)...")
+        #endif
+        let (data, response) = try await URLSession.shared.data(for: request)
+        let http = response as? HTTPURLResponse ?? HTTPURLResponse()
+        #if DEBUG
+        print("[AI][EDGE][RES] status=\(http.statusCode) host=\(request.url?.host ?? "nil")")
+        #endif
 
-        for attempt in 0...1 {
-            let (token, userId) = try await fetchAccessToken(requiresAuth: requiresAuth)
-            if let token, token.isEmpty == false {
-                headers["Authorization"] = "Bearer \(token)"
-            }
-
-            let name = path.map { "\(functionName)/\($0)" } ?? functionName
-            let options: FunctionInvokeOptions
-            if let body {
-                options = FunctionInvokeOptions(method: method, headers: headers, body: AnyEncodable(body))
-            } else {
-                options = FunctionInvokeOptions(method: method, headers: headers)
-            }
-
-            let requestId = UUID().uuidString.prefix(6)
-            #if DEBUG
-            let clientId = Unmanaged.passUnretained(client as AnyObject).toOpaque()
-            print("[AI][EDGE][REQ \(requestId)] func=\(name) method=\(method.rawValue) auth=\(token?.isEmpty == false) user=\(userId ?? "nil") client=\(clientId)")
-            #endif
-
-            do {
-                let response: Response = try await client.functions.invoke(
-                    name,
-                    options: options
-                ) { data, response in
-                    (data, response)
-                }
-                #if DEBUG
-                print("[AI][EDGE][RES \(requestId)] status=\(response.1.statusCode)")
-                #endif
-                return response
-            } catch let error as FunctionsError {
-                switch error {
-                case let .httpError(code, data):
-                    let snippet = String(data: data, encoding: .utf8)?.prefix(120) ?? ""
-                    #if DEBUG
-                    print("[AI][EDGE][RES \(requestId)] status=\(code) body=\(snippet)")
-                    #endif
-                    if code == 401 && attempt == 0 {
-                        _ = try? await client.auth.refreshSession()
-                        continue
-                    }
-                    if code == 401 {
-                        lastError = OpenAIError(statusCode: code, message: "AI locked behind sign-in. Please sign in again.")
-                    } else if code == 403 {
-                        lastError = OpenAIError(statusCode: code, message: "AI blocked by server policy. \(snippet)")
-                    } else {
-                        lastError = OpenAIError(statusCode: code, message: snippet.isEmpty ? "HTTP \(code)" : String(snippet))
-                    }
-                case .relayError:
-                    lastError = OpenAIError(statusCode: nil, message: "Edge relay error.")
-                }
-            } catch {
-                lastError = OpenAIError(statusCode: nil, message: error.localizedDescription)
-            }
+        if http.statusCode == 401 && requiresAuth {
+            throw OpenAIError(statusCode: 401, message: "Sign in required.")
         }
-
-        throw lastError ?? OpenAIError(statusCode: nil, message: "Unknown error.")
+        if http.statusCode == 403 {
+            throw OpenAIError(statusCode: 403, message: "Not authorized.")
+        }
+        if (200..<300).contains(http.statusCode) == false {
+            throw OpenAIError(statusCode: http.statusCode, message: String(data: data, encoding: .utf8) ?? "HTTP \(http.statusCode)")
+        }
+        return (data, http)
     }
 
     static func callChat(payload: Encodable) async throws -> Response {
-        try await invokeFunction(path: "chat", method: .post, body: payload, requiresAuth: true)
+        try await send(path: "\(functionName)/chat", method: "POST", body: payload, requiresAuth: true)
     }
 
     static func checkHealth() async throws -> Response {
-        try await invokeFunction(path: "health", method: .get, body: nil, requiresAuth: true)
+        try await send(path: "\(functionName)/health", method: "GET", body: nil, requiresAuth: true)
     }
 
     #if DEBUG

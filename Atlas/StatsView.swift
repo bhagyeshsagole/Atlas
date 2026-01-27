@@ -1,10 +1,13 @@
 import SwiftUI
 import SwiftData
+import Combine
 
 struct StatsView: View {
     @StateObject private var store = StatsDashboardStore()
     @Query(sort: \WorkoutSession.startedAt, order: .reverse) private var allSessions: [WorkoutSession]
     @EnvironmentObject var healthKitStore: HealthKitStore
+    @EnvironmentObject private var syncService: SyncService
+    @EnvironmentObject private var historyStore: HistoryStore
     @AppStorage("weightUnit") private var weightUnit: String = "lb"
     @AppStorage("statsShowMinimums") private var statsShowMinimums = true
     @AppStorage("statsShowMuscles") private var statsShowMuscles = true
@@ -16,6 +19,7 @@ struct StatsView: View {
     @State private var showCoachSheet = false
     @State private var cardioWorkouts: [HealthWorkoutSummary] = []
     @State private var isLoadingCardio = false
+    @State private var pendingHydrationRefresh = false
 
     private var preferredUnit: WorkoutUnits { WorkoutUnits(from: weightUnit) }
 
@@ -25,6 +29,7 @@ struct StatsView: View {
                 header
                 topControls
                 cardsRow
+                warmupSummaryCard
                 if store.mode == .athletic && !cardioWorkouts.isEmpty {
                     cardioSection
                 }
@@ -74,12 +79,18 @@ struct StatsView: View {
             )
         }
         .onAppear {
-            store.updatePreferredUnit(preferredUnit)
-            store.updateSessions(Array(allSessions))
-            loadCardioWorkouts()
+            refreshSessions(reason: nil)
         }
         .onChange(of: allSessions) { _, newValue in
-            store.updateSessions(Array(newValue))
+            #if DEBUG
+            print("[STATS] onChange(allSessions) count=\(newValue.count) pendingHydration=\(pendingHydrationRefresh)")
+            #endif
+            if pendingHydrationRefresh {
+                refreshSessions(reason: "hydrate", sessions: Array(newValue))
+                pendingHydrationRefresh = false
+            } else {
+                refreshSessions(reason: "endSession", sessions: Array(newValue))
+            }
         }
         .onChange(of: weightUnit) { _, newValue in
             store.updatePreferredUnit(WorkoutUnits(from: newValue))
@@ -89,6 +100,33 @@ struct StatsView: View {
         }
         .onChange(of: store.range) { _, _ in
             loadCardioWorkouts()
+        }
+        .onReceive(historyStore.objectWillChange) { _ in
+            #if DEBUG
+            print("[STATS] onReceive(historyStore.objectWillChange) setting pendingHydrationRefresh=true")
+            #endif
+            pendingHydrationRefresh = true
+        }
+        .onChange(of: syncService.syncState) { oldState, newState in
+            #if DEBUG
+            print("[STATS] onChange(syncState) old=\(oldState) new=\(newState) pendingHydration=\(pendingHydrationRefresh)")
+            #endif
+            if newState == .hydrating {
+                pendingHydrationRefresh = true
+            }
+            if pendingHydrationRefresh && oldState == .hydrating && (newState == .pushing || newState == .ready) {
+                #if DEBUG
+                print("[STATS] triggering refresh after hydration complete")
+                #endif
+                // Small delay to ensure @Query has updated before computing stats
+                Task {
+                    try? await Task.sleep(nanoseconds: 100_000_000) // 0.1 second
+                    await MainActor.run {
+                        refreshSessions(reason: "pullAll")
+                        pendingHydrationRefresh = false
+                    }
+                }
+            }
         }
     }
 
@@ -171,6 +209,15 @@ struct StatsView: View {
         return nil
     }
 
+    private func workloadVolumeText(_ volumeKg: Double) -> String {
+        let unit = preferredUnit
+        let converted = unit == .lb ? volumeKg * WorkoutSessionFormatter.kgToLb : volumeKg
+        if converted >= 1000 {
+            return String(format: "%.1fk %@", converted / 1000, unit.label)
+        }
+        return String(format: "%.0f %@", converted, unit.label)
+    }
+
     private var cardsRow: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 14) {
@@ -190,6 +237,39 @@ struct StatsView: View {
             }
             .padding(.vertical, 4)
         }
+    }
+
+    private var warmupSummaryCard: some View {
+        let workload = store.dashboard.workload
+        return GlassCard(cornerRadius: AppStyle.glassCardCornerRadiusLarge, shadowRadius: AppStyle.glassShadowRadiusPrimary) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text("Workload")
+                        .appFont(.body, weight: .semibold)
+                        .foregroundStyle(.primary)
+                    Spacer()
+                    warmupBadge
+                }
+                Text("Total: \(workload.totalSets) sets • \(workloadVolumeText(workload.totalVolumeKg))")
+                    .appFont(.footnote, weight: .semibold)
+                    .foregroundStyle(.primary)
+                Text("Warmup: \(workload.warmupSets) sets • \(workloadVolumeText(workload.warmupVolumeKg))")
+                    .appFont(.caption, weight: .semibold)
+                    .foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(AppStyle.glassContentPadding)
+        }
+    }
+
+    private var warmupBadge: some View {
+        Text("Warmup included")
+            .appFont(.caption, weight: .bold)
+            .foregroundStyle(.primary)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(Color.white.opacity(0.08))
+            .clipShape(Capsule())
     }
 
     private var minimumStrip: some View {
@@ -337,6 +417,27 @@ struct StatsView: View {
                 print("[Stats] Failed to load cardio: \(error)")
                 #endif
             }
+        }
+    }
+
+    private func refreshSessions(reason: String?, sessions: [WorkoutSession]? = nil) {
+        if let reason {
+            #if DEBUG
+            print("[STATS] refresh reason=\(reason)")
+            #endif
+        }
+        store.updatePreferredUnit(preferredUnit)
+        let source = sessions ?? Array(allSessions)
+        store.updateSessions(filteredSessions(source))
+        loadCardioWorkouts()
+    }
+
+    private func filteredSessions(_ sessions: [WorkoutSession]) -> [WorkoutSession] {
+        sessions.filter { session in
+            guard session.isHidden == false else { return false }
+            guard session.deletedAt == nil else { return false }
+            guard let ended = session.endedAt, session.totalSets > 0 else { return false }
+            return ended <= Date().addingTimeInterval(60) // ignore obviously future dates
         }
     }
 }

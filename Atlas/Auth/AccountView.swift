@@ -2,6 +2,7 @@ import SwiftUI
 
 struct AccountView: View {
     @EnvironmentObject private var authStore: AuthStore
+    @EnvironmentObject private var syncService: SyncService
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
     @State private var status: String?
@@ -86,7 +87,11 @@ struct AccountView: View {
     @MainActor
     private func signOut() async {
         status = nil
-        await authStore.signOut()
+        let userLabel = authStore.userId ?? "nil"
+        await authStore.signOutAndWipe(syncService: syncService)
+        #if DEBUG
+        print("[SIGNOUT] pipeline completed user=\(userLabel)")
+        #endif
         status = "Signed out."
     }
 }

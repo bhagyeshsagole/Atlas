@@ -7,14 +7,18 @@ final class FriendsStore: ObservableObject {
     @Published var friends: [AtlasFriend] = []
     @Published var incomingRequests: [AtlasFriendRequest] = []
     @Published var outgoingRequests: [AtlasFriendRequest] = []
+    @Published var leaderboard: [LeaderboardEntry] = []
+    @Published var leaderboardMode: LeaderboardMode = .volume
     @Published var isLoading: Bool = false
     @Published var errorMessage: String?
     @Published var uiError: String?
     @Published var lastErrorMessage: String?
     @Published var successMessage: String?
     @Published var refreshToken = UUID()
+    @Published var leaderboardError: String?
 
     private let authStore: AuthStore
+    private weak var syncService: SyncService?
     private var didStartForUser: UUID?
     private var isRefreshing = false
     private var isSending = false
@@ -23,6 +27,10 @@ final class FriendsStore: ObservableObject {
 
     init(authStore: AuthStore) {
         self.authStore = authStore
+    }
+
+    func configureSyncService(_ service: SyncService?) {
+        self.syncService = service
     }
 
     func startIfNeeded() async {
@@ -39,29 +47,94 @@ final class FriendsStore: ObservableObject {
         isRefreshing = true
         didStartForUser = userId
         updateLoadingState()
+        #if DEBUG
+        print("[FRIENDS][STORE] BEFORE friends=\(friends.count) incoming=\(incomingRequests.count) outgoing=\(outgoingRequests.count) leaderboard=\(leaderboard.count)")
+        #endif
+        log("refresh start user=\(userId) mode=\(leaderboardMode.rawValue)")
+        var refreshWarnings: [String] = []
+
+        // Ensure isRefreshing is always reset
+        defer {
+            isRefreshing = false
+            updateLoadingState()
+            let warningText = refreshWarnings.isEmpty ? "ok" : "warnings=\(refreshWarnings.joined(separator: ","))"
+            #if DEBUG
+            print("[FRIENDS][STORE] FINAL friends=\(friends.count) incoming=\(incomingRequests.count) outgoing=\(outgoingRequests.count) leaderboard=\(leaderboard.count) isLoading=\(isLoading)")
+            #endif
+            log("refresh end user=\(userId) mode=\(leaderboardMode.rawValue) \(warningText)")
+        }
+
+        // Friends first (critical) - commit immediately, never clear on failure
         do {
-            async let friendsTask = service.fetchFriends(for: userId)
+            let newFriends = try await service.fetchFriends(for: userId)
+            friends = newFriends
+            errorMessage = nil
+            uiError = nil
+            lastErrorMessage = nil
+            refreshToken = UUID()
+            let firstFriend = newFriends.first?.id ?? "none"
+            let firstUsername = newFriends.first?.username ?? "nil"
+            #if DEBUG
+            print("[FRIENDS][STORE] AFTER_FRIENDS friends=\(newFriends.count) first=\(firstFriend) username=\(firstUsername)")
+            #endif
+            log("[FRIENDS] summaries rows=\(newFriends.count) first=\(firstFriend)")
+        } catch {
+            refreshWarnings.append("friends")
+            handle(error)
+            #if DEBUG
+            print("[FRIENDS][STORE] FRIENDS_FAILED error=\(error.localizedDescription) keepingExisting=\(friends.count)")
+            #endif
+            log("[FRIENDS][WARN] summaries failed: \(error.localizedDescription)")
+            // Do NOT clear friends - keep existing data
+        }
+
+        // Requests (incoming/outgoing) - non-blocking
+        do {
             async let incomingTask = service.fetchIncomingRequests(for: userId)
             async let outgoingTask = service.fetchOutgoingRequests(for: userId)
-            let newFriends = try await friendsTask
-            let newIncoming = try await incomingTask
-            let newOutgoing = try await outgoingTask
-            await MainActor.run {
-                friends = newFriends
-                incomingRequests = newIncoming
-                outgoingRequests = newOutgoing
-                errorMessage = nil
-                uiError = nil
-                lastErrorMessage = nil
-                refreshToken = UUID()
-            }
-            log("refresh incoming=\(newIncoming.count) outgoing=\(newOutgoing.count) friends=\(newFriends.count)")
+            let (newIncoming, newOutgoing) = try await (incomingTask, outgoingTask)
+            incomingRequests = newIncoming
+            outgoingRequests = newOutgoing
+            let firstIncoming = newIncoming.first?.id ?? "none"
+            let firstOutgoing = newOutgoing.first?.id ?? "none"
+            log("[FRIENDS] requests pending_to_me=\(newIncoming.count) pending_from_me=\(newOutgoing.count) first_in=\(firstIncoming) first_out=\(firstOutgoing)")
         } catch {
-            handle(error)
-            log("refreshAll failed user=\(userId) error=\(error.localizedDescription)")
+            refreshWarnings.append("requests")
+            log("[FRIENDS][WARN] requests failed: \(error.localizedDescription)")
+            // Do NOT clear requests - keep existing data
         }
-        isRefreshing = false
-        updateLoadingState()
+
+        // Leaderboard (non-critical) - non-blocking
+        do {
+            let newLeaderboard = try await service.fetchLeaderboard(mode: leaderboardMode, windowDays: 7, myUserId: userId)
+            leaderboard = newLeaderboard
+            leaderboardError = nil
+            logLeaderboard(from: newLeaderboard)
+            log("[FRIENDS] leaderboard mode=\(leaderboardMode.rawValue) rows=\(newLeaderboard.count)")
+        } catch {
+            refreshWarnings.append("leaderboard")
+            leaderboardError = "Leaderboards unavailable."
+            log("[FRIENDS][WARN] leaderboard failed: \(error.localizedDescription)")
+            // Do NOT clear leaderboard - keep existing data
+        }
+    }
+
+    func refreshLeaderboard() async {
+        guard let (service, userId) = resolveServiceAndUser(action: "refreshLeaderboard") else { return }
+        do {
+            let lb = try await service.fetchLeaderboard(mode: leaderboardMode, windowDays: 7, myUserId: userId)
+            await MainActor.run {
+                leaderboard = lb
+                leaderboardError = nil
+            }
+            logLeaderboard(from: lb)
+        } catch {
+            await MainActor.run {
+                leaderboardError = "Leaderboards unavailable."
+            }
+            log("[FRIENDS][WARN] leaderboard refresh failed: \(error.localizedDescription)")
+            handle(error)
+        }
     }
 
     func sendRequest(username: String) async {
@@ -86,6 +159,7 @@ final class FriendsStore: ObservableObject {
             await showSuccess("Friend request sent.")
         } catch {
             handle(error)
+            syncService?.enqueueFriendRequest(input: username)
             log("send failed user=\(userId) username=\(username) error=\(error.localizedDescription)")
         }
     }
@@ -116,6 +190,7 @@ final class FriendsStore: ObservableObject {
             log("accept success user=\(userId) requestId=\(requestId)")
         } catch {
             handle(error)
+            syncService?.enqueueFriendAccept(requestId: requestId)
             log("accept failed user=\(userId) requestId=\(requestId) error=\(error.localizedDescription)")
         }
     }
@@ -177,6 +252,7 @@ final class FriendsStore: ObservableObject {
             return true
         } catch {
             handle(error)
+            syncService?.enqueueFriendRemove(friendId: friendId)
             log("remove failed user=\(userId) friendId=\(friendId) error=\(error.localizedDescription)")
             return false
         }
@@ -186,6 +262,20 @@ final class FriendsStore: ObservableObject {
         if let id = authStore.currentUserId { return id }
         guard let idString = authStore.userId, let id = UUID(uuidString: idString) else { return nil }
         return id
+    }
+
+    func leaderboardEntries() -> [AtlasFriend] {
+        #if DEBUG
+        print("[LEADERBOARD] leaderboardEntries() called friendsCount=\(friends.count)")
+        #endif
+        return leaderboardEntries(from: friends)
+    }
+
+    func sortedLeaderboard() -> [LeaderboardEntry] {
+        leaderboard.sorted { lhs, rhs in
+            if lhs.rank != rhs.rank { return lhs.rank < rhs.rank }
+            return lhs.value > rhs.value
+        }
     }
 
     private func resolveServiceAndUser(action: String) -> (FriendsService, UUID)? {
@@ -229,6 +319,43 @@ final class FriendsStore: ObservableObject {
     private func log(_ message: String) {
         #if DEBUG
         print("[FRIENDS] \(message)")
+        #endif
+    }
+
+    private func leaderboardEntries(from list: [AtlasFriend]) -> [AtlasFriend] {
+        var seen: Set<String> = []
+        var unique: [AtlasFriend] = []
+        for friend in list where seen.insert(friend.id).inserted {
+            unique.append(friend)
+        }
+
+        return unique.sorted { lhs, rhs in
+            let lhsCount = lhs.workouts7d ?? 0
+            let rhsCount = rhs.workouts7d ?? 0
+            if lhsCount != rhsCount { return lhsCount > rhsCount }
+
+            switch (lhs.lastWorkoutAt, rhs.lastWorkoutAt) {
+            case let (l?, r?):
+                if l != r { return l > r }
+            case (_?, nil):
+                return true
+            case (nil, _?):
+                return false
+            default:
+                break
+            }
+
+            let lhsName = (lhs.username ?? lhs.id).lowercased()
+            let rhsName = (rhs.username ?? rhs.id).lowercased()
+            return lhsName < rhsName
+        }
+    }
+
+    private func logLeaderboard(from list: [LeaderboardEntry]) {
+        #if DEBUG
+        let firstId = list.first?.id ?? "none"
+        let firstValue = list.first?.value ?? 0
+        print("[LEADERBOARD] rows=\(list.count) first=\(firstId) value=\(firstValue) mode=\(leaderboardMode.rawValue)")
         #endif
     }
 

@@ -138,13 +138,18 @@ struct HomeView: View {
                 SessionHistoryDetailSheetView(
                     session: session,
                     onRemove: {
-                        historyStore.deleteSession(session)
-                        presentedSession = nil
-                        // refresh day view by toggling
-                        isDayHistoryPresented = false
-                        DispatchQueue.main.async {
-                            isDayHistoryPresented = true
+                        let success = await historyStore.deleteSession(session)
+                        if success {
+                            await MainActor.run {
+                                presentedSession = nil
+                                // refresh day view by toggling
+                                isDayHistoryPresented = false
+                                DispatchQueue.main.async {
+                                    isDayHistoryPresented = true
+                                }
+                            }
                         }
+                        return success
                     },
                     preferredUnit: weightUnitPreference
                 )

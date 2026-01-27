@@ -247,7 +247,7 @@ struct CreateRoutineView: View {
                         let detail = body ?? "Request failed."
                         let base = SupabaseConfig.url?.absoluteString ?? "unknown Supabase URL"
                         if status == 403 {
-                            alertMessage = "Sign in required to use AI. (HTTP 403) \(detail)"
+                            alertMessage = "AI blocked by server policy (HTTP 403). \(detail)"
                         } else if status == 500 {
                             alertMessage = "Edge function deployed but crashing (HTTP 500) at \(base)/functions/v1/\(AIProxy.functionName). \(detail)"
                         } else {

@@ -1,336 +1,1787 @@
 import Foundation
+import Combine
 import SwiftData
 import Supabase
+import PostgREST
 
-struct RemoteRoutinePayload: Codable {
-    let id: UUID
-    let user_id: UUID
-    let local_id: String
-    let group_id: String
-    let title: String
-    let is_coach_suggested: Bool
-    let deleted_at: Date?
-    let created_at: Date
-    let updated_at: Date
-}
-
-struct RemoteRoutineExerciseRow: Codable {
-    let id: UUID
-    let user_id: UUID
-    let routine_id: UUID
-    let local_id: String
-    let exercise_name: String
-    let sort_order: Int
-    let created_at: Date
-    let updated_at: Date
-}
+// MARK: - Remote DTOs
 
 struct RemoteSessionRow: Codable {
     let id: UUID
-    let user_id: UUID
-    let local_id: String
-    let routine_local_id: String?
-    let routine_title: String
-    let started_at: Date
-    let ended_at: Date
-    let total_sets: Int
-    let total_reps: Int
-    let total_volume_kg: Double
-    let created_at: Date
-    let updated_at: Date
+    let userId: UUID
+    let localId: String?
+    let routineLocalId: String?
+    let routineTitle: String
+    let weightUnit: String?
+    let volumeValue: Double?
+    let displayUnit: String?
+    let startedAt: Date?
+    let endedAt: Date?
+    let totalSets: Int
+    let totalReps: Int
+    let totalVolumeKg: Double
+    let detailText: String?
+    let createdAt: Date
+    let updatedAt: Date
+    let deletedAt: Date?
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case userId = "user_id"
+        case localId = "local_id"
+        case routineLocalId = "routine_local_id"
+        case routineTitle = "routine_title"
+        case weightUnit = "weight_unit"
+        case volumeValue = "volume_value"
+        case displayUnit = "display_unit"
+        case startedAt = "started_at"
+        case endedAt = "ended_at"
+        case totalSets = "total_sets"
+        case totalReps = "total_reps"
+        case totalVolumeKg = "total_volume_kg"
+        case detailText = "detail_text"
+        case createdAt = "created_at"
+        case updatedAt = "updated_at"
+        case deletedAt = "deleted_at"
+    }
 }
 
 struct RemoteExerciseRow: Codable {
     let id: UUID
-    let session_id: UUID
-    let user_id: UUID
-    let local_id: String
-    let exercise_name: String
-    let sort_order: Int
-    let created_at: Date
-    let updated_at: Date
+    let sessionId: UUID
+    let userId: UUID
+    let localId: String?
+    let exerciseName: String
+    let sortOrder: Int
+    let createdAt: Date
+    let updatedAt: Date
+    let deletedAt: Date?
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case sessionId = "session_id"
+        case userId = "user_id"
+        case localId = "local_id"
+        case exerciseName = "exercise_name"
+        case sortOrder = "sort_order"
+        case createdAt = "created_at"
+        case updatedAt = "updated_at"
+        case deletedAt = "deleted_at"
+    }
 }
 
 struct RemoteSetRow: Codable {
     let id: UUID
-    let session_exercise_id: UUID
-    let user_id: UUID
-    let local_id: String
-    let performed_at: Date
-    let weight_kg: Double
+    let sessionExerciseId: UUID
+    let userId: UUID
+    let localId: String?
+    let performedAt: Date
+    let weightKg: Double
     let reps: Int
-    let entered_unit: String?
+    let weightUnit: String?
+    let enteredUnit: String?
+    let enteredWeight: Double?
     let tag: String?
-    let created_at: Date
-    let updated_at: Date
+    let createdAt: Date
+    let updatedAt: Date
+    let deletedAt: Date?
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case sessionExerciseId = "session_exercise_id"
+        case userId = "user_id"
+        case localId = "local_id"
+        case performedAt = "performed_at"
+        case weightKg = "weight_kg"
+        case reps
+        case weightUnit = "weight_unit"
+        case enteredUnit = "entered_unit"
+        case enteredWeight = "entered_weight"
+        case tag
+        case createdAt = "created_at"
+        case updatedAt = "updated_at"
+        case deletedAt = "deleted_at"
+    }
 }
 
+struct RemoteSessionSetRow: Codable {
+    let id: UUID
+    let sessionId: UUID
+    let exerciseId: UUID
+    let userId: UUID
+    let localId: String?
+    let weightKg: Double
+    let reps: Int
+    let isWarmup: Bool?
+    let isBodyweight: Bool?
+    let weightUnit: String?
+    let enteredUnit: String?
+    let enteredWeight: Double?
+    let createdAt: Date
+    let updatedAt: Date?
+    let deletedAt: Date?
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case sessionId = "session_id"
+        case exerciseId = "exercise_id"
+        case userId = "user_id"
+        case localId = "local_id"
+        case weightKg = "weight_kg"
+        case reps
+        case isWarmup = "is_warmup"
+        case isBodyweight = "is_bodyweight"
+        case weightUnit = "weight_unit"
+        case enteredUnit = "entered_unit"
+        case enteredWeight = "entered_weight"
+        case createdAt = "created_at"
+        case updatedAt = "updated_at"
+        case deletedAt = "deleted_at"
+    }
+}
+
+struct RemoteSessionSetTagRow: Codable {
+    let id: UUID
+    let setId: UUID
+    let userId: UUID
+    let tag: String
+    let createdAt: Date
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case setId = "set_id"
+        case userId = "user_id"
+        case tag
+        case createdAt = "created_at"
+    }
+}
+
+struct RemoteRoutineRow: Codable {
+    let id: UUID
+    let userId: UUID
+    let localId: String?
+    let ownerUserId: UUID?
+    let groupId: String
+    let title: String
+    let isCoachSuggested: Bool
+    let sortIndex: Int?
+    let payload: RoutinePayload?
+    let deletedAt: Date?
+    let createdAt: Date
+    let updatedAt: Date
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case userId = "user_id"
+        case localId = "local_id"
+        case ownerUserId = "owner_user_id"
+        case groupId = "group_id"
+        case title
+        case isCoachSuggested = "is_coach_suggested"
+        case sortIndex = "sort_index"
+        case payload
+        case deletedAt = "deleted_at"
+        case createdAt = "created_at"
+        case updatedAt = "updated_at"
+    }
+}
+
+struct RoutinePayload: Codable {
+    let workouts: [RoutineWorkoutPayload]
+    let summary: String
+    let expiresOnCompletion: Bool
+    let generatedForRange: StatsLens?
+    let coachName: String?
+    let coachPlanId: UUID?
+    let source: RoutineSource
+}
+
+struct RoutineWorkoutPayload: Codable {
+    let id: UUID
+    let name: String
+    let wtsText: String
+    let repsText: String
+}
+
+struct RemoteRoutineExerciseRow: Codable {
+    let id: UUID
+    let userId: UUID
+    let routineId: UUID
+    let routineLocalId: String?
+    let localId: String?
+    let exerciseName: String
+    let sortOrder: Int
+    let sortIndex: Int?
+    let deletedAt: Date?
+    let createdAt: Date
+    let updatedAt: Date
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case userId = "user_id"
+        case routineId = "routine_id"
+        case routineLocalId = "routine_local_id"
+        case localId = "local_id"
+        case exerciseName = "exercise_name"
+        case sortOrder = "sort_order"
+        case sortIndex = "sort_index"
+        case deletedAt = "deleted_at"
+        case createdAt = "created_at"
+        case updatedAt = "updated_at"
+    }
+}
+
+struct RemoteRoutineGroupRow: Codable {
+    let userId: UUID
+    let groupId: String
+    let displayName: String?
+    let hidden: Bool
+    let updatedAt: Date
+    let createdAt: Date
+
+    enum CodingKeys: String, CodingKey {
+        case userId = "user_id"
+        case groupId = "group_id"
+        case displayName = "display_name"
+        case hidden
+        case updatedAt = "updated_at"
+        case createdAt = "created_at"
+    }
+}
+
+struct RemoteExerciseNoteRow: Codable {
+    let id: UUID
+    let userId: UUID
+    let localId: String?
+    let exerciseKey: String
+    let displayName: String
+    let noteText: String
+    let createdAt: Date
+    let updatedAt: Date
+    let deletedAt: Date?
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case userId = "user_id"
+        case localId = "local_id"
+        case exerciseKey = "exercise_key"
+        case displayName = "display_name"
+        case noteText = "note_text"
+        case createdAt = "created_at"
+        case updatedAt = "updated_at"
+        case deletedAt = "deleted_at"
+    }
+}
+
+struct RemoteUserSettingsRow: Codable {
+    let userId: UUID
+    let weightUnit: String?
+    let pinnedExercises: [String]?
+    let statsShowMinimums: Bool?
+    let statsShowMuscles: Bool?
+    let statsShowSections: Bool?
+    let statsShowAlerts: Bool?
+    let updatedAt: Date
+    let createdAt: Date
+
+    enum CodingKeys: String, CodingKey {
+        case userId = "user_id"
+        case weightUnit = "weight_unit"
+        case pinnedExercises = "pinned_exercises"
+        case statsShowMinimums = "stats_show_minimums"
+        case statsShowMuscles = "stats_show_muscles"
+        case statsShowSections = "stats_show_sections"
+        case statsShowAlerts = "stats_show_alerts"
+        case updatedAt = "updated_at"
+        case createdAt = "created_at"
+    }
+}
+
+struct SessionGraphPayload: Codable {
+    let session: RemoteSessionRow
+    let exercises: [RemoteExerciseRow]
+    let sets: [RemoteSetRow]
+}
+
+struct RoutineSyncPayload: Codable {
+    let routines: [RemoteRoutineRow]
+    let routineExercises: [RemoteRoutineExerciseRow]
+    let routineGroups: [RemoteRoutineGroupRow]
+}
+
+struct RoutineDeletePayload: Codable {
+    let routine: RemoteRoutineRow
+    let routineExercises: [RemoteRoutineExerciseRow]
+}
+
+struct SettingsPayload: Codable {
+    let settings: RemoteUserSettingsRow
+}
+
+private enum OutboxEntity: String {
+    case session
+    case routineAll
+    case routineDelete
+    case settings
+    case friendRequest
+    case friendAccept
+    case friendRemove
+    case exerciseNote
+}
+
+enum SyncStatus: Equatable {
+    case idle
+    case hydrating
+    case pushing
+    case ready
+    case error(String)
+}
+
+// MARK: - Sync Service
+
 @MainActor
-final class SyncService {
+final class SyncService: ObservableObject {
     private let modelContext: ModelContext
     private weak var routineStore: RoutineStore?
     private weak var historyStore: HistoryStore?
     private weak var authStore: AuthStore?
-    private var isProcessing = false
+    private weak var notesStore: ExerciseNotesStore?
+    private let userKey: String
+    private let scopedUserId: String?
+    private let isoEncoder: JSONEncoder = {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        return encoder
+    }()
+    private let isoDecoder: JSONDecoder = {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return decoder
+    }()
 
-    private let sessionWatermarkKey = "SyncState.sessionsUpdatedAt"
-    private let routinesWatermarkKey = "SyncState.routinesUpdatedAt"
-    private var lastSessionFailure: [UUID: Date] = [:]
-    private var lastRoutineFailure: Date?
+    @Published private(set) var syncState: SyncStatus = .idle
+    private var isSyncing = false
+    private var lastSyncTrigger: Date?
 
-    init(modelContext: ModelContext, authStore: AuthStore, routineStore: RoutineStore, historyStore: HistoryStore) {
+    private let cursorBaseKeys: [String: String] = [
+        "workout_sessions": "lastPull_workout_sessions",
+        "session_exercises": "lastPull_session_exercises",
+        "session_sets": "lastPull_session_sets",
+        "session_set_tags": "lastPull_session_set_tags",
+        "set_logs": "lastPull_set_logs",
+        "routines": "lastPull_routines",
+        "routine_exercises": "lastPull_routine_exercises",
+        "routine_groups": "lastPull_routine_groups",
+        "exercise_notes": "lastPull_exercise_notes",
+        "user_settings": "lastPull_user_settings"
+    ]
+
+    init(modelContext: ModelContext, authStore: AuthStore, routineStore: RoutineStore, historyStore: HistoryStore, userId: String?, userKey: String) {
         self.modelContext = modelContext
         self.authStore = authStore
         self.routineStore = routineStore
         self.historyStore = historyStore
+        self.userKey = userKey
+        self.scopedUserId = userId
     }
 
-    // MARK: - v1 push helpers
+    func configureNotesStore(_ store: ExerciseNotesStore?) {
+        notesStore = store
+    }
 
-    func pushCompletedSessions(limit: Int = 10) async {
-        guard let client = authStore?.supabaseClient, let userId = authStore?.currentUserId else { return }
-        let sessions = historyStore?.recentSessions(limit: limit).filter { $0.endedAt != nil && $0.totalSets > 0 } ?? []
-        for session in sessions {
-            if let lastFail = lastSessionFailure[session.id], Date().timeIntervalSince(lastFail) < 60 {
-                #if DEBUG
-                print("[SYNC][PUSH] skip cooldown session=\(session.id)")
-                #endif
-                continue
-            }
-            guard let graph = buildSessionGraph(session: session, userId: userId) else { continue }
-            do {
-                try await client.database.from("workout_sessions")
-                    .upsert(graph.session, onConflict: "local_id", returning: .minimal)
-                    .execute()
-                if !graph.exercises.isEmpty {
-                    try await client.database.from("session_exercises")
-                        .upsert(graph.exercises, onConflict: "local_id", returning: .minimal)
-                        .execute()
-                }
-                if !graph.sets.isEmpty {
-                    try await client.database.from("set_logs")
-                        .upsert(graph.sets, onConflict: "local_id", returning: .minimal)
-                        .execute()
-                }
-                lastSessionFailure[session.id] = nil
-            } catch {
-                lastSessionFailure[session.id] = Date()
-                #if DEBUG
-                let uidShort = userId.uuidString.prefix(6)
-                print("[SYNC][PUSH][ERROR] session=\(session.id) user=\(uidShort) table=history error=\(error)")
-                #endif
-            }
+    private func cursorKey(for table: String) -> String {
+        let base = cursorBaseKeys[table] ?? table
+        return "sync_\(userKey)_\(base)"
+    }
+
+    // MARK: - Public entry points
+
+    func enqueueSession(_ session: WorkoutSession) {
+        guard let userId = authStore?.currentUserId else { return }
+        guard let graph = buildSessionGraph(session: session, userId: userId) else { return }
+        #if DEBUG
+        print("[OUTBOX][ENQUEUE] session id=\(session.id) localId=\(session.id.uuidString) user=\(userId)")
+        #endif
+        if let data = try? isoEncoder.encode(graph), let payload = String(data: data, encoding: .utf8) {
+            upsertOutbox(
+                entity: .session,
+                localId: session.id.uuidString,
+                operation: "upsert",
+                payload: payload
+            )
         }
+    }
+
+    func enqueueRoutineSync() {
+        guard let userId = authStore?.currentUserId, let store = routineStore else { return }
+        let payload = buildRoutinePayload(store: store, userId: userId)
+        if let data = try? isoEncoder.encode(payload), let payloadStr = String(data: data, encoding: .utf8) {
+            upsertOutbox(entity: .routineAll, localId: "all_routines", operation: "upsert", payload: payloadStr)
+        }
+    }
+
+    func enqueueRoutineDelete(routine: Routine) {
+        guard let userId = authStore?.currentUserId else { return }
+        let routineLocalId = routine.safeLocalId
+        let routineUUID = UUID(uuidString: routineLocalId) ?? routine.id
+        let deletedAt = Date()
+        let row = RemoteRoutineRow(
+            id: routineUUID,
+            userId: userId,
+            localId: routineLocalId,
+            ownerUserId: userId,
+            groupId: routine.groupId.isEmpty ? RoutineStore.defaultUserGroupId : routine.groupId,
+            title: routine.name,
+            isCoachSuggested: routine.isCoachSuggested,
+            sortIndex: nil,
+            payload: nil,
+            deletedAt: deletedAt,
+            createdAt: routine.createdAt,
+            updatedAt: deletedAt
+        )
+        let exerciseRows: [RemoteRoutineExerciseRow] = routine.workouts.enumerated().map { idx, workout in
+            RemoteRoutineExerciseRow(
+                id: workout.id,
+                userId: userId,
+                routineId: routineUUID,
+                routineLocalId: routineLocalId,
+                localId: workout.id.uuidString,
+                exerciseName: workout.name,
+                sortOrder: idx,
+                sortIndex: idx,
+                deletedAt: deletedAt,
+                createdAt: routine.createdAt,
+                updatedAt: deletedAt
+            )
+        }
+        let payload = RoutineDeletePayload(routine: row, routineExercises: exerciseRows)
+        if let data = try? isoEncoder.encode(payload), let payloadStr = String(data: data, encoding: .utf8) {
+            upsertOutbox(entity: .routineDelete, localId: routineLocalId, operation: "delete", payload: payloadStr)
+        }
+    }
+
+    func enqueueSettingsSnapshot() {
+        guard let userId = authStore?.currentUserId else { return }
+        let settingsRow = currentUserSettingsRow(userId: userId)
+        if let data = try? isoEncoder.encode(SettingsPayload(settings: settingsRow)), let payloadStr = String(data: data, encoding: .utf8) {
+            upsertOutbox(entity: .settings, localId: userId.uuidString, operation: "upsert", payload: payloadStr)
+        }
+    }
+
+    func enqueueFriendRequest(input: String) {
+        guard let userId = authStore?.currentUserId else { return }
+        let payload = ["input": input, "user_id": userId.uuidString]
+        if let data = try? JSONSerialization.data(withJSONObject: payload, options: []),
+           let payloadStr = String(data: data, encoding: .utf8) {
+            upsertOutbox(entity: .friendRequest, localId: UUID().uuidString, operation: "rpc", payload: payloadStr)
+        }
+    }
+
+    func enqueueFriendAccept(requestId: UUID) {
+        guard let userId = authStore?.currentUserId else { return }
+        let payload = ["request_id": requestId.uuidString, "user_id": userId.uuidString]
+        if let data = try? JSONSerialization.data(withJSONObject: payload, options: []),
+           let payloadStr = String(data: data, encoding: .utf8) {
+            upsertOutbox(entity: .friendAccept, localId: requestId.uuidString, operation: "rpc", payload: payloadStr)
+        }
+    }
+
+    func enqueueFriendRemove(friendId: UUID) {
+        guard let userId = authStore?.currentUserId else { return }
+        let payload = ["friend_id": friendId.uuidString, "user_id": userId.uuidString]
+        if let data = try? JSONSerialization.data(withJSONObject: payload, options: []),
+           let payloadStr = String(data: data, encoding: .utf8) {
+            upsertOutbox(entity: .friendRemove, localId: friendId.uuidString, operation: "rpc", payload: payloadStr)
+        }
+    }
+
+    func enqueueExerciseNote(_ note: ExerciseNote) {
+        let normalizedKey = ExerciseKeyNormalizer.normalize(note.exerciseKey)
+        let localKey = "\(note.userId.uuidString)::\(normalizedKey)"
+        let row = RemoteExerciseNoteRow(
+            id: note.id,
+            userId: note.userId,
+            localId: note.localId,
+            exerciseKey: normalizedKey,
+            displayName: note.displayName,
+            noteText: note.noteText,
+            createdAt: note.createdAt,
+            updatedAt: note.updatedAt,
+            deletedAt: note.deletedAt
+        )
+        #if DEBUG
+        print("[NOTES][ENQUEUE] key=\(normalizedKey) user=\(note.userId) deleted=\(note.deletedAt != nil)")
+        #endif
+        if let data = try? isoEncoder.encode(row), let payload = String(data: data, encoding: .utf8) {
+            upsertOutbox(entity: .exerciseNote, localId: localKey, operation: "upsert", payload: payload)
+        }
+    }
+
+    func processOutboxAndPull() async {
+        await runSync()
+    }
+
+    func syncNow() async {
+        await runSync()
+    }
+
+    // MARK: - Flush with timeout
+
+    func flush(reason: String, timeout: TimeInterval) async -> Bool {
+        #if DEBUG
+        debugPrintOutbox(label: "[SYNC][FLUSH] pre-flush \(reason)")
+        #endif
+
+        let finished = await runSyncWithTimeout(timeout: timeout)
+        let pending = pendingOutboxCount()
+
+        #if DEBUG
+        debugPrintOutbox(label: "[SYNC][FLUSH] post-flush \(reason)")
+        if finished == false {
+            print("[SYNC][FLUSH] flush timed out after \(timeout) seconds")
+        }
+        if let error = latestOutboxError() {
+            print("[SYNC][FLUSH] last outbox error: \(error)")
+        }
+        #endif
+
+        return finished && pending == 0
+    }
+
+    // Back-compat wrappers
+    func pushCompletedSessions(limit: Int = 10) async {
+        guard let historyStore else { return }
+        let sessions = historyStore.recentSessions(limit: limit)
+        for session in sessions {
+            enqueueSession(session)
+        }
+        await processOutboxOnly()
     }
 
     func upsertAllRoutines() async {
-        guard let client = authStore?.supabaseClient, let userId = authStore?.currentUserId, let store = routineStore else { return }
-        let payloads = store.routines.map { routinePayload(for: $0, userId: userId) }
-        let exerciseRows = store.routines.flatMap { routineExerciseRows(for: $0, userId: userId) }
-        guard !payloads.isEmpty else { return }
-        if let lastFail = lastRoutineFailure, Date().timeIntervalSince(lastFail) < 60 {
-            #if DEBUG
-            print("[SYNC][ROUTINES] skip cooldown \(payloads.count) items")
-            #endif
-            return
-        }
-        do {
-            try await client.database.from("routines")
-                .upsert(payloads, onConflict: "local_id", returning: .minimal)
-                .execute()
-            if !exerciseRows.isEmpty {
-                try await client.database.from("routine_exercises")
-                    .upsert(exerciseRows, onConflict: "local_id", returning: .minimal)
-                    .execute()
-            }
-            #if DEBUG
-            print("[SYNC][ROUTINES] upsert ok count=\(payloads.count)")
-            #endif
-            lastRoutineFailure = nil
-        } catch {
-            lastRoutineFailure = Date()
-            #if DEBUG
-            let uidShort = userId.uuidString.prefix(6)
-            print("[SYNC][ROUTINES][ERROR] user=\(uidShort) error=\(error)")
-            #endif
-        }
+        enqueueRoutineSync()
+        await processOutboxOnly()
     }
 
     func deleteRoutineRemote(routine: Routine) async {
-        guard let client = authStore?.supabaseClient, let userId = authStore?.currentUserId else { return }
-        do {
-            let payload = RemoteRoutinePayload(
-                id: routine.id,
-                user_id: userId,
-                local_id: routine.id.uuidString,
-                group_id: routine.groupId,
-                title: routine.name,
-                is_coach_suggested: routine.isCoachSuggested,
-                deleted_at: Date(),
-                created_at: routine.createdAt,
-                updated_at: Date()
-            )
-            try await client.database.from("routines")
-                .upsert(payload, onConflict: "id", returning: .minimal)
-                .execute()
-        } catch {
+        enqueueRoutineDelete(routine: routine)
+        await processOutboxOnly()
+    }
+
+    // MARK: - Hydration from Server
+
+    func hydrateFromServer(forceFull: Bool = false) async {
+        #if DEBUG
+        print("[SYNC][HYDRATE] hydrateFromServer called, forceFull: \(forceFull)")
+        debugPrintCursors(label: "pre-pull")
+        #endif
+
+        if forceFull {
             #if DEBUG
-            print("[SYNC][ROUTINES] delete failed: \(error)")
+            print("[SYNC][HYDRATE] forceFull: resetting all cursors for user")
             #endif
+            // Reset all cursors for this user
+            for table in cursorBaseKeys.keys {
+                let key = cursorKey(for: table)
+                UserDefaults.standard.removeObject(forKey: key)
+            }
+        }
+
+        await pullAll()
+
+        #if DEBUG
+        debugPrintCursors(label: "post-pull")
+        #endif
+    }
+
+    func hydrateOnLogin(userChanged: Bool = false) async {
+        let localEmpty = await isLocalDataEmpty()
+        let routinesEmpty = (routineStore?.routines.isEmpty ?? true)
+        let forceFull = userChanged || routinesEmpty || localEmpty || !hasPulledBefore()
+        #if DEBUG
+        let uid = authStore?.currentUserId?.uuidString ?? "nil"
+        let scope = AtlasPersistence.scope(for: uid)
+        print("[SYNC][HYDRATE] hydrateOnLogin called user=\(uid) store=\(scope.storeURL.path) forceFull=\(forceFull) userChanged=\(userChanged) localEmpty=\(localEmpty) routinesEmpty=\(routinesEmpty)")
+        #endif
+        await hydrateFromServer(forceFull: forceFull)
+        #if DEBUG
+        debugPrintHydrationSummary(forceFull: forceFull)
+        #endif
+        await processOutboxOnly()
+    }
+
+    // MARK: - Local Data Checks
+
+    func isLocalDataEmpty() async -> Bool {
+        // Check if there are any ended sessions in SwiftData
+        let sessionDescriptor = FetchDescriptor<WorkoutSession>()
+        let sessionCount = (try? modelContext.fetchCount(sessionDescriptor)) ?? 0
+        
+        // Check if there are any routines in RoutineStore
+        let routineCount = routineStore?.routines.count ?? 0
+
+        #if DEBUG
+        print("[SYNC][CHECK] local data check: sessions=\(sessionCount), routines=\(routineCount)")
+        #endif
+
+        return sessionCount == 0 && routineCount == 0
+    }
+
+    func hasPulledBefore() -> Bool {
+        // Check if we have any cursor for workout_sessions (as a proxy for any pull)
+        let key = cursorKey(for: "workout_sessions")
+        return UserDefaults.standard.string(forKey: key) != nil
+    }
+
+    // MARK: - Core sync
+
+    private func runSync() async {
+        guard isSyncing == false else { return }
+        guard let current = authStore?.currentUserId?.uuidString,
+              AtlasPersistence.userHash(for: current) == userKey else { return }
+
+        // Debounce frequent triggers before we flip state to hydrating.
+        if let last = lastSyncTrigger, Date().timeIntervalSince(last) < 5 {
+            return
+        }
+        lastSyncTrigger = Date()
+
+        isSyncing = true
+        syncState = .hydrating
+        defer { isSyncing = false }
+
+        // Check if we need a full hydration (first login or after wipe)
+        let routinesEmpty = routineStore?.routines.isEmpty ?? true
+        let shouldForceFull = await isLocalDataEmpty() || routinesEmpty || !hasPulledBefore()
+        if shouldForceFull {
+            #if DEBUG
+            print("[SYNC][HYDRATE] runSync: forcing full hydration because local data is empty, routines missing, or never pulled before")
+            #endif
+            // Reset all cursors for this user
+            for table in cursorBaseKeys.keys {
+                let key = cursorKey(for: table)
+                UserDefaults.standard.removeObject(forKey: key)
+            }
+        }
+
+        await pullAll()
+        seedOutboxFromLocal()
+        enqueueSettingsSnapshot() // ensure latest prefs get pushed
+        syncState = .pushing
+        await processOutboxOnly()
+        syncState = .ready
+    }
+
+    func processOutboxOnly() async {
+        guard let current = authStore?.currentUserId?.uuidString,
+              AtlasPersistence.userHash(for: current) == userKey else { return }
+        guard let client = authStore?.supabaseClient else { return }
+        
+        #if DEBUG
+        print("[SYNC][FLUSH] outbox flush start")
+        #endif
+
+        var totalSuccess = 0
+        var totalFail = 0
+
+        while true {
+            var descriptor = FetchDescriptor<SyncOutboxItem>(
+                sortBy: [
+                    SortDescriptor(\.createdAt, order: .forward)
+                ]
+            )
+            descriptor.fetchLimit = 50
+            let items = (try? modelContext.fetch(descriptor)) ?? []
+
+            #if DEBUG
+            print("[SYNC][FLUSH] batch count: \(items.count)")
+            #endif
+
+            var processedAny = false
+            for item in items {
+                if let next = item.nextAttemptAt, next > Date() {
+                    continue
+                }
+                let success = await processOutboxItem(item, client: client)
+                processedAny = true
+                if success {
+                    modelContext.delete(item)
+                    totalSuccess += 1
+                } else {
+                    item.retryCount += 1
+                    let backoffSeconds = min(300, pow(2.0, Double(item.retryCount)))
+                    item.nextAttemptAt = Date().addingTimeInterval(backoffSeconds)
+                    totalFail += 1
+                    #if DEBUG
+                    print("[SYNC][FLUSH] outbox item failed: \(item.entityType) \(item.entityLocalId), error: \(item.lastError ?? "unknown")")
+                    #endif
+                }
+                try? modelContext.save()
+            }
+
+            if processedAny == false || items.isEmpty {
+                break
+            }
+        }
+
+        #if DEBUG
+        print("[SYNC][FLUSH] outbox flush end: success=\(totalSuccess), fail=\(totalFail)")
+        #endif
+    }
+
+    private func processOutboxItem(_ item: SyncOutboxItem, client: SupabaseClient) async -> Bool {
+        do {
+            let entity = OutboxEntity(rawValue: item.entityType) ?? .session
+            switch entity {
+            case .session:
+                guard let data = item.payloadJSON.data(using: .utf8) else { return true }
+                let graph = try isoDecoder.decode(SessionGraphPayload.self, from: data)
+                try await pushSessionGraph(graph, client: client)
+            case .routineAll:
+                guard let data = item.payloadJSON.data(using: .utf8) else { return true }
+                let payload = try isoDecoder.decode(RoutineSyncPayload.self, from: data)
+                try await pushRoutines(payload, client: client)
+            case .routineDelete:
+                guard let data = item.payloadJSON.data(using: .utf8) else { return true }
+                if let payload = try? isoDecoder.decode(RoutineDeletePayload.self, from: data) {
+                    try await client.from("routines")
+                        .upsert(payload.routine, onConflict: "owner_user_id,local_id", returning: .minimal)
+                        .execute()
+                    if payload.routineExercises.isEmpty == false {
+                        try await client.from("routine_exercises")
+                            .upsert(payload.routineExercises, onConflict: "user_id,local_id", returning: .minimal)
+                            .execute()
+                    }
+                } else {
+                    let row = try isoDecoder.decode(RemoteRoutineRow.self, from: data)
+                    try await client.from("routines")
+                        .upsert(row, onConflict: "owner_user_id,local_id", returning: .minimal)
+                        .execute()
+                }
+            case .settings:
+                guard let data = item.payloadJSON.data(using: .utf8) else { return true }
+                let payload = try isoDecoder.decode(SettingsPayload.self, from: data)
+                try await client.from("user_settings")
+                    .upsert(payload.settings, onConflict: "user_id", returning: .minimal)
+                    .execute()
+            case .friendRequest:
+                guard let dict = try JSONSerialization.jsonObject(with: Data(item.payloadJSON.utf8)) as? [String: Any],
+                      let input = dict["input"] as? String else { return true }
+                if input.contains("@") {
+                    _ = try await client.rpc("send_friend_request", params: ["to_email": input]).execute()
+                } else {
+                    _ = try await client.rpc("send_friend_request_to_username", params: ["to_username": input]).execute()
+                }
+            case .friendAccept:
+                guard let dict = try JSONSerialization.jsonObject(with: Data(item.payloadJSON.utf8)) as? [String: Any],
+                      let requestId = dict["request_id"] as? String else { return true }
+                _ = try await client.rpc("respond_friend_request", params: ["request_id": requestId, "decision": "accepted"]).execute()
+            case .friendRemove:
+                guard let dict = try JSONSerialization.jsonObject(with: Data(item.payloadJSON.utf8)) as? [String: Any],
+                      let friendId = dict["friend_id"] as? String else { return true }
+                _ = try await client.rpc("remove_friend", params: ["friend_id": friendId]).execute()
+            case .exerciseNote:
+                guard let data = item.payloadJSON.data(using: .utf8) else { return true }
+                let row = try isoDecoder.decode(RemoteExerciseNoteRow.self, from: data)
+                guard let currentUser = authStore?.currentUserId, currentUser == row.userId else {
+                    item.lastError = "user mismatch; skip"
+                    return true
+                }
+                do {
+                    try await client.from("exercise_notes")
+                        .upsert(row, onConflict: "user_id,exercise_key", returning: .minimal)
+                        .execute()
+                    #if DEBUG
+                    print("[NOTES][PUSH] success key=\(row.exerciseKey) user=\(row.userId)")
+                    #endif
+                } catch {
+                    #if DEBUG
+                    print("[NOTES][PUSH] fail key=\(row.exerciseKey) error=\(error.localizedDescription)")
+                    #endif
+                    if isMissingExerciseNotesTable(error) {
+                        item.lastError = error.localizedDescription
+                        return false
+                    }
+                    throw error
+                }
+            }
+            return true
+        } catch {
+            item.lastError = error.localizedDescription
+            if isUnauthorized(error), await refreshSession() {
+                return await processOutboxItem(item, client: client)
+            }
+            return false
         }
     }
 
-    /// Convenience for existing call sites: push recent completed sessions and upsert all routines.
-    func processOutboxAndPull() async {
-        await pushCompletedSessions(limit: 10)
-        await upsertAllRoutines()
+    private func pushSessionGraph(_ graph: SessionGraphPayload, client: SupabaseClient) async throws {
+        #if DEBUG
+        let tagCount = graph.sets.filter { ($0.tag?.isEmpty == false) }.count
+        let warmupCount = graph.sets.filter { $0.tag == "W" }.count
+        print("[SYNC][PUSH] sessions=1 exercises=\(graph.exercises.count) sets=\(graph.sets.count) warmups=\(warmupCount) tags=\(tagCount) set_logs=\(graph.sets.count)")
+        #endif
+        try await client.from("workout_sessions")
+            .upsert(graph.session, onConflict: "id", returning: .minimal)
+            .execute()
+        if !graph.exercises.isEmpty {
+            try await client.from("session_exercises")
+                .upsert(graph.exercises, onConflict: "id", returning: .minimal)
+                .execute()
+        }
+        if !graph.sets.isEmpty {
+            try await client.from("set_logs")
+                .upsert(graph.sets, onConflict: "id", returning: .minimal)
+                .execute()
+
+            let sessionSetRows = graph.sets.map { set in
+                let setLocalId = (set.localId?.isEmpty == false) ? set.localId! : set.id.uuidString
+                return RemoteSessionSetRow(
+                    id: set.id,
+                    sessionId: graph.session.id,
+                    exerciseId: set.sessionExerciseId,
+                    userId: set.userId,
+                    localId: setLocalId,
+                    weightKg: set.weightKg,
+                    reps: set.reps,
+                    isWarmup: set.tag == "W",
+                    isBodyweight: (set.tag?.lowercased() == "bw") || (set.enteredUnit?.lowercased() == "bw"),
+                    weightUnit: set.enteredUnit ?? "kg",
+                    enteredUnit: set.enteredUnit,
+                    enteredWeight: set.enteredWeight,
+                    createdAt: set.createdAt,
+                    updatedAt: nil,
+                    deletedAt: nil
+                )
+            }
+            try await client.from("session_sets")
+                .upsert(sessionSetRows, onConflict: "id", returning: .minimal)
+                .execute()
+
+            let tagRows = graph.sets.compactMap { set -> RemoteSessionSetTagRow? in
+                guard let tag = set.tag else { return nil }
+                return RemoteSessionSetTagRow(
+                    id: UUID(),
+                    setId: set.id,
+                    userId: set.userId,
+                    tag: tag,
+                    createdAt: set.createdAt
+                )
+            }
+            if !tagRows.isEmpty {
+                try await client.from("session_set_tags")
+                    .upsert(tagRows, onConflict: "set_id,tag", returning: .minimal)
+                    .execute()
+            }
+        }
     }
 
-    /// Back-compat wrapper for older call sites that expected a routine upsert enqueue.
-    func enqueueRoutineUpsert(_ routine: Routine) async {
-        await upsertAllRoutines()
+    private func pushRoutines(_ payload: RoutineSyncPayload, client: SupabaseClient) async throws {
+        #if DEBUG
+        let user = payload.routines.first?.ownerUserId ?? payload.routines.first?.userId ?? authStore?.currentUserId
+        let scope = AtlasPersistence.scope(for: user?.uuidString)
+        print("[ROUTINES][PUSH] routines=\(payload.routines.count) routine_exercises=\(payload.routineExercises.count) groups=\(payload.routineGroups.count) user=\(user?.uuidString ?? "nil") store=\(scope.storeURL.path)")
+        #endif
+        if !payload.routines.isEmpty {
+            try await client.from("routines")
+                .upsert(payload.routines, onConflict: "owner_user_id,local_id", returning: .minimal)
+                .execute()
+        }
+        if !payload.routineExercises.isEmpty {
+            try await client.from("routine_exercises")
+                .upsert(payload.routineExercises, onConflict: "user_id,local_id", returning: .minimal)
+                .execute()
+        }
+        if !payload.routineGroups.isEmpty {
+            try await client.from("routine_groups")
+                .upsert(payload.routineGroups, onConflict: "user_id,group_id", returning: .minimal)
+                .execute()
+        }
     }
 
-    /// Back-compat wrapper for older call sites that expected a "sync now" entry point.
-    func syncNow() async {
-        await processOutboxAndPull()
+    // MARK: - Pull & merge
+
+    private func pullAll() async {
+        guard let client = authStore?.supabaseClient, let userId = authStore?.currentUserId else { return }
+
+        var pulledSessions = 0
+        var pulledExercises = 0
+        var pulledSets = 0
+        var pulledTags = 0
+        var pulledRoutines = 0
+        var pulledRoutineExercises = 0
+        var pulledExerciseNotes = 0
+
+        #if DEBUG
+        print("[SYNC][HYDRATE] hydration pull start")
+        #endif
+
+        await pullTable("workout_sessions", client: client, map: { [weak self] (rows: [RemoteSessionRow]) in
+            #if DEBUG
+            print("[SYNC][HYDRATE] fetched \(rows.count) workout_sessions")
+            #endif
+            pulledSessions += rows.count
+            await self?.mergeSessions(rows)
+        }, filter: ("user_id", userId.uuidString))
+
+        await pullTable("session_exercises", client: client, map: { [weak self] (rows: [RemoteExerciseRow]) in
+            #if DEBUG
+            print("[SYNC][HYDRATE] fetched \(rows.count) session_exercises")
+            #endif
+            pulledExercises += rows.count
+            await self?.mergeExercises(rows)
+        }, filter: ("user_id", userId.uuidString))
+
+        await pullTable("set_logs", client: client, map: { [weak self] (rows: [RemoteSetRow]) in
+            #if DEBUG
+            print("[SYNC][HYDRATE] fetched \(rows.count) set_logs")
+            #endif
+            pulledSets += rows.count
+            pulledTags += rows.filter { $0.tag != nil }.count
+            await self?.mergeSets(rows)
+        }, filter: ("user_id", userId.uuidString))
+
+        let sessionSetCount = await pullSessionSets(client: client, userId: userId)
+        pulledSets += sessionSetCount
+
+        await pullTable("routines", client: client, map: { [weak self] (rows: [RemoteRoutineRow]) in
+            pulledRoutines += rows.count
+            #if DEBUG
+            let exerciseCount = rows.reduce(0) { $0 + ($1.payload?.workouts.count ?? 0) }
+            print("[ROUTINE][PULL] fetched routines count=\(rows.count) exercises=\(exerciseCount)")
+            #endif
+            await self?.mergeRoutines(rows, userId: userId)
+        }, filter: nil, orFilter: "owner_user_id.eq.\(userId.uuidString),user_id.eq.\(userId.uuidString)")
+
+        await pullTable("routine_exercises", client: client, map: { [weak self] (rows: [RemoteRoutineExerciseRow]) in
+            #if DEBUG
+            print("[ROUTINE][PULL] fetched routine_exercises count=\(rows.count)")
+            #endif
+            pulledRoutineExercises += rows.count
+            await self?.mergeRoutineExercises(rows)
+        }, filter: nil, orFilter: "user_id.eq.\(userId.uuidString)")
+
+        await pullTable("routine_groups", client: client, map: { [weak self] (rows: [RemoteRoutineGroupRow]) in
+            #if DEBUG
+            print("[SYNC][HYDRATE] fetched \(rows.count) routine_groups")
+            #endif
+            await self?.mergeRoutineGroups(rows, userId: userId)
+        }, filter: ("user_id", userId.uuidString), orFilter: "user_id.eq.\(userId.uuidString)")
+
+        pulledExerciseNotes = await pullExerciseNotes(client: client, userId: userId)
+
+        await pullTable("user_settings", client: client, map: { [weak self] (rows: [RemoteUserSettingsRow]) in
+            #if DEBUG
+            print("[SYNC][HYDRATE] fetched \(rows.count) user_settings")
+            #endif
+            self?.mergeSettings(rows)
+        }, filter: ("user_id", userId.uuidString))
+
+        #if DEBUG
+        let sessionCount = (try? modelContext.fetchCount(FetchDescriptor<WorkoutSession>())) ?? 0
+        let exerciseCount = (try? modelContext.fetchCount(FetchDescriptor<ExerciseLog>())) ?? 0
+        let setCount = (try? modelContext.fetchCount(FetchDescriptor<SetLog>())) ?? 0
+        let routineCount = routineStore?.routines.count ?? 0
+        let scope = AtlasPersistence.scope(for: userId.uuidString)
+        print("[SYNC][PULL] sessions=\(pulledSessions) exercises=\(pulledExercises) sets=\(pulledSets) tags=\(pulledTags) routines=\(pulledRoutines) routine_exercises=\(pulledRoutineExercises) notes=\(pulledExerciseNotes) user=\(userId) store=\(scope.storeURL.path)")
+        print("[SYNC][HYDRATE] pull counts sessions=\(sessionCount) exercises=\(exerciseCount) sets=\(setCount) routines=\(routineCount)")
+        print("[ROUTINES][PULL] routines=\(pulledRoutines) routine_exercises=\(pulledRoutineExercises) user=\(userId.uuidString)")
+        #endif
+
+        await backfillSessionDetailTextIfNeeded()
+
+        // Notify HistoryStore observers that data may have changed after hydration
+        await MainActor.run {
+            historyStore?.notifyDataChanged()
+        }
+
+        #if DEBUG
+        print("[SYNC][HYDRATE] hydration pull end")
+        #endif
     }
 
-    private func saveContext() {
-        if modelContext.hasChanges {
+    func deleteRemoteSession(sessionId: UUID) async -> Bool {
+        guard let client = authStore?.supabaseClient else {
+            #if DEBUG
+            print("[SYNC][DELETE] no client, cannot delete session=\(sessionId)")
+            #endif
+            return false
+        }
+        do {
+            #if DEBUG
+            print("[SYNC][DELETE] calling RPC delete_workout_session_graph session=\(sessionId)")
+            #endif
+            let response = try await client.rpc("delete_workout_session_graph", params: ["session_uuid": sessionId.uuidString]).execute()
+            #if DEBUG
+            if let responseData = String(data: response.data, encoding: .utf8) {
+                print("[SYNC][DELETE] RPC success session=\(sessionId) response=\(responseData)")
+            }
+            #endif
+            return true
+        } catch {
+            #if DEBUG
+            print("[SYNC][DELETE] RPC failed session=\(sessionId) error=\(error.localizedDescription)")
+            #endif
+            return false
+        }
+    }
+
+    private func pullSessionSets(client: SupabaseClient, userId: UUID) async -> Int {
+        let tagMap = await fetchSessionSetTags(client: client, userId: userId)
+        let key = cursorKey(for: "session_sets")
+        var cursor = UserDefaults.standard.string(forKey: key)
+        var maxUpdated: Date?
+        var totalFetched = 0
+
+        while true {
+            var query = client.from("session_sets").select()
+                .eq("user_id", value: userId.uuidString)
+            if let cursor {
+                query = query.gt("updated_at", value: cursor)
+            }
+            let ordered = query.order("updated_at", ascending: true).limit(200)
+            do {
+                let rows: [RemoteSessionSetRow] = try await ordered.execute().value
+                if rows.isEmpty { break }
+                #if DEBUG
+                print("[SYNC][HYDRATE] fetched \(rows.count) session_sets")
+                #endif
+                totalFetched += rows.count
+                await mergeSessionSets(rows, tagMap: tagMap)
+                if let last = rows.compactMap({ $0.updatedAt ?? $0.createdAt }).max() {
+                    maxUpdated = last
+                    cursor = isoFormatter.string(from: last)
+                }
+                if rows.count < 200 { break }
+            } catch {
+                #if DEBUG
+                print("[SYNC][HYDRATE] session_sets fetch failed: \(error)")
+                #endif
+                break
+            }
+        }
+
+        if let maxUpdated {
+            UserDefaults.standard.set(isoFormatter.string(from: maxUpdated), forKey: key)
+            #if DEBUG
+            print("[SYNC][HYDRATE] fetched session_sets totalUpdatedThrough=\(isoFormatter.string(from: maxUpdated))")
+            #endif
+        }
+        return totalFetched
+    }
+
+    private func pullExerciseNotes(client: SupabaseClient, userId: UUID) async -> Int {
+        let key = cursorKey(for: "exercise_notes")
+        var cursor = UserDefaults.standard.string(forKey: key)
+        var maxUpdated: Date?
+        var totalFetched = 0
+
+        while true {
+            var query = client.from("exercise_notes").select()
+                .eq("user_id", value: userId.uuidString)
+            if let cursor {
+                query = query.gt("updated_at", value: cursor)
+            }
+            let ordered = query.order("updated_at", ascending: true).limit(200)
+            do {
+                let rows: [RemoteExerciseNoteRow] = try await ordered.execute().value
+                if rows.isEmpty { break }
+                totalFetched += rows.count
+                await mergeExerciseNotes(rows)
+                if let last = rows.compactMap({ $0.updatedAt }).max() {
+                    maxUpdated = last
+                    cursor = isoFormatter.string(from: last)
+                }
+                if rows.count < 200 { break }
+            } catch {
+                if isMissingExerciseNotesTable(error) {
+                    #if DEBUG
+                    print("[NOTES][PULL][SKIP] remote table missing, local-only mode")
+                    #endif
+                    break
+                }
+                #if DEBUG
+                print("[NOTES][PULL][ERROR] \(error.localizedDescription)")
+                #endif
+                break
+            }
+        }
+
+        if let maxUpdated {
+            UserDefaults.standard.set(isoFormatter.string(from: maxUpdated), forKey: key)
+        }
+        return totalFetched
+    }
+
+    private func fetchSessionSetTags(client: SupabaseClient, userId: UUID) async -> [UUID: String] {
+        do {
+            let rows: [RemoteSessionSetTagRow] = try await client.from("session_set_tags")
+                .select()
+                .eq("user_id", value: userId.uuidString)
+                .execute()
+                .value
+            return Dictionary(uniqueKeysWithValues: rows.map { ($0.setId, $0.tag) })
+        } catch {
+            #if DEBUG
+            print("[SYNC][HYDRATE] session_set_tags fetch failed: \(error)")
+            #endif
+            return [:]
+        }
+    }
+
+    private func seedOutboxFromLocal() {
+        guard let historyStore else { return }
+        let sessions = historyStore.recentSessions(limit: 50)
+        for session in sessions where session.totalSets > 0 && session.endedAt != nil {
+            enqueueSession(session)
+        }
+        enqueueRoutineSync()
+    }
+
+    private func pullTable<T: Decodable>(
+        _ table: String,
+        client: SupabaseClient,
+        map: @escaping ([T]) async -> Void,
+        filter: (String, String)? = nil,
+        orFilter: String? = nil
+    ) async {
+        let key = cursorKey(for: table)
+        var cursor = UserDefaults.standard.string(forKey: key)
+        var maxUpdated: Date?
+        while true {
+            var query = client.from(table).select()
+            if let filter {
+                query = query.eq(filter.0, value: filter.1)
+            }
+            if let orFilter {
+                query = query.or(orFilter)
+            }
+            if let cursor {
+                query = query.gt("updated_at", value: cursor)
+            }
+            let ordered = query.order("updated_at", ascending: true).limit(200)
+            do {
+                let rows: [T] = try await ordered.execute().value
+                if rows.isEmpty { break }
+                await map(rows)
+                if let last = extractMaxUpdated(rows: rows) {
+                    maxUpdated = last
+                    cursor = isoFormatter.string(from: last)
+                }
+                if rows.count < 200 { break }
+            } catch {
+                break
+            }
+        }
+        if let maxUpdated {
+            UserDefaults.standard.set(isoFormatter.string(from: maxUpdated), forKey: key)
+        }
+    }
+
+    private func extractMaxUpdated<T>(rows: [T]) -> Date? {
+        switch rows.first {
+        case is RemoteSessionRow:
+            return (rows as? [RemoteSessionRow])?.compactMap { $0.updatedAt }.max()
+        case is RemoteExerciseRow:
+            return (rows as? [RemoteExerciseRow])?.compactMap { $0.updatedAt }.max()
+        case is RemoteSetRow:
+            return (rows as? [RemoteSetRow])?.compactMap { $0.updatedAt }.max()
+        case is RemoteRoutineRow:
+            return (rows as? [RemoteRoutineRow])?.compactMap { $0.updatedAt }.max()
+        case is RemoteRoutineExerciseRow:
+            return (rows as? [RemoteRoutineExerciseRow])?.compactMap { $0.updatedAt }.max()
+        case is RemoteRoutineGroupRow:
+            return (rows as? [RemoteRoutineGroupRow])?.compactMap { $0.updatedAt }.max()
+        case is RemoteUserSettingsRow:
+            return (rows as? [RemoteUserSettingsRow])?.compactMap { $0.updatedAt }.max()
+        case is RemoteExerciseNoteRow:
+            return (rows as? [RemoteExerciseNoteRow])?.compactMap { $0.updatedAt }.max()
+        default:
+            return nil
+        }
+    }
+
+    // MARK: - Merge helpers
+
+    private func mergeSessions(_ rows: [RemoteSessionRow]) async {
+        let existing = (try? modelContext.fetch(FetchDescriptor<WorkoutSession>())) ?? []
+        var existingMap: [UUID: WorkoutSession] = [:]
+        existing.forEach { existingMap[$0.id] = $0 }
+
+        for row in rows {
+            if let local = existingMap[row.id] {
+                if row.updatedAt > local.updatedAt {
+                    local.routineId = row.routineLocalId.flatMap(UUID.init(uuidString:))
+                    local.routineTemplateId = row.routineLocalId.flatMap(UUID.init(uuidString:))
+                    local.routineTitle = row.routineTitle
+                    local.weightUnitRaw = (row.weightUnit ?? local.weightUnitRaw).lowercased()
+                    local.displayUnitRaw = (row.displayUnit ?? row.weightUnit ?? local.displayUnitRaw).lowercased()
+                    local.volumeValue = row.volumeValue ?? local.volumeValue
+                    local.startedAt = row.startedAt ?? local.startedAt
+                    local.endedAt = row.endedAt
+                    local.totalSets = row.totalSets
+                    local.totalReps = row.totalReps
+                    local.volumeKg = row.totalVolumeKg
+                    local.detailText = row.detailText ?? local.detailText
+                    local.updatedAt = row.updatedAt
+                    local.deletedAt = row.deletedAt
+                    if row.deletedAt != nil {
+                        local.isHidden = true
+                    }
+                }
+            } else {
+                let session = WorkoutSession(
+                    id: row.id,
+                    routineId: row.routineLocalId.flatMap(UUID.init(uuidString:)),
+                    routineTemplateId: row.routineLocalId.flatMap(UUID.init(uuidString:)),
+                    routineTitle: row.routineTitle,
+                    weightUnit: WorkoutUnits(from: row.weightUnit ?? "kg"),
+                    displayUnit: WorkoutUnits(from: row.displayUnit ?? row.weightUnit ?? "kg"),
+                    volumeValue: row.volumeValue,
+                    startedAt: row.startedAt ?? Date(),
+                    endedAt: row.endedAt,
+                    totalSets: row.totalSets,
+                    totalReps: row.totalReps,
+                    volumeKg: row.totalVolumeKg,
+                    aiPostSummaryText: "",
+                    aiPostSummaryJSON: "",
+                    rating: nil,
+                    isCompleted: row.endedAt != nil,
+                    isHidden: row.deletedAt != nil,
+                    durationSeconds: row.endedAt != nil && row.startedAt != nil ? Int(row.endedAt!.timeIntervalSince(row.startedAt!)) : nil,
+                    aiPostSummaryGeneratedAt: nil,
+                    aiPostSummaryModel: nil,
+                    detailText: row.detailText,
+                    updatedAt: row.updatedAt,
+                    deletedAt: row.deletedAt,
+                    exercises: []
+                )
+                modelContext.insert(session)
+                existingMap[session.id] = session
+            }
+        }
+        try? modelContext.save()
+    }
+
+    private func mergeExercises(_ rows: [RemoteExerciseRow]) async {
+        let sessions = (try? modelContext.fetch(FetchDescriptor<WorkoutSession>())) ?? []
+        let exercises = (try? modelContext.fetch(FetchDescriptor<ExerciseLog>())) ?? []
+        var map: [UUID: ExerciseLog] = [:]
+        exercises.forEach { map[$0.id] = $0 }
+        let sessionMap = Dictionary(uniqueKeysWithValues: sessions.map { ($0.id, $0) })
+
+        for row in rows {
+            guard let session = sessionMap[row.sessionId] else { continue }
+            if let local = map[row.id] {
+                if row.updatedAt > local.updatedAt {
+                    local.name = row.exerciseName
+                    local.orderIndex = row.sortOrder
+                    local.session = session
+                    local.updatedAt = row.updatedAt
+                    local.deletedAt = row.deletedAt
+                }
+            } else {
+                let log = ExerciseLog(
+                    id: row.id,
+                    name: row.exerciseName,
+                    orderIndex: row.sortOrder,
+                    session: session,
+                    updatedAt: row.updatedAt,
+                    deletedAt: row.deletedAt,
+                    sets: []
+                )
+                session.exercises.append(log)
+                map[log.id] = log
+            }
+        }
+        try? modelContext.save()
+    }
+
+    private func mergeSets(_ rows: [RemoteSetRow]) async {
+        let exercises = (try? modelContext.fetch(FetchDescriptor<ExerciseLog>())) ?? []
+        let sets = (try? modelContext.fetch(FetchDescriptor<SetLog>())) ?? []
+        var setMap: [UUID: SetLog] = [:]
+        sets.forEach { setMap[$0.id] = $0 }
+        let exMap = Dictionary(uniqueKeysWithValues: exercises.map { ($0.id, $0) })
+
+        for row in rows {
+            guard let exercise = exMap[row.sessionExerciseId] else { continue }
+            if let local = setMap[row.id] {
+                if row.updatedAt > local.updatedAt {
+                    local.weightKg = row.weightKg
+                    local.reps = row.reps
+                    local.tagRaw = row.tag ?? local.tagRaw
+                    local.enteredUnitRaw = row.enteredUnit ?? local.enteredUnitRaw
+                    local.enteredWeight = row.enteredWeight ?? local.enteredWeight
+                    local.createdAt = row.performedAt
+                    local.updatedAt = row.updatedAt
+                    local.deletedAt = row.deletedAt
+                }
+            } else {
+                let set = SetLog(
+                    id: row.id,
+                    tag: row.tag ?? "S",
+                    weightKg: row.weightKg,
+                    reps: row.reps,
+                    enteredUnit: WorkoutUnits(from: row.enteredUnit ?? "kg"),
+                    enteredWeight: row.enteredWeight,
+                    createdAt: row.performedAt,
+                    updatedAt: row.updatedAt,
+                    exercise: exercise
+                )
+                set.deletedAt = row.deletedAt
+                exercise.sets.append(set)
+                setMap[set.id] = set
+            }
+        }
+        try? modelContext.save()
+    }
+
+    private func mergeSessionSets(_ rows: [RemoteSessionSetRow], tagMap: [UUID: String]) async {
+        guard rows.isEmpty == false else { return }
+        let converted: [RemoteSetRow] = rows.map { row in
+            let tag = tagMap[row.id] ?? (row.isWarmup == true ? "W" : nil)
+            return RemoteSetRow(
+                id: row.id,
+                sessionExerciseId: row.exerciseId,
+                userId: row.userId,
+                localId: row.localId,
+                performedAt: row.createdAt,
+                weightKg: row.weightKg,
+                reps: row.reps,
+                weightUnit: row.weightUnit ?? row.enteredUnit ?? "kg",
+                enteredUnit: row.enteredUnit ?? "kg",
+                enteredWeight: row.enteredWeight,
+                tag: tag,
+                createdAt: row.createdAt,
+                updatedAt: row.updatedAt ?? row.createdAt,
+                deletedAt: row.deletedAt
+            )
+        }
+        await mergeSets(converted)
+    }
+
+    private func mergeRoutines(_ rows: [RemoteRoutineRow], userId: UUID) async {
+        guard let store = routineStore else { return }
+        store.mergeRemoteRoutines(rows: rows, userId: userId)
+    }
+
+    private func mergeRoutineExercises(_ rows: [RemoteRoutineExerciseRow]) async {
+        routineStore?.mergeRemoteRoutineExercises(rows: rows)
+    }
+
+    private func mergeRoutineGroups(_ rows: [RemoteRoutineGroupRow], userId: UUID) async {
+        routineStore?.mergeRemoteRoutineGroups(rows: rows, userId: userId)
+    }
+
+    private func mergeExerciseNotes(_ rows: [RemoteExerciseNoteRow]) async {
+        let existing = (try? modelContext.fetch(FetchDescriptor<ExerciseNote>())) ?? []
+        var mapByKey: [UUID: [String: ExerciseNote]] = [:]
+        var mapByLocalId: [UUID: [String: ExerciseNote]] = [:]
+        for note in existing {
+            var bucket = mapByKey[note.userId] ?? [:]
+            bucket[note.exerciseKey] = note
+            mapByKey[note.userId] = bucket
+            var localBucket = mapByLocalId[note.userId] ?? [:]
+            localBucket[note.localId] = note
+            mapByLocalId[note.userId] = localBucket
+        }
+
+        var merged = 0
+        for row in rows {
+            let key = ExerciseKeyNormalizer.normalize(row.exerciseKey)
+            var bucket = mapByKey[row.userId] ?? [:]
+            var localBucket = mapByLocalId[row.userId] ?? [:]
+            let local: ExerciseNote? = bucket[key] ?? localBucket[row.localId ?? ""]
+            if let local {
+                if row.updatedAt > local.updatedAt {
+                    local.exerciseKey = key
+                    local.displayName = row.displayName
+                    local.noteText = row.noteText
+                    local.localId = row.localId ?? local.localId
+                    local.deletedAt = row.deletedAt
+                    local.createdAt = row.createdAt
+                    local.updatedAt = row.updatedAt
+                    merged += 1
+                }
+            } else {
+                let note = ExerciseNote(
+                    id: row.id,
+                    userId: row.userId,
+                    localId: row.localId ?? row.id.uuidString,
+                    exerciseKey: key,
+                    displayName: row.displayName,
+                    noteText: row.noteText,
+                    createdAt: row.createdAt,
+                    updatedAt: row.updatedAt,
+                    deletedAt: row.deletedAt
+                )
+                modelContext.insert(note)
+                bucket[key] = note
+                if let lid = row.localId {
+                    localBucket[lid] = note
+                }
+                merged += 1
+            }
+            mapByKey[row.userId] = bucket
+            mapByLocalId[row.userId] = localBucket
+        }
+
+        try? modelContext.save()
+        notesStore?.notifyChange()
+        #if DEBUG
+        print("[NOTES][PULL] rows=\(rows.count) merged=\(merged) user=\(authStore?.currentUserId?.uuidString ?? "nil")")
+        #endif
+    }
+
+    private func mergeSettings(_ rows: [RemoteUserSettingsRow]) {
+        guard let row = rows.first else { return }
+        let defaults = UserDefaults.standard
+        let localUpdated = defaults.object(forKey: "user_settings.updated_at") as? Date ?? .distantPast
+        guard row.updatedAt >= localUpdated else { return }
+        if let weight = row.weightUnit { defaults.set(weight, forKey: "weightUnit") }
+        if let pinned = row.pinnedExercises, let data = try? JSONEncoder().encode(pinned), let string = String(data: data, encoding: .utf8) {
+            defaults.set(string, forKey: "pinned_exercise_ids")
+        }
+        if let v = row.statsShowMinimums { defaults.set(v, forKey: "statsShowMinimums") }
+        if let v = row.statsShowMuscles { defaults.set(v, forKey: "statsShowMuscles") }
+        if let v = row.statsShowSections { defaults.set(v, forKey: "statsShowSections") }
+        if let v = row.statsShowAlerts { defaults.set(v, forKey: "statsShowAlerts") }
+        defaults.set(row.updatedAt, forKey: "user_settings.updated_at")
+    }
+
+    private func backfillSessionDetailTextIfNeeded() async {
+        let cutoff = Calendar.current.date(byAdding: .day, value: -30, to: Date()) ?? .distantPast
+        var descriptor = FetchDescriptor<WorkoutSession>(
+            sortBy: [SortDescriptor(\.endedAt, order: .reverse)]
+        )
+        descriptor.fetchLimit = 120
+        let sessions = (try? modelContext.fetch(descriptor)) ?? []
+        let candidates = sessions
+            .filter { session in
+                guard session.deletedAt == nil else { return false }
+                guard session.isHidden == false else { return false }
+                guard session.totalSets > 0 else { return false }
+                guard let ended = session.endedAt else { return false }
+                guard ended >= cutoff else { return false }
+                let detail = session.detailText?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                return detail.isEmpty
+            }
+            .prefix(50)
+
+        var backfilled = 0
+        for session in candidates {
+            let detail = SessionDetailTextBuilder.build(session: session)
+            guard detail.isEmpty == false else { continue }
+            session.detailText = detail
+            session.updatedAt = Date()
+            backfilled += 1
+            enqueueSession(session)
+            #if DEBUG
+            print("[SESSIONS][DETAIL_TEXT] backfill session=\(session.id) local_id=\(session.id.uuidString) len=\(detail.count)")
+            #endif
+        }
+
+        if backfilled > 0 {
             try? modelContext.save()
         }
     }
 
-}
+    // MARK: - Builders
 
-private extension SyncService {
-    func buildSessionGraph(session: WorkoutSession, userId: UUID) -> (session: RemoteSessionRow, exercises: [RemoteExerciseRow], sets: [RemoteSetRow])? {
+    private func buildSessionGraph(session: WorkoutSession, userId: UUID) -> SessionGraphPayload? {
         guard let ended = session.endedAt else { return nil }
+        let sessionLocalId = session.id.uuidString
+        let detailText: String?
+        if let storedDetail = session.detailText?.trimmingCharacters(in: .whitespacesAndNewlines), storedDetail.isEmpty == false {
+            detailText = storedDetail
+        } else {
+            let built = SessionDetailTextBuilder.build(session: session)
+            detailText = built.isEmpty ? nil : built
+        }
+        #if DEBUG
+        let detailLength = detailText?.count ?? 0
+        if detailLength > 0 {
+            print("[SESSIONS][DETAIL_TEXT] session=\(session.id) local_id=\(sessionLocalId) len=\(detailLength)")
+        }
+        #endif
         let sessionRow = RemoteSessionRow(
             id: session.id,
-            user_id: userId,
-            local_id: session.id.uuidString,
-            routine_local_id: session.routineTemplateId?.uuidString,
-            routine_title: session.routineTitle,
-            started_at: session.startedAt,
-            ended_at: ended,
-            total_sets: session.totalSets,
-            total_reps: session.totalReps,
-            total_volume_kg: session.volumeKg,
-            created_at: Date(),
-            updated_at: Date()
+            userId: userId,
+            localId: sessionLocalId.isEmpty ? session.id.uuidString : sessionLocalId,
+            routineLocalId: session.routineTemplateId?.uuidString,
+            routineTitle: session.routineTitle,
+            weightUnit: session.weightUnitRaw,
+            volumeValue: session.volumeValue,
+            displayUnit: session.displayUnitRaw,
+            startedAt: session.startedAt,
+            endedAt: ended,
+            totalSets: session.totalSets,
+            totalReps: session.totalReps,
+            totalVolumeKg: session.volumeKg,
+            detailText: detailText,
+            createdAt: session.startedAt,
+            updatedAt: Date(),
+            deletedAt: session.deletedAt
         )
+
         var exercises: [RemoteExerciseRow] = []
         var sets: [RemoteSetRow] = []
         for exercise in session.exercises.sorted(by: { $0.orderIndex < $1.orderIndex }) {
-            let exerciseRow = RemoteExerciseRow(
+            let exerciseLocalId = exercise.id.uuidString
+            let exRow = RemoteExerciseRow(
                 id: exercise.id,
-                session_id: sessionRow.id,
-                user_id: userId,
-                local_id: exercise.id.uuidString,
-                exercise_name: exercise.name,
-                sort_order: exercise.orderIndex,
-                created_at: Date(),
-                updated_at: Date()
+                sessionId: session.id,
+                userId: userId,
+                localId: exerciseLocalId.isEmpty ? exercise.id.uuidString : exerciseLocalId,
+                exerciseName: exercise.name,
+                sortOrder: exercise.orderIndex,
+                createdAt: session.startedAt,
+                updatedAt: Date(),
+                deletedAt: exercise.deletedAt
             )
-            exercises.append(exerciseRow)
+            exercises.append(exRow)
             for set in exercise.sets.sorted(by: { $0.createdAt < $1.createdAt }) {
+                let setLocalId = set.id.uuidString
                 let setRow = RemoteSetRow(
                     id: set.id,
-                    session_exercise_id: exerciseRow.id,
-                    user_id: userId,
-                    local_id: set.id.uuidString,
-                    performed_at: set.createdAt,
-                    weight_kg: set.weightKg ?? 0,
+                    sessionExerciseId: exercise.id,
+                    userId: userId,
+                    localId: setLocalId.isEmpty ? set.id.uuidString : setLocalId,
+                    performedAt: set.createdAt,
+                    weightKg: set.weightKg ?? 0,
                     reps: set.reps,
-                    entered_unit: set.enteredUnitRaw,
+                    weightUnit: set.enteredUnitRaw,
+                    enteredUnit: set.enteredUnitRaw,
+                    enteredWeight: set.enteredWeight,
                     tag: set.tagRaw,
-                    created_at: set.createdAt,
-                    updated_at: Date()
+                    createdAt: set.createdAt,
+                    updatedAt: Date(),
+                    deletedAt: set.deletedAt
                 )
                 sets.append(setRow)
             }
         }
-        return (sessionRow, exercises, sets)
+        return SessionGraphPayload(session: sessionRow, exercises: exercises, sets: sets)
     }
 
-    func routinePayload(for routine: Routine, userId: UUID) -> RemoteRoutinePayload {
-        RemoteRoutinePayload(
-            id: routine.id,
-            user_id: userId,
-            local_id: routine.id.uuidString,
-            group_id: routine.groupId,
-            title: routine.name,
-            is_coach_suggested: routine.isCoachSuggested,
-            deleted_at: nil,
-            created_at: routine.createdAt,
-            updated_at: Date()
+    private func buildRoutinePayload(store: RoutineStore, userId: UUID) -> RoutineSyncPayload {
+        var routines: [RemoteRoutineRow] = []
+        var routineExercises: [RemoteRoutineExerciseRow] = []
+        var routineGroups: [RemoteRoutineGroupRow] = []
+
+        if store.groupDisplayNames[RoutineStore.defaultUserGroupId] == nil {
+            store.groupDisplayNames[RoutineStore.defaultUserGroupId] = "My Routines"
+        }
+        if store.groupDisplayNames[RoutineStore.coachGroupId] == nil {
+            store.groupDisplayNames[RoutineStore.coachGroupId] = "Coach Suggested"
+        }
+
+        for (idx, routine) in store.routines.enumerated() {
+            let localId = routine.safeLocalId
+            let routineUUID = routine.localUUID
+            let payload = RoutinePayload(
+                workouts: routine.workouts.map { RoutineWorkoutPayload(id: $0.id, name: $0.name, wtsText: $0.wtsText, repsText: $0.repsText) },
+                summary: routine.summary,
+                expiresOnCompletion: routine.expiresOnCompletion,
+                generatedForRange: routine.generatedForRange,
+                coachName: routine.coachName,
+                coachPlanId: routine.coachPlanId,
+                source: routine.source
+            )
+            let routineRow = RemoteRoutineRow(
+                id: routineUUID,
+                userId: userId,
+                localId: localId,
+                ownerUserId: userId,
+                groupId: routine.groupId.isEmpty ? RoutineStore.defaultUserGroupId : routine.groupId,
+                title: routine.name,
+                isCoachSuggested: routine.isCoachSuggested,
+                sortIndex: idx,
+                payload: payload,
+                deletedAt: nil,
+                createdAt: routine.createdAt,
+                updatedAt: routine.updatedAt ?? Date()
+            )
+            routines.append(routineRow)
+
+            for (wIdx, workout) in routine.workouts.enumerated() {
+                let exRow = RemoteRoutineExerciseRow(
+                    id: workout.id,
+                    userId: userId,
+                    routineId: routineUUID,
+                    routineLocalId: localId,
+                    localId: workout.id.uuidString,
+                    exerciseName: workout.name,
+                    sortOrder: wIdx,
+                    sortIndex: wIdx,
+                    deletedAt: nil,
+                    createdAt: routine.createdAt,
+                    updatedAt: routine.updatedAt ?? Date()
+                )
+                routineExercises.append(exRow)
+            }
+        }
+
+        for (groupId, display) in store.groupDisplayNames {
+            let stamp = store.groupUpdatedAt[groupId] ?? Date()
+            store.groupUpdatedAt[groupId] = stamp
+            let row = RemoteRoutineGroupRow(
+                userId: userId,
+                groupId: groupId,
+                displayName: display,
+                hidden: groupId == RoutineStore.coachGroupId ? store.hiddenCoachGroup : false,
+                updatedAt: stamp,
+                createdAt: stamp
+            )
+            routineGroups.append(row)
+        }
+        return RoutineSyncPayload(routines: routines, routineExercises: routineExercises, routineGroups: routineGroups)
+    }
+
+    private func currentUserSettingsRow(userId: UUID) -> RemoteUserSettingsRow {
+        let defaults = UserDefaults.standard
+        let weightUnit = defaults.string(forKey: "weightUnit")
+        var pinned: [String]? = nil
+        if let json = defaults.string(forKey: "pinned_exercise_ids"),
+           let data = json.data(using: .utf8),
+           let decoded = try? JSONDecoder().decode([String].self, from: data) {
+            pinned = decoded
+        }
+        let updatedAt = Date()
+        defaults.set(updatedAt, forKey: "user_settings.updated_at")
+        return RemoteUserSettingsRow(
+            userId: userId,
+            weightUnit: weightUnit,
+            pinnedExercises: pinned,
+            statsShowMinimums: defaults.object(forKey: "statsShowMinimums") as? Bool,
+            statsShowMuscles: defaults.object(forKey: "statsShowMuscles") as? Bool,
+            statsShowSections: defaults.object(forKey: "statsShowSections") as? Bool,
+            statsShowAlerts: defaults.object(forKey: "statsShowAlerts") as? Bool,
+            updatedAt: updatedAt,
+            createdAt: updatedAt
         )
     }
 
-    func routineExerciseRows(for routine: Routine, userId: UUID) -> [RemoteRoutineExerciseRow] {
-        routine.workouts.enumerated().map { index, workout in
-            RemoteRoutineExerciseRow(
-                id: workout.id,
-                user_id: userId,
-                routine_id: routine.id,
-                local_id: workout.id.uuidString,
-                exercise_name: workout.name,
-                sort_order: index,
-                created_at: routine.createdAt,
-                updated_at: Date()
+    // MARK: - Outbox helpers
+
+    private func upsertOutbox(entity: OutboxEntity, localId: String, operation: String, payload: String) {
+        let key = "\(entity.rawValue)::\(localId)"
+        let existingItems = (try? modelContext.fetch(FetchDescriptor<SyncOutboxItem>())) ?? []
+        if let existing = existingItems.first(where: { $0.dedupeKey == key }) {
+            existing.payloadJSON = payload
+            existing.operation = operation
+            existing.updatedAt = Date()
+            existing.retryCount = 0
+            existing.nextAttemptAt = nil
+            existing.lastError = nil
+        } else {
+            let item = SyncOutboxItem(
+                entityType: entity.rawValue,
+                entityLocalId: localId,
+                operation: operation,
+                payloadJSON: payload,
+                createdAt: Date(),
+                updatedAt: Date(),
+                retryCount: 0,
+                nextAttemptAt: nil,
+                lastError: nil,
+                dedupeKey: key
             )
+            modelContext.insert(item)
+        }
+        try? modelContext.save()
+    }
+
+    // MARK: - Helpers
+
+    private func refreshSession() async -> Bool {
+        do {
+            try await authStore?.supabaseClient?.auth.refreshSession()
+            return true
+        } catch {
+            return false
         }
     }
 
-    func muscleTags(for routine: Routine) -> [MuscleGroup] {
-        var counts: [MuscleGroup: Int] = [:]
-        for workout in routine.workouts {
-            let lower = workout.name.lowercased()
-            func contains(_ keywords: [String]) -> Bool {
-                keywords.contains { lower.contains($0) }
+    private func isUnauthorized(_ error: Error) -> Bool {
+        let msg = error.localizedDescription.lowercased()
+        return msg.contains("401") || msg.contains("unauthorized") || msg.contains("token")
+    }
+
+    private func isMissingExerciseNotesTable(_ error: Error) -> Bool {
+        let msg = error.localizedDescription.lowercased()
+        let tableMissing = msg.contains("exercise_notes") && (msg.contains("schema cache") || msg.contains("table") || msg.contains("relation") || msg.contains("pgrst202") || msg.contains("42p01"))
+        return tableMissing
+    }
+
+    private func runSyncWithTimeout(timeout: TimeInterval) async -> Bool {
+        await withTaskGroup(of: Bool.self) { group in
+            group.addTask { [weak self] in
+                guard let self else { return false }
+                await self.runSync()
+                return true
             }
-            if contains(["squat", "lunge", "leg press", "rdl", "deadlift", "calf"]) {
-                counts[.legs, default: 0] += 1
+            group.addTask {
+                try? await Task.sleep(nanoseconds: UInt64(timeout * 1_000_000_000))
+                return false
             }
-            if contains(["row", "pulldown", "pull-up", "pullup", "lat", "rear delt"]) {
-                counts[.back, default: 0] += 1
-            }
-            if contains(["bench", "press", "fly"]) {
-                counts[.chest, default: 0] += 1
-            }
-            if contains(["ohp", "shoulder", "overhead", "lateral raise", "face pull"]) {
-                counts[.shoulders, default: 0] += 1
-            }
-            if contains(["curl", "bicep"]) {
-                counts[.biceps, default: 0] += 1
-            }
-            if contains(["tricep", "extension", "pushdown", "dip"]) {
-                counts[.triceps, default: 0] += 1
-            }
-            if contains(["plank", "crunch", "ab", "core", "carry"]) {
-                counts[.core, default: 0] += 1
+            let result = await group.next() ?? false
+            group.cancelAll()
+            return result
+        }
+    }
+
+    private func pendingOutboxCount() -> Int {
+        let descriptor = FetchDescriptor<SyncOutboxItem>()
+        return (try? modelContext.fetchCount(descriptor)) ?? 0
+    }
+
+    private func latestOutboxError() -> String? {
+        var descriptor = FetchDescriptor<SyncOutboxItem>(
+            sortBy: [SortDescriptor(\.updatedAt, order: .reverse)]
+        )
+        descriptor.fetchLimit = 20
+        let items = (try? modelContext.fetch(descriptor)) ?? []
+        return items.compactMap { $0.lastError }.first
+    }
+
+    #if DEBUG
+    private func debugPrintOutbox(label: String) {
+        let descriptor = FetchDescriptor<SyncOutboxItem>()
+        let items = (try? modelContext.fetch(descriptor)) ?? []
+        let errors = items.compactMap { $0.lastError }
+        let nextReady = items.compactMap { $0.nextAttemptAt }.min()
+        let dueIn = nextReady.map { max(0, Int($0.timeIntervalSinceNow)) } ?? 0
+        print("\(label): total=\(items.count) withError=\(errors.count) nextReadyIn=\(dueIn)s")
+    }
+
+    private func debugPrintHydrationSummary(forceFull: Bool) {
+        let userId = authStore?.currentUserId?.uuidString
+        let scope = AtlasPersistence.scope(for: userId)
+        let sessions = (try? modelContext.fetch(FetchDescriptor<WorkoutSession>())) ?? []
+        let endedCount = sessions.filter { $0.endedAt != nil && $0.totalSets > 0 }.count
+        print("[SYNC][HYDRATE][DEBUG] user=\(userId ?? "nil") store=\(scope.storeURL.path) endedSessions=\(endedCount) forceFull=\(forceFull)")
+    }
+
+    private func debugPrintCursors(label: String) {
+        let defaults = UserDefaults.standard
+        var snapshot: [String: String] = [:]
+        for (table, base) in cursorBaseKeys {
+            let key = cursorKey(for: table)
+            if let value = defaults.string(forKey: key) {
+                snapshot[base] = value
             }
         }
-        return counts.sorted { $0.value > $1.value }.map { $0.key }
+        print("[SYNC][CURSORS] \(label): \(snapshot)")
     }
+    #endif
 }
 
-private extension RoutineStore {
-    func upsertRoutine(_ routine: Routine) {
-        if routines.contains(where: { $0.id == routine.id }) {
-            if let idx = routines.firstIndex(where: { $0.id == routine.id }) {
-                routines[idx] = routine
-            }
-        } else {
-            routines.insert(routine, at: 0)
-        }
-        save()
-    }
-
-    func removeRoutineLocally(id: UUID) {
-        routines.removeAll { $0.id == id }
-        save()
+private extension SyncService {
+    var isoFormatter: ISO8601DateFormatter {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return f
     }
 }

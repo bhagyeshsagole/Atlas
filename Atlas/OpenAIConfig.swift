@@ -43,9 +43,10 @@ struct OpenAIConfig {
         return AIProxy.endpointString(baseURL: base)
     }
 
+    /// Returns true if AI infrastructure is configured. Does NOT check session sync
+    /// (which can be nil during restore). Actual auth is handled by EdgeFunctionClient
+    /// which does async session fetch + refresh on 401.
     static var isAIAvailable: Bool {
-        guard let client = supabaseClient else { return false }
-        guard let session = client.auth.currentSession, session.isExpired == false else { return false }
-        return true
+        supabaseClient != nil
     }
 }

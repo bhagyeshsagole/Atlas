@@ -10,6 +10,7 @@ final class AuthStore: ObservableObject {
     @Published var username: String?
     @Published var trainingProfile: TrainingProfile = .empty
     @Published var isProfileLoaded: Bool = false
+    @Published var lastProfileRefreshSucceeded: Bool = false
     @Published private(set) var session: Session?
     @Published var authErrorMessage: String?
     @Published var isGuestMode: Bool = false
@@ -18,7 +19,7 @@ final class AuthStore: ObservableObject {
     private let profileService: ProfileService?
     private let trainingProfileStore = TrainingProfileStore()
     private var didStart = false
-    private var isRestoring = false
+    @Published private(set) var isRestoring = false
     private var listenerTask: Task<Void, Never>?
     private var profileEnsureTask: Task<Void, Never>?
     private var lastEnsuredProfileId: UUID?
@@ -49,6 +50,18 @@ final class AuthStore: ObservableObject {
         self.client = resolvedClient
         if let resolvedClient {
             profileService = ProfileService(client: resolvedClient)
+
+            // Synchronous check for existing session to avoid login flash on app launch
+            if let cachedSession = resolvedClient.auth.currentSession,
+               cachedSession.isExpired == false {
+                self.session = cachedSession
+                self.isAuthenticated = true
+                self.userId = cachedSession.user.id.uuidString
+                self.email = cachedSession.user.email
+                #if DEBUG
+                print("[AUTH] sync session check: found valid cached session user=\(cachedSession.user.id.uuidString)")
+                #endif
+            }
         } else {
             profileService = nil
         }
@@ -110,7 +123,7 @@ final class AuthStore: ObservableObject {
         }
     }
 
-    func signUp(email rawEmail: String, password rawPassword: String, username rawUsername: String?) async -> String? {
+    func signUp(email rawEmail: String, password rawPassword: String) async -> String? {
         guard let client else { return "Supabase not configured." }
         let email = rawEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let password = rawPassword.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -122,9 +135,6 @@ final class AuthStore: ObservableObject {
             authErrorMessage = nil
             apply(session: client.auth.currentSession, event: nil)
             await refreshProfile()
-            if let username = rawUsername, username.isEmpty == false {
-                _ = await setUsername(username)
-            }
             return nil
         } catch {
             authErrorMessage = friendlyAuthMessage(for: error)
@@ -168,16 +178,24 @@ final class AuthStore: ObservableObject {
         apply(session: nil, event: nil)
     }
 
-    func activateDemoMode() {
-        isGuestMode = true
-        isAuthenticated = true
-        isProfileLoaded = true
-        authErrorMessage = nil
-        session = nil
-        userId = nil
-        email = "guest@atlas.app"
-        username = "Guest"
-        trainingProfile = TrainingProfile(heightCm: nil, weightKg: nil, workoutsPerWeek: nil, goal: nil, experienceLevel: nil, limitations: nil, onboardingCompleted: true)
+    /// Global sign-out pipeline: flush -> wipe local data + cursors -> auth sign out.
+    func signOutAndWipe(syncService: SyncService?) async {
+        let userToWipe = userId
+        #if DEBUG
+        print("[SIGNOUT] flush-before-wipe start user=\(userToWipe ?? "nil")")
+        #endif
+        let flushed = await syncService?.flush(reason: "signOut", timeout: 30) ?? false
+        #if DEBUG
+        print("[SIGNOUT] flush-before-wipe done user=\(userToWipe ?? "nil") success=\(flushed)")
+        #endif
+        if let userToWipe {
+            AtlasPersistence.wipeLocalData(for: userToWipe)
+            AtlasPersistence.clearUserDefaults(for: userToWipe)
+        }
+        #if DEBUG
+        print("[SIGNOUT] wipe local store done user=\(userToWipe ?? "nil")")
+        #endif
+        await signOut()
     }
 
     private func kickoffRestore() {
@@ -275,6 +293,7 @@ final class AuthStore: ObservableObject {
                     email = nil
                     username = nil
                     isProfileLoaded = false
+                    lastProfileRefreshSucceeded = false
                     lastEnsuredProfileId = nil
                     profileEnsureTask?.cancel()
                 }
@@ -291,6 +310,7 @@ final class AuthStore: ObservableObject {
             email = newEmail
             authErrorMessage = nil
             isProfileLoaded = false
+            lastProfileRefreshSucceeded = false
             if let session {
                 ensureProfile(for: session)
                 Task { await refreshProfile() }
@@ -301,6 +321,7 @@ final class AuthStore: ObservableObject {
             email = nil
             username = nil
             isProfileLoaded = false
+            lastProfileRefreshSucceeded = false
             authErrorMessage = nil
             lastEnsuredProfileId = nil
             profileEnsureTask?.cancel()
@@ -371,26 +392,45 @@ final class AuthStore: ObservableObject {
         print("[PROFILE] refresh begin")
         #endif
         isProfileLoaded = false
-        do {
-            let profile = try await profileService.fetchMyProfile(userId: userId)
-            await MainActor.run {
-                username = profile.username
-                trainingProfile = profile.training
-                if let userId = self.currentUserId {
-                    trainingProfileStore.save(profile.training, for: userId)
+        lastProfileRefreshSucceeded = false
+
+        // Retry profile fetch up to 2 times on failure to prevent false "username required" prompts
+        var lastError: Error?
+        for attempt in 1...2 {
+            do {
+                let profile = try await profileService.fetchMyProfile(userId: userId)
+                await MainActor.run {
+                    username = profile.username
+                    trainingProfile = profile.training
+                    if let userId = self.currentUserId {
+                        trainingProfileStore.save(profile.training, for: userId)
+                    }
+                    lastProfileRefreshSucceeded = true
+                }
+                #if DEBUG
+                print("[PROFILE] refresh ok username=\(profile.username ?? "nil") attempt=\(attempt)")
+                #endif
+                isProfileLoaded = true
+                return
+            } catch {
+                lastError = error
+                #if DEBUG
+                print("[PROFILE][WARN] refresh attempt \(attempt) failed: \(error)")
+                #endif
+                if attempt < 2 {
+                    try? await Task.sleep(nanoseconds: 500_000_000) // 0.5s backoff
                 }
             }
-            #if DEBUG
-            print("[PROFILE] refresh ok username=\(profile.username ?? "nil")")
-            #endif
-        } catch {
-            #if DEBUG
-            print("[PROFILE][WARN] refresh failed: \(error)")
-            #endif
-            if let cached = currentUserId.flatMap({ trainingProfileStore.load(for: $0) }) {
-                trainingProfile = cached
-            }
         }
+
+        // All retries failed - load cached training profile if available
+        // but preserve existing username to prevent spurious username completion prompts
+        if let cached = currentUserId.flatMap({ trainingProfileStore.load(for: $0) }) {
+            trainingProfile = cached
+        }
+        #if DEBUG
+        print("[PROFILE][WARN] refresh failed after retries: \(lastError?.localizedDescription ?? "unknown")")
+        #endif
         isProfileLoaded = true
     }
 

@@ -12,21 +12,29 @@ struct MuscleCoverageScoring {
         var coveredTags: [MuscleGroup: Set<MovementTag>] = [:]
 
         var workingSetCount = 0
+        var warmupSetCount = 0
+        var totalSetCount = 0
+        var sampleClassifications: [String] = []
         for session in filtered {
             guard let ended = session.endedAt else { continue }
+            let sessionDay = calendar.startOfDay(for: ended)
             for exercise in session.exercises {
                 let mapping = classify(exerciseName: exercise.name)
+                if sampleClassifications.count < 3 {
+                    let tagText = mapping.tags.map { $0.displayName }.joined(separator: ", ")
+                    sampleClassifications.append("\(exercise.name)->\(mapping.primary.displayName)[\(tagText)]")
+                }
                 for set in exercise.sets {
                     guard set.reps > 0 else { continue }
-                    workingSetCount += 1
-                    for bucket in mapping.buckets {
-                        setCounts[bucket, default: 0] += 1
-                        daysPerBucket[bucket, default: []].insert(calendar.startOfDay(for: ended))
+                    totalSetCount += 1
+                    if SetTag(rawValue: set.tagRaw) == .W {
+                        warmupSetCount += 1
                     }
+                    workingSetCount += 1
+                    setCounts[mapping.primary, default: 0] += 1
+                    daysPerBucket[mapping.primary, default: []].insert(sessionDay)
                     for tag in mapping.tags {
-                        for bucket in mapping.buckets {
-                            coveredTags[bucket, default: []].insert(tag)
-                        }
+                        coveredTags[mapping.primary, default: []].insert(tag)
                     }
                 }
             }
@@ -53,7 +61,13 @@ struct MuscleCoverageScoring {
         }
         #if DEBUG
         let totalSets = setCounts.values.reduce(0, +)
-        print("[STATS][MUSCLE] range=\(range.rawValue) sessions=\(filtered.count) workingSets=\(workingSetCount) totalBucketSets=\(totalSets)")
+        let sample = sampleClassifications.joined(separator: " | ")
+        let bucketSummary = setCounts
+            .map { "\($0.key.displayName)=\($0.value)" }
+            .sorted()
+            .joined(separator: " ")
+        print("[STATS_MUSCLE] range=\(range.rawValue) sessions=\(filtered.count) includedWarmups=true warmupSets=\(warmupSetCount) totalSets=\(totalSetCount) totalBucketSets=\(totalSets) sample=\(sample)")
+        print("[STATS] primaryMuscleBuckets \(bucketSummary)")
         #endif
         return scores
     }
@@ -86,78 +100,76 @@ struct MuscleCoverageScoring {
         }
     }
 
-    private static func classify(exerciseName: String) -> (buckets: [MuscleGroup], tags: [MovementTag]) {
+    private struct ExerciseClassification {
+        let primary: MuscleGroup
+        let tags: [MovementTag]
+    }
+
+    private static func classify(exerciseName: String) -> ExerciseClassification {
         let lower = exerciseName.lowercased()
-        var buckets: [MuscleGroup] = []
+        let primaryMuscle = ExerciseClassifier.classify(exerciseName)
         var tags: [MovementTag] = []
 
-        func add(_ bucket: MuscleGroup, _ tag: MovementTag) {
-            if !buckets.contains(bucket) { buckets.append(bucket) }
-            tags.append(tag)
-        }
-
-        // Use ExerciseClassifier for primary muscle (single source of truth)
-        let primaryMuscle = ExerciseClassifier.classify(exerciseName)
-
-        // Add primary bucket based on classifier result
         switch primaryMuscle {
         case .chest:
-            add(.chest, lower.contains("incline") ? .inclinePress : .horizontalPress)
+            tags.append(lower.contains("incline") ? .inclinePress : .horizontalPress)
+            if lower.contains("fly") || lower.contains("flye") {
+                tags.append(.flyAdduction)
+            }
+            if lower.contains("dip") && !lower.contains("machine") {
+                tags.append(.dipPattern)
+            }
         case .back:
-            add(.back, lower.contains("pull") ? .verticalPull : .horizontalRow)
+            if lower.contains("pull") || lower.contains("pulldown") || lower.contains("chin") {
+                tags.append(.verticalPull)
+            } else {
+                tags.append(.horizontalRow)
+            }
+            if lower.contains("rear") || lower.contains("face pull") {
+                tags.append(.rearDeltUpperBack)
+            }
         case .shoulders:
-            add(.shoulders, .overheadPress)
+            if lower.contains("lateral") {
+                tags.append(.lateralRaise)
+            } else if lower.contains("rear") || lower.contains("face pull") {
+                tags.append(.rearDeltER)
+            } else {
+                tags.append(.overheadPress)
+            }
         case .biceps:
-            add(.biceps, .bicepsCurl)
+            tags.append(.bicepsCurl)
+            if lower.contains("forearm") || lower.contains("grip") || lower.contains("wrist") {
+                tags.append(.forearmGrip)
+            }
         case .triceps:
-            add(.triceps, .tricepsExtension)
+            tags.append(.tricepsExtension)
         case .legs:
             if lower.contains("rdl") || lower.contains("deadlift") || lower.contains("hinge") {
-                add(.legs, .hinge)
-            } else if lower.contains("calf") {
-                add(.legs, .calves)
-            } else if lower.contains("glute") || lower.contains("thrust") {
-                add(.legs, .gluteIso)
+                tags.append(.hinge)
             } else if lower.contains("split") || lower.contains("lunge") {
-                add(.legs, .singleLeg)
+                tags.append(.singleLeg)
+            } else if lower.contains("calf") {
+                tags.append(.calves)
+            } else if lower.contains("glute") || lower.contains("thrust") || lower.contains("bridge") {
+                tags.append(.gluteIso)
             } else {
-                add(.legs, .kneeDominant)
+                tags.append(.kneeDominant)
             }
         case .core:
-            if lower.contains("pallof") || lower.contains("rotation") {
-                add(.core, .antiRotation)
+            if lower.contains("pallof") || lower.contains("rotation") || lower.contains("woodchop") {
+                tags.append(.antiRotation)
             } else if lower.contains("crunch") || lower.contains("situp") || lower.contains("leg raise") {
-                add(.core, .flexion)
+                tags.append(.flexion)
             } else if lower.contains("carry") || lower.contains("farmer") {
-                add(.core, .carry)
+                tags.append(.carry)
             } else {
-                add(.core, .antiExtension)
+                tags.append(.antiExtension)
             }
+        case .unknown:
+            break
         }
 
-        // Add specific movement tags based on exercise keywords
-        if lower.contains("fly") {
-            add(.chest, .flyAdduction)
-        }
-        if lower.contains("dip") {
-            add(.chest, .dipPattern)
-            add(.triceps, .tricepsExtension)
-        }
-        if lower.contains("rear") || lower.contains("face pull") {
-            add(.back, .rearDeltUpperBack)
-            add(.shoulders, .rearDeltER)
-        }
-        if lower.contains("lateral raise") {
-            add(.shoulders, .lateralRaise)
-        }
-        if lower.contains("forearm") || lower.contains("grip") {
-            add(.biceps, .forearmGrip)
-        }
-
-        if buckets.isEmpty {
-            buckets.append(.core)
-        }
-        return (buckets, tags)
+        return ExerciseClassification(primary: primaryMuscle, tags: tags)
     }
 
     private static func scoreForBucket(bucket: MuscleGroup, hardSets: Int, days: Int, covered: Set<MovementTag>, range: StatsLens) -> (Int, [MovementTag], [String], [String]) {
@@ -246,6 +258,8 @@ struct MuscleCoverageScoring {
             return [.tricepsExtension, .dipPattern]
         case .core:
             return [.antiExtension, .antiRotation, .flexion, .carry]
+        case .unknown:
+            return []
         }
     }
 
@@ -255,6 +269,8 @@ struct MuscleCoverageScoring {
             return (8, 14)
         case .shoulders, .biceps, .triceps, .core:
             return (6, 12)
+        case .unknown:
+            return (0, 0)
         }
     }
 

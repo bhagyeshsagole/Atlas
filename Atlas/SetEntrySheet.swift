@@ -404,15 +404,28 @@ struct SetEntrySheet: View {
             Text("\(WeightFormatter.format(set.weightKg, unit: preferredUnit)) × \(set.reps)")
                 .appFont(.body, weight: .semibold)
                 .monospacedDigit()
+                .lineLimit(1)
+
+            Spacer()
 
             // Note (if any)
             if let note {
+                let noteBackground = note.isPR ? Color.white.opacity(0.18) : Color.white.opacity(0.12)
+                let noteStroke = note.isPR ? Color.white.opacity(0.35) : Color.white.opacity(0.08)
                 Text(note.text)
-                    .appFont(.caption, weight: .semibold)
-                    .foregroundStyle(note.isPR ? .yellow : .secondary)
+                    .appFont(.caption, weight: .bold)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(
+                        Capsule()
+                            .fill(noteBackground)
+                            .overlay(
+                                Capsule()
+                                    .stroke(noteStroke, lineWidth: 1)
+                            )
+                    )
+                    .foregroundStyle(note.isPR ? Color.black.opacity(0.9) : Color.white)
             }
-
-            Spacer()
 
             // Remove button
             Button(role: .destructive) {

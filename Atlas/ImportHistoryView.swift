@@ -28,6 +28,8 @@ import UniformTypeIdentifiers
 struct ImportHistoryView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
+    @EnvironmentObject private var historyStore: HistoryStore
+    @EnvironmentObject private var syncService: SyncService
 
     @State private var inputText: String = ""
     @State private var isParsing: Bool = false
@@ -273,8 +275,36 @@ struct ImportHistoryView: View {
 
         do {
             let result = try HistoryImportService.importSessions(parsedSessions, to: modelContext)
-            importResult = result
+            importResult = (result.imported, result.skipped)
             if result.imported > 0 {
+                // Explicit save to ensure @Query picks up changes immediately
+                do {
+                    try modelContext.save()
+                } catch {
+                    #if DEBUG
+                    print("[IMPORT] Additional context save failed: \(error)")
+                    #endif
+                }
+
+                // Notify stats stores that data changed so they refresh
+                historyStore.notifyDataChanged()
+
+                // Enqueue imported sessions to sync to Supabase
+                for session in result.sessions {
+                    syncService.enqueueSession(session)
+                }
+                // Process outbox to push to server
+                Task.detached { [syncService] in
+                    await syncService.processOutboxAndPull()
+                }
+                #if DEBUG
+                print("[IMPORT] Enqueued \(result.sessions.count) sessions to sync")
+                for session in result.sessions {
+                    let setCount = session.exercises.reduce(0) { $0 + $1.sets.count }
+                    print("[IMPORT][SYNC] session=\(session.id) exercises=\(session.exercises.count) sets=\(setCount)")
+                }
+                #endif
+
                 // Clear input after successful import
                 DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
                     inputText = ""

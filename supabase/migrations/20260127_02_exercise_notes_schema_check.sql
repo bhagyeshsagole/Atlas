@@ -1,0 +1,13 @@
+-- Schema check for exercise_notes (non-executing when commented):
+-- Verify table and constraints:
+-- SELECT
+--     to_regclass('public.exercise_notes') AS table_exists,
+--     (SELECT conname FROM pg_constraint WHERE conname = 'exercise_notes_user_id_exercise_key_key') AS unique_user_exercise,
+--     (SELECT conname FROM pg_constraint WHERE conname = 'exercise_notes_local_id_key') AS unique_local_id,
+--     (SELECT tgname FROM pg_trigger WHERE tgname ILIKE '%exercise_notes_set_updated_at%') AS updated_at_trigger;
+--
+-- Verify RLS policies (owner-only):
+-- SELECT policyname, cmd, permissive FROM pg_policies WHERE tablename = 'exercise_notes';
+--
+-- Expected: policies allowing select/insert/update/delete where user_id = auth.uid()
+-- Expected trigger: set_updated_at() applied on UPDATE.

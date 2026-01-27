@@ -169,6 +169,7 @@ struct StatsDashboardResult {
     let alerts: [AlertModel]
     let muscles: [MuscleOverviewModel]
     let detail: [StatsMetricKind: MetricDetailModel]
+    let workload: WorkloadBreakdown
 
     static func empty(mode: StatsMode, range: StatsRange, filter: StatsExerciseFilter) -> StatsDashboardResult {
         StatsDashboardResult(
@@ -180,7 +181,8 @@ struct StatsDashboardResult {
             sections: [],
             alerts: [],
             muscles: [],
-            detail: [:]
+            detail: [:],
+            workload: .zero
         )
     }
 }
@@ -216,6 +218,7 @@ enum MuscleGroup: String, CaseIterable, Identifiable, Codable, Hashable {
     case triceps = "Triceps"
     case legs = "Legs"
     case core = "Core"
+    case unknown = "Unknown"
 
     var id: String { rawValue }
 }
@@ -244,6 +247,7 @@ extension MuscleGroup {
         case .triceps: return "Triceps"
         case .legs: return "Legs"
         case .core: return "Core"
+        case .unknown: return "Unknown"
         }
     }
 }
@@ -272,8 +276,23 @@ struct WorkloadSummary: Equatable {
     var volume: Double
     var sets: Int
     var reps: Int
+    var warmupSets: Int
+    var warmupVolume: Double
+    var workingSets: Int
+    var workingVolume: Double
 
-    static let zero = WorkloadSummary(volume: 0, sets: 0, reps: 0)
+    static let zero = WorkloadSummary(volume: 0, sets: 0, reps: 0, warmupSets: 0, warmupVolume: 0, workingSets: 0, workingVolume: 0)
+}
+
+struct WorkloadBreakdown: Equatable {
+    var totalSets: Int
+    var totalVolumeKg: Double
+    var warmupSets: Int
+    var warmupVolumeKg: Double
+    var workingSets: Int
+    var workingVolumeKg: Double
+
+    static let zero = WorkloadBreakdown(totalSets: 0, totalVolumeKg: 0, warmupSets: 0, warmupVolumeKg: 0, workingSets: 0, workingVolumeKg: 0)
 }
 
 struct CoachSummary: Equatable {

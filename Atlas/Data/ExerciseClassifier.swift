@@ -120,7 +120,7 @@ struct ExerciseClassifier {
         }
 
         // Default fallback - core is safest for miscellaneous
-        return .core
+        return .unknown
     }
 
     /// Get all exercises from a list grouped by muscle group

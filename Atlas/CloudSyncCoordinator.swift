@@ -19,10 +19,10 @@ final class CloudSyncCoordinator: ObservableObject {
     private var lastFailureAt: Date?
     private var cooldownSeconds: TimeInterval = 0
 
-    init(historyStore: HistoryStore, authStore: AuthStore) {
+    init(historyStore: HistoryStore, authStore: AuthStore, userKey: String) {
         self.historyStore = historyStore
         self.authStore = authStore
-        self.state = CloudSyncStateStore()
+        self.state = CloudSyncStateStore(userKey: userKey)
         if let client = authStore.supabaseClient {
             self.service = CloudSyncService(client: client)
         }

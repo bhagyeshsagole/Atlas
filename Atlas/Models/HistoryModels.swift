@@ -46,6 +46,12 @@ final class WorkoutSession {
     var routineId: UUID?
     var routineTemplateId: UUID?
     var routineTitle: String
+    /// Unit the user was using when this session was logged (kg/lb). Defaults to kg for legacy rows.
+    var weightUnitRaw: String = "kg"
+    /// Unit to display this session in, frozen at log time (kg/lb).
+    var displayUnitRaw: String = "kg"
+    /// Volume in the session's entered unit (optional for legacy rows).
+    var volumeValue: Double?
     var startedAt: Date
     var endedAt: Date?
     var totalSets: Int
@@ -60,6 +66,7 @@ final class WorkoutSession {
     var durationSeconds: Int?
     var aiPostSummaryGeneratedAt: Date?
     var aiPostSummaryModel: String?
+    var detailText: String?
     var updatedAt: Date = Date()
     var deletedAt: Date?
     @Relationship(deleteRule: .cascade) var exercises: [ExerciseLog]
@@ -69,6 +76,9 @@ final class WorkoutSession {
         routineId: UUID?,
         routineTemplateId: UUID? = nil,
         routineTitle: String,
+        weightUnit: WorkoutUnits = .kg,
+        displayUnit: WorkoutUnits = .kg,
+        volumeValue: Double? = nil,
         startedAt: Date = Date(),
         endedAt: Date? = nil,
         totalSets: Int = 0,
@@ -82,12 +92,18 @@ final class WorkoutSession {
         durationSeconds: Int? = nil,
         aiPostSummaryGeneratedAt: Date? = nil,
         aiPostSummaryModel: String? = nil,
+        detailText: String? = nil,
+        updatedAt: Date = Date(),
+        deletedAt: Date? = nil,
         exercises: [ExerciseLog] = []
     ) {
         self.id = id
         self.routineId = routineId
         self.routineTemplateId = routineTemplateId
         self.routineTitle = routineTitle
+        self.weightUnitRaw = weightUnit == .lb ? "lb" : "kg"
+        self.displayUnitRaw = displayUnit == .lb ? "lb" : "kg"
+        self.volumeValue = volumeValue
         self.startedAt = startedAt
         self.endedAt = endedAt
         self.totalSets = totalSets
@@ -101,7 +117,20 @@ final class WorkoutSession {
         self.durationSeconds = durationSeconds
         self.aiPostSummaryGeneratedAt = aiPostSummaryGeneratedAt
         self.aiPostSummaryModel = aiPostSummaryModel
+        self.detailText = detailText
+        self.updatedAt = updatedAt
+        self.deletedAt = deletedAt
         self.exercises = exercises
+    }
+
+    var weightUnit: WorkoutUnits {
+        get { WorkoutUnits(from: weightUnitRaw) }
+        set { weightUnitRaw = newValue == .lb ? "lb" : "kg" }
+    }
+
+    var displayUnit: WorkoutUnits {
+        get { WorkoutUnits(from: displayUnitRaw) }
+        set { displayUnitRaw = newValue == .lb ? "lb" : "kg" }
     }
 }
 
@@ -120,12 +149,16 @@ final class ExerciseLog {
         name: String,
         orderIndex: Int,
         session: WorkoutSession? = nil,
+        updatedAt: Date = Date(),
+        deletedAt: Date? = nil,
         sets: [SetLog] = []
     ) {
         self.id = id
         self.name = name
         self.orderIndex = orderIndex
         self.session = session
+        self.updatedAt = updatedAt
+        self.deletedAt = deletedAt
         self.sets = sets
     }
 }
@@ -138,7 +171,12 @@ final class SetLog {
     var reps: Int
     /// Captures the unit the user used when entering this set (for display).
     var enteredUnitRaw: String = "kg"
+    /// Captures the exact weight value the user entered (in their chosen unit).
+    /// For history display: if enteredWeight exists, show it with enteredUnit. Otherwise fall back to weightKg converted.
+    var enteredWeight: Double?
     var createdAt: Date
+    var updatedAt: Date = Date()
+    var deletedAt: Date?
     var exercise: ExerciseLog?
 
     init(
@@ -147,7 +185,9 @@ final class SetLog {
         weightKg: Double?,
         reps: Int,
         enteredUnit: WorkoutUnits = .kg,
+        enteredWeight: Double? = nil,
         createdAt: Date = Date(),
+        updatedAt: Date = Date(),
         exercise: ExerciseLog? = nil
     ) {
         self.id = id
@@ -155,7 +195,9 @@ final class SetLog {
         self.weightKg = weightKg
         self.reps = reps
         self.enteredUnitRaw = enteredUnit == .lb ? "lb" : "kg"
+        self.enteredWeight = enteredWeight
         self.createdAt = createdAt
+        self.updatedAt = updatedAt
         self.exercise = exercise
     }
 
@@ -168,6 +210,51 @@ final class SetLog {
     var enteredUnit: WorkoutUnits {
         get { WorkoutUnits(from: enteredUnitRaw) }
         set { enteredUnitRaw = newValue == .lb ? "lb" : "kg" }
+    }
+
+    /// Returns the weight for display purposes.
+    /// If enteredWeight/enteredUnit exist (units snapshot), use those directly.
+    /// Otherwise, fall back to converting weightKg to the given display unit.
+    func displayWeight(preferredUnit: WorkoutUnits) -> Double? {
+        // If we have a snapshot of what the user entered, use that
+        if let entered = enteredWeight {
+            // The entered value is in enteredUnit, return as-is if matching, or convert
+            if enteredUnit == preferredUnit {
+                return entered
+            } else {
+                // Convert from enteredUnit to preferredUnit
+                if enteredUnit == .kg && preferredUnit == .lb {
+                    return entered * WorkoutSessionFormatter.kgToLb
+                } else if enteredUnit == .lb && preferredUnit == .kg {
+                    return entered / WorkoutSessionFormatter.kgToLb
+                }
+            }
+        }
+        // Fall back to converting canonical kg value
+        guard let kg = weightKg else { return nil }
+        return preferredUnit == .kg ? kg : kg * WorkoutSessionFormatter.kgToLb
+    }
+
+    /// Returns the weight text for display in history.
+    /// Uses the snapshot (enteredWeight + enteredUnit) if available.
+    /// For legacy data without snapshot, converts kg to the preferred unit.
+    func displayWeightText(preferredUnit: WorkoutUnits = .kg) -> String {
+        // If we have a snapshot, display what the user entered
+        if let entered = enteredWeight {
+            let unitLabel = enteredUnit.label
+            if entered >= 1000 {
+                return String(format: "%.1fk %@", entered / 1000, unitLabel)
+            }
+            return String(format: "%.1f %@", entered, unitLabel)
+        }
+        // Legacy: convert kg to preferred unit for display
+        guard let kg = weightKg else { return "—" }
+        let displayValue = preferredUnit == .kg ? kg : kg * WorkoutSessionFormatter.kgToLb
+        let unitLabel = preferredUnit.label
+        if displayValue >= 1000 {
+            return String(format: "%.1fk %@", displayValue / 1000, unitLabel)
+        }
+        return String(format: "%.1f %@", displayValue, unitLabel)
     }
 }
 
@@ -221,7 +308,7 @@ enum WorkoutSessionFormatter {
     }
 
     static func formatSetLine(set: SetLog, preferred: WorkoutUnits) -> String {
-        let weightText = WeightFormatter.format(set.weightKg, unit: preferred)
+        let weightText = set.displayWeightText(preferredUnit: preferred)
         return "\(weightText) × \(set.reps)"
     }
 
@@ -246,6 +333,52 @@ enum WorkoutSessionFormatter {
             return "Drop set"
         case .none:
             return "Set \(index + 1)"
+        }
+    }
+}
+
+enum SessionDetailTextBuilder {
+    private static let dateFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "MMM d, yyyy h:mm a"
+        return formatter
+    }()
+
+    static func build(session: WorkoutSession) -> String {
+        guard session.totalSets > 0 else { return "" }
+        let title = session.routineTitle.isEmpty ? "Workout" : session.routineTitle
+        let date = session.endedAt ?? session.startedAt
+
+        var lines: [String] = []
+        lines.append("\(title) — \(dateFormatter.string(from: date))")
+
+        let exercises = session.exercises.sorted { $0.orderIndex < $1.orderIndex }
+        for exercise in exercises {
+            let sets = exercise.sets.sorted { $0.createdAt < $1.createdAt }
+            guard sets.isEmpty == false else { continue }
+            lines.append(exercise.name)
+            for set in sets {
+                let tagText = tagLabel(for: set)
+                let weightText = WeightFormatter.format(set.weightKg, unit: set.enteredUnit)
+                let setLine = "- \(tagText): \(weightText) × \(set.reps)"
+                lines.append(setLine)
+            }
+        }
+
+        return lines.joined(separator: "\n")
+    }
+
+    private static func tagLabel(for set: SetLog) -> String {
+        switch SetTag(rawValue: set.tag) {
+        case .W:
+            return "Warmup"
+        case .DS:
+            return "Drop"
+        case .S:
+            return "Work"
+        case .none:
+            let raw = set.tag.trimmingCharacters(in: .whitespacesAndNewlines)
+            return raw.isEmpty ? "Set" : raw.uppercased()
         }
     }
 }

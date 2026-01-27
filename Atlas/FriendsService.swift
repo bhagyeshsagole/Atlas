@@ -1,5 +1,6 @@
 import Foundation
 import Supabase
+import PostgREST
 
 enum FriendsServiceError: Error {
     case invalidUsername
@@ -74,38 +75,85 @@ struct FriendsService {
     }
 
     func fetchFriends(for userId: UUID) async throws -> [AtlasFriend] {
-        let response: [FriendEdgeRecord] = try await client
-            .from("friends")
-            .select("user_a,user_b,created_at")
-            .or("user_a.eq.\(userId.uuidString),user_b.eq.\(userId.uuidString)")
-            .execute()
-            .value
+        #if DEBUG
+        print("[FRIENDS][FETCH] uid=\(userId) select=friend_id,username,last_workout_at,workouts_7d")
+        #endif
+        do {
+            let rows: [FriendSummaryRecord] = try await client
+                .from("friend_summaries")
+                .select("friend_id,username,last_workout_at,workouts_7d")
+                .execute()
+                .value
 
-        let otherIds: [UUID] = response.compactMap { edge in
-            if edge.user_a == userId { return edge.user_b }
-            if edge.user_b == userId { return edge.user_a }
-            return nil
-        }
-        guard otherIds.isEmpty == false else { return [] }
-
-        let profiles = try await fetchProfiles(for: Set(otherIds))
-        let friendRows: [AtlasFriend] = response.compactMap { edge in
-            let otherId: UUID
-            if edge.user_a == userId {
-                otherId = edge.user_b
-            } else if edge.user_b == userId {
-                otherId = edge.user_a
-            } else {
-                return nil
+            let friends: [AtlasFriend] = rows.map { row in
+                AtlasFriend(
+                    id: row.friend_id.uuidString,
+                    username: row.username,
+                    lastWorkoutAt: parseDate(row.last_workout_at),
+                    workouts7d: row.workouts_7d
+                )
             }
-            return AtlasFriend(
-                id: otherId.uuidString,
-                email: profiles[otherId]?.email ?? "Unknown",
-                username: profiles[otherId]?.username,
-                createdAt: parseDate(edge.created_at)
-            )
+
+            #if DEBUG
+            let firstId = friends.first?.id ?? "none"
+            let firstUsername = friends.first?.username ?? "nil"
+            print("[FRIENDS][FETCH] rows=\(friends.count) first=\(firstId) firstUsername=\(firstUsername)")
+            #endif
+
+            return friends.sorted {
+                let lhs = ($0.username ?? "").lowercased()
+                let rhs = ($1.username ?? "").lowercased()
+                return lhs < rhs
+            }
+        } catch {
+            #if DEBUG
+            if let pg = error as? PostgrestError {
+                let code = pg.code ?? "unknown"
+                let message = pg.message ?? pg.localizedDescription
+                print("[FRIENDS][FETCH][ERROR] code=\(code) message=\(message)")
+            } else {
+                print("[FRIENDS][FETCH][ERROR] \(error)")
+            }
+            #endif
+            throw error
         }
-        return friendRows.sorted { ($0.username ?? $0.email).lowercased() < ($1.username ?? $1.email).lowercased() }
+    }
+
+    func fetchLeaderboard(mode: LeaderboardMode, windowDays: Int = 7, myUserId: UUID?) async throws -> [LeaderboardEntry] {
+        struct Params: Encodable { let mode: String; let window_days: Int }
+        let params = Params(mode: mode.rawValue.lowercased(), window_days: windowDays)
+        do {
+            let rows: [LeaderboardRecord] = try await client
+                .rpc("get_friends_leaderboard", params: params)
+                .execute()
+                .value
+
+            let entries: [LeaderboardEntry] = rows.map { row in
+                LeaderboardEntry(
+                    id: row.friend_id.uuidString,
+                    username: row.username,
+                    value: row.value,
+                    rank: row.rank,
+                    isMe: myUserId.map { $0.uuidString == row.friend_id.uuidString } ?? false
+                )
+            }
+
+            #if DEBUG
+            print("[LEADERBOARD] fetched \(entries.count) entries via RPC")
+            #endif
+
+            return entries
+        } catch {
+            // Handle "function not found" / schema cache miss gracefully
+            let message = error.localizedDescription.lowercased()
+            if message.contains("could not find") || message.contains("schema cache") || message.contains("function") {
+                #if DEBUG
+                print("[FRIENDS][LEADERBOARD] unavailable (schema cache?) - returning empty")
+                #endif
+                throw FriendsServiceError.backend("Leaderboard unavailable")
+            }
+            throw error
+        }
     }
 
     // MARK: - Private helpers
@@ -239,16 +287,24 @@ private struct FriendRequestRecord: Decodable {
     let created_at: String?
 }
 
-private struct FriendEdgeRecord: Decodable {
-    let user_a: UUID
-    let user_b: UUID
-    let created_at: String?
-}
-
 private struct ProfileLookupRow: Decodable {
     let id: UUID
     let email: String?
     let username: String?
+}
+
+private struct FriendSummaryRecord: Decodable {
+    let friend_id: UUID
+    let username: String?
+    let last_workout_at: String?
+    let workouts_7d: Int?
+}
+
+private struct LeaderboardRecord: Decodable {
+    let friend_id: UUID
+    let username: String?
+    let value: Double
+    let rank: Int
 }
 
 // MARK: - Helpers

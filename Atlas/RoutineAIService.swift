@@ -100,21 +100,25 @@ struct RoutineAIService {
     /// VISUAL TWEAK: Change `minWorkoutCount` to require more/less exercises.
     private static let minWorkoutCount = 5
 
+    /// Verifies Supabase client is configured. Auth is handled by EdgeFunctionClient
+    /// which does async session fetch + refresh, avoiding false "not authenticated" errors.
     @discardableResult
     private static func assertAIReady() throws -> SupabaseClient {
         guard let client = OpenAIConfig.supabaseClient else {
             throw RoutineAIError.serviceUnavailable
         }
-        guard let session = client.auth.currentSession, session.isExpired == false else {
-            throw RoutineAIError.notAuthenticated
-        }
+        // Note: Session check removed - EdgeFunctionClient.fetchAccessToken() handles
+        // auth properly with async session fetch and refresh retry on 401.
         return client
     }
 
     private static func mapOpenAIError(_ error: OpenAIError) -> RoutineAIError {
         let lowered = error.message.lowercased()
         if error.statusCode == 401 {
-            return .notAuthenticated
+            if lowered.contains("sign in required") {
+                return .notAuthenticated
+            }
+            return .httpStatus(401, body: "Session expired. Please sign in again.")
         }
         if lowered.contains("supabase url missing") {
             return .serviceUnavailable

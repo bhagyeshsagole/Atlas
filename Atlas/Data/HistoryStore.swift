@@ -50,6 +50,7 @@ struct RemoteSessionGraph {
         let total_sets: Int
         let total_reps: Int
         let total_volume_kg: Double
+        let detail_text: String?
     }
 
     struct Exercise: Codable {
@@ -100,7 +101,21 @@ final class HistoryStore: ObservableObject {
         syncService = service
     }
 
-    func startSession(routineId: UUID?, routineTitle: String, exercises: [String], routineTemplateId: UUID? = nil) -> WorkoutSession {
+    /// Notify observers that data may have changed (e.g., after hydration from server).
+    func notifyDataChanged() {
+        objectWillChange.send()
+        #if DEBUG
+        print("[STATS] HistoryStore.notifyDataChanged triggered")
+        #endif
+    }
+
+    func startSession(
+        routineId: UUID?,
+        routineTitle: String,
+        exercises: [String],
+        routineTemplateId: UUID? = nil,
+        weightUnit: WorkoutUnits = .kg
+    ) -> WorkoutSession {
         // Re-entrancy guard: reuse any active draft for the same routine to avoid duplicate starts.
         if let active = existingActiveSession(routineId: routineId, routineTitle: routineTitle) {
             return active
@@ -110,6 +125,9 @@ final class HistoryStore: ObservableObject {
             routineId: routineId,
             routineTemplateId: routineTemplateId ?? routineId,
             routineTitle: routineTitle,
+            weightUnit: weightUnit,
+            displayUnit: weightUnit,
+            volumeValue: 0,
             startedAt: Date(),
             endedAt: nil,
             totalSets: 0,
@@ -145,7 +163,8 @@ final class HistoryStore: ObservableObject {
         tag: SetTag,
         weightKg: Double?,
         reps: Int,
-        enteredUnit: WorkoutUnits = .kg
+        enteredUnit: WorkoutUnits = .kg,
+        enteredWeight: Double? = nil
     ) {
         // Try to reuse an exercise by order, then by name, else make a new exercise row.
         let exerciseLog = session.exercises.first(where: { $0.orderIndex == orderIndex })
@@ -156,15 +175,18 @@ final class HistoryStore: ObservableObject {
                 return newExercise
             }()
 
-        let set = SetLog(tag: tag.rawValue, weightKg: weightKg, reps: reps, enteredUnit: enteredUnit, createdAt: Date(), exercise: exerciseLog)
+        let set = SetLog(tag: tag.rawValue, weightKg: weightKg, reps: reps, enteredUnit: enteredUnit, enteredWeight: enteredWeight, createdAt: Date(), exercise: exerciseLog)
         exerciseLog.sets.append(set)
+        exerciseLog.updatedAt = Date()
+        session.updatedAt = Date()
 
         saveContext(reason: "addSet")
 
         #if DEBUG
         let weightDisplay = weightKg.map { String(format: "%.2f", $0) } ?? "nil"
+        let enteredDisplay = enteredWeight.map { String(format: "%.2f %@", $0, enteredUnit.label) } ?? "nil"
         let totalSetCount = session.exercises.reduce(0) { $0 + $1.sets.count }
-        print("[HISTORY] addSet session=\(session.id) ex=\(exerciseName) tag=\(tag.rawValue) kg=\(weightDisplay) reps=\(reps)")
+        print("[HISTORY] addSet session=\(session.id) ex=\(exerciseName) tag=\(tag.rawValue) kg=\(weightDisplay) entered=\(enteredDisplay) reps=\(reps)")
         print("[HISTORY] session now has sets=\(totalSetCount)")
         #endif
     }
@@ -202,6 +224,7 @@ final class HistoryStore: ObservableObject {
         liveSession.totalSets = totals.sets
         liveSession.totalReps = totals.reps
         liveSession.volumeKg = totals.volumeKg
+        liveSession.volumeValue = totals.volumeValue
 
         liveSession.endedAt = Date()
         liveSession.isCompleted = true
@@ -209,6 +232,12 @@ final class HistoryStore: ObservableObject {
             liveSession.durationSeconds = max(0, Int(end.timeIntervalSince(liveSession.startedAt)))
         }
 
+        let detail = SessionDetailTextBuilder.build(session: liveSession)
+        #if DEBUG
+        print("[SESSIONS][DETAIL_TEXT] session=\(liveSession.id) local_id=\(liveSession.id.uuidString) len=\(detail.count)")
+        #endif
+        liveSession.detailText = detail.isEmpty ? nil : detail
+        liveSession.updatedAt = Date()
         let saved = saveContext(reason: "endSession")
 
         #if DEBUG
@@ -227,8 +256,15 @@ final class HistoryStore: ObservableObject {
         }
 
         if saved, totals.sets > 0 {
+            #if DEBUG
+            print("[STATS] endSession completed, triggering stats refresh for session \(liveSession.id)")
+            print("[SYNC][ENQUEUE] endSession: enqueue outbox item for workout_session + session_exercises + set_logs for session \(liveSession.id)")
+            #endif
+            // Notify observers (e.g., StatsView) that data has changed
+            notifyDataChanged()
             Task.detached { [weak syncService] in
-                await syncService?.pushCompletedSessions(limit: 10)
+                await syncService?.enqueueSession(liveSession)
+                await syncService?.processOutboxAndPull()
             }
         }
 
@@ -244,6 +280,8 @@ final class HistoryStore: ObservableObject {
         let filtered = fetched.filter {
             guard let ended = $0.endedAt else { return false }
             guard $0.totalSets > 0 else { return false }
+            guard $0.isHidden == false else { return false }
+            guard $0.deletedAt == nil else { return false }
             if let date { return ended > date }
             return true
         }
@@ -257,9 +295,36 @@ final class HistoryStore: ObservableObject {
         return fetched.contains { $0.id == id }
     }
 
-    func deleteSession(_ session: WorkoutSession) {
-        session.isHidden = true
-        saveContext(reason: "deleteSession")
+    func deleteSession(_ session: WorkoutSession) async -> Bool {
+        #if DEBUG
+        print("[HISTORY][DELETE] starting delete for session=\(session.id) syncService=\(syncService != nil)")
+        #endif
+
+        // If no sync service, still allow local delete but log warning
+        guard let syncService else {
+            #if DEBUG
+            print("[HISTORY][DELETE] no syncService, performing local-only delete")
+            #endif
+            modelContext.delete(session)
+            saveContext(reason: "deleteSessionLocalOnly")
+            notifyDataChanged()
+            return true
+        }
+
+        let success = await syncService.deleteRemoteSession(sessionId: session.id)
+        if success {
+            modelContext.delete(session)
+            saveContext(reason: "deleteSessionRemote")
+            notifyDataChanged()
+            #if DEBUG
+            print("[HISTORY][DELETE] success session=\(session.id)")
+            #endif
+        } else {
+            #if DEBUG
+            print("[HISTORY][DELETE] remote delete failed session=\(session.id), keeping local")
+            #endif
+        }
+        return success
     }
 
     func importRemoteSession(
@@ -285,6 +350,7 @@ final class HistoryStore: ObservableObject {
             durationSeconds: session.ended_at != nil ? Int(session.ended_at!.timeIntervalSince(session.started_at)) : nil,
             aiPostSummaryGeneratedAt: nil,
             aiPostSummaryModel: nil,
+            detailText: session.detail_text,
             exercises: []
         )
         modelContext.insert(newSession)
@@ -309,6 +375,13 @@ final class HistoryStore: ObservableObject {
             exModel.sets.append(setModel)
         }
 
+        if (newSession.detailText?.isEmpty ?? true) && newSession.totalSets > 0 {
+            let detail = SessionDetailTextBuilder.build(session: newSession)
+            if detail.isEmpty == false {
+                newSession.detailText = detail
+            }
+        }
+
         if modelContext.hasChanges {
             try? modelContext.save()
         }
@@ -321,7 +394,7 @@ final class HistoryStore: ObservableObject {
         descriptor.fetchLimit = limit * 2
         let fetched = (try? modelContext.fetch(descriptor)) ?? []
         return fetched
-            .filter { $0.totalSets > 0 && $0.endedAt != nil }
+            .filter { $0.totalSets > 0 && $0.endedAt != nil && $0.isHidden == false && $0.deletedAt == nil }
             .sorted { ($0.endedAt ?? .distantPast) > ($1.endedAt ?? .distantPast) }
             .prefix(limit)
             .map { $0 }
@@ -354,7 +427,7 @@ final class HistoryStore: ObservableObject {
     }
 
     /// VISUAL TWEAK: Change volume calculation rules here if needed.
-    private func computeTotals(for session: WorkoutSession) -> (sets: Int, reps: Int, volumeKg: Double) {
+    private func computeTotals(for session: WorkoutSession) -> (sets: Int, reps: Int, volumeKg: Double, volumeValue: Double) {
         let sessionID = session.id
         let fetchedExercises = (try? modelContext.fetch(FetchDescriptor<ExerciseLog>())) ?? []
         // Fetch from context to ensure we count persisted exercises even if the session reference is stale.
@@ -363,19 +436,41 @@ final class HistoryStore: ObservableObject {
 
         var totalSets = 0
         var totalReps = 0
-        var volume: Double = 0
+        var volumeKg: Double = 0
+        var volumeValue: Double = 0
+        let sessionUnit = session.weightUnit
 
         for exercise in sourceExercises {
-            for set in exercise.sets {
+            for set in exercise.sets where set.deletedAt == nil {
                 totalSets += 1
                 totalReps += set.reps
-                if let weight = set.weightKg {
-                    volume += weight * Double(set.reps)
+                if let weightKg = set.weightKg {
+                    volumeKg += weightKg * Double(set.reps)
+                }
+                // Use entered weight snapshot if available to preserve original unit totals.
+                let entered = set.enteredWeight
+                let enteredUnit = set.enteredUnit
+                if let entered, entered > 0 {
+                    let valueInSessionUnit: Double
+                    if enteredUnit == sessionUnit {
+                        valueInSessionUnit = entered
+                    } else if enteredUnit == .kg && sessionUnit == .lb {
+                        valueInSessionUnit = entered * WorkoutSessionFormatter.kgToLb
+                    } else if enteredUnit == .lb && sessionUnit == .kg {
+                        valueInSessionUnit = entered / WorkoutSessionFormatter.kgToLb
+                    } else {
+                        valueInSessionUnit = entered
+                    }
+                    volumeValue += valueInSessionUnit * Double(set.reps)
+                } else if let weightKg = set.weightKg {
+                    // Fallback: convert canonical kg to session unit if needed.
+                    let converted = sessionUnit == .lb ? weightKg * WorkoutSessionFormatter.kgToLb : weightKg
+                    volumeValue += converted * Double(set.reps)
                 }
             }
         }
 
-        return (totalSets, totalReps, volume)
+        return (totalSets, totalReps, volumeKg, volumeValue)
     }
 
     private func dayInterval(for date: Date) -> (start: Date, end: Date) {
@@ -417,19 +512,28 @@ final class HistoryStore: ObservableObject {
         )
         let sessions = (try? modelContext.fetch(descriptor)) ?? []
         var repaired = 0
+        var detailBackfilled = 0
         for session in sessions {
             let totals = computeTotals(for: session)
             if session.endedAt != nil && totals.sets > 0 && session.totalSets == 0 {
                 session.totalSets = totals.sets
                 session.totalReps = totals.reps
                 session.volumeKg = totals.volumeKg
+                session.volumeValue = totals.volumeValue
                 repaired += 1
             }
+            if session.endedAt != nil && totals.sets > 0 && (session.detailText?.isEmpty ?? true) {
+                let detail = SessionDetailTextBuilder.build(session: session)
+                if detail.isEmpty == false {
+                    session.detailText = detail
+                    detailBackfilled += 1
+                }
+            }
         }
-        if repaired > 0 {
+        if repaired > 0 || detailBackfilled > 0 {
             saveContext(reason: "repairZeroTotalSessionsIfNeeded")
             #if DEBUG
-            print("[HISTORY] repaired \(repaired) sessions with missing totals")
+            print("[HISTORY] repaired \(repaired) sessions with missing totals, backfilled detail_text=\(detailBackfilled)")
             #endif
         }
     }

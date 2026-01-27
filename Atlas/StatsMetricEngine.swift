@@ -33,8 +33,12 @@ struct StatsMetricEngine {
         let weeks: [Date]
         let rangeWeeks: [Date]
         let weeklyTonnage: [Date: Double]
+        let weeklyWorkingTonnage: [Date: Double]
+        let weeklyWarmupTonnage: [Date: Double]
         let weeklyHardSets: [Date: Int]
         let weeklyHardSetsByMuscle: [Date: [MuscleGroup: Int]]
+        let weeklyWorkingSets: [Date: Int]
+        let weeklyWarmupSets: [Date: Int]
         let hardSetContributors: [MuscleGroup: [String: Int]]
         let weeklyOverloadEvents: [Date: Int]
         let weeklyTopSetByExercise: [Date: [String: Double]]
@@ -243,7 +247,9 @@ struct StatsMetricEngine {
             .restDiscipline: MetricDetailModel(metric: .restDiscipline, title: "Rest Time", series: restSeries, baseline: restBaseline, contextLines: ["Average break between heavy sets."], breakdown: [], learnMore: ["We calculate the typical rest you take between heavy sets (6 reps or fewer). Longer rest helps with strength, but if it's creeping up while performance drops, you might be overreaching."])
         ]
 
-        return StatsDashboardResult(mode: .strength, range: range, filter: filter, cards: cards, minimumStrip: minimumStrip, sections: sections, alerts: alerts, muscles: muscles, detail: detail)
+        let workload = workloadBreakdown(from: processed, weeks: weeks)
+
+        return StatsDashboardResult(mode: .strength, range: range, filter: filter, cards: cards, minimumStrip: minimumStrip, sections: sections, alerts: alerts, muscles: muscles, detail: detail, workload: workload)
     }
 
     // MARK: - Hypertrophy
@@ -346,13 +352,15 @@ struct StatsMetricEngine {
 
         let detail: [StatsMetricKind: MetricDetailModel] = [
             .hardSets: MetricDetailModel(metric: .hardSets, title: "Growth Sets", series: hardSetsSeries, baseline: hardSetsBaseline, contextLines: ["Working sets that build muscle (5-30 reps)."], breakdown: muscleBreakdown(from: processed.weeklyHardSetsByMuscle, weeks: weeks), learnMore: ["Growth sets are any working sets between 5-30 reps. Your baseline is based on your lowest muscle group over the past 8 weeks to help you maintain balance."]),
-            .weeklyVolume: MetricDetailModel(metric: .weeklyVolume, title: "Total Work", series: tonnageSeries, baseline: tonnageBaseline, contextLines: ["All weight you moved this week."], breakdown: [], learnMore: ["This is your total training volume: weight multiplied by reps for every set (warmups excluded). More volume generally means more stimulus, but recovery matters too."]),
+            .weeklyVolume: MetricDetailModel(metric: .weeklyVolume, title: "Total Work", series: tonnageSeries, baseline: tonnageBaseline, contextLines: ["All weight you moved this week (warmups included)."], breakdown: [], learnMore: ["This is your total training volume: weight multiplied by reps for every set, including warmups. More volume generally means more stimulus, but recovery matters too."]),
             .coverage: MetricDetailModel(metric: .coverage, title: "Muscles Trained", series: coverage, baseline: coverageBaseline, contextLines: ["Muscle groups that hit your weekly target."], breakdown: [], learnMore: ["A muscle counts as 'covered' if you either hit its minimum set count or trained it on 2+ different days. This helps you stay balanced."]),
             .variety: MetricDetailModel(metric: .variety, title: "Exercise Variety", series: [], baseline: nil, contextLines: ["Different movements you used per muscle."], breakdown: varietyBreakdown, learnMore: ["Best results come from 2-4 different exercises per muscle over 4 weeks. Too few limits development, too many can dilute your focus."]),
             .junkVolume: MetricDetailModel(metric: .junkVolume, title: "Too-Light Sets", series: [], baseline: nil, contextLines: ["Sets that probably didn't challenge you much."], breakdown: junkBreakdown, learnMore: ["We flag sets that are much lighter than your usual for that rep range (less than 70% of your rolling median). These sets might not be hard enough to drive adaptation. Note: deload weeks are automatically excluded."])
         ]
 
-        return StatsDashboardResult(mode: .hypertrophy, range: range, filter: filter, cards: cards, minimumStrip: minimumStrip, sections: sections, alerts: alerts, muscles: muscles, detail: detail)
+        let workload = workloadBreakdown(from: processed, weeks: weeks)
+
+        return StatsDashboardResult(mode: .hypertrophy, range: range, filter: filter, cards: cards, minimumStrip: minimumStrip, sections: sections, alerts: alerts, muscles: muscles, detail: detail, workload: workload)
     }
 
     // MARK: - Athletic
@@ -453,7 +461,9 @@ struct StatsMetricEngine {
             .balance: MetricDetailModel(metric: .balance, title: "Push/Pull Balance", series: balanceTrend, baseline: balanceBaseline, contextLines: ["Push vs pull and quad vs hinge ratio."], breakdown: balanceBreakdown(processed.weeklyPushPull, processed.weeklyQuadHinge, weeks: weeks), learnMore: ["A healthy balance is between 0.7 and 1.3 for both push:pull and quad:hinge. This helps prevent muscle imbalances and keeps your training sustainable long-term."])
         ]
 
-        return StatsDashboardResult(mode: .athletic, range: range, filter: filter, cards: cards, minimumStrip: minimumStrip, sections: sections, alerts: alerts, muscles: muscles, detail: detail)
+        let workload = workloadBreakdown(from: processed, weeks: weeks)
+
+        return StatsDashboardResult(mode: .athletic, range: range, filter: filter, cards: cards, minimumStrip: minimumStrip, sections: sections, alerts: alerts, muscles: muscles, detail: detail, workload: workload)
     }
 
     // MARK: - Processing
@@ -470,8 +480,12 @@ struct StatsMetricEngine {
         let rangeWeeks = range.weekStarts(now: now, calendar: calendar)
 
         var weeklyTonnage: [Date: Double] = [:]
+        var weeklyWorkingTonnage: [Date: Double] = [:]
+        var weeklyWarmupTonnage: [Date: Double] = [:]
         var weeklyHardSets: [Date: Int] = [:]
         var weeklyHardSetsByMuscle: [Date: [MuscleGroup: Int]] = [:]
+        var weeklyWorkingSets: [Date: Int] = [:]
+        var weeklyWarmupSets: [Date: Int] = [:]
         var weeklyOverloadEvents: [Date: Int] = [:]
         var weeklyTopSetByExercise: [Date: [String: Double]] = [:]
         var weeklyLaRTByExercise: [Date: [String: Double]] = [:]
@@ -514,20 +528,31 @@ struct StatsMetricEngine {
                     let isWorking = !isWarmup && set.reps > 0
                     let reps = max(0, set.reps)
                     let weight = max(0, set.weightKg ?? 0)
-                    let tonnage = isWorking ? weight * Double(reps) : 0
+                    let tonnage = weight * Double(reps)
 
                     if var acc = sessionAccumulators[session.id] {
-                        acc.tonnage += tonnage
-                        if isWorking && (5...30).contains(reps) { acc.hardSets += 1 }
                         if acc.firstSetAt == nil { acc.firstSetAt = set.createdAt }
                         acc.lastSetAt = set.createdAt
+                        acc.tonnage += tonnage
+                        if !isWarmup && (5...30).contains(reps) { acc.hardSets += 1 }
                         sessionAccumulators[session.id] = acc
                     }
 
-                    if !isWorking { continue }
+                    if reps <= 0 { continue }
 
                     weeklyTonnage[weekStart, default: 0] += tonnage
+                    if isWarmup {
+                        weeklyWarmupTonnage[weekStart, default: 0] += tonnage
+                        weeklyWarmupSets[weekStart, default: 0] += 1
+                    } else {
+                        weeklyWorkingTonnage[weekStart, default: 0] += tonnage
+                        weeklyWorkingSets[weekStart, default: 0] += 1
+                    }
                     weeklyRepExposure[weekStart, default: [:]][repBucket(for: reps), default: 0] += 1
+
+                    if isWarmup {
+                        continue
+                    }
 
                     if (5...30).contains(reps) {
                         weeklyHardSets[weekStart, default: 0] += 1
@@ -535,19 +560,15 @@ struct StatsMetricEngine {
                         weeklyCoverageTouches[weekStart, default: [:]][muscleInfo.primary, default: []].insert(calendar.startOfDay(for: endedAt))
                         exerciseVarietyByMuscle[muscleInfo.primary, default: []].insert(normalized)
                         hardSetContributors[muscleInfo.primary, default: [:]][displayName, default: 0] += 1
-                        for secondary in muscleInfo.secondary {
-                            weeklyHardSetsByMuscle[weekStart, default: [:]][secondary, default: 0] += 1
-                            weeklyCoverageTouches[weekStart, default: [:]][secondary, default: []].insert(calendar.startOfDay(for: endedAt))
-                            exerciseVarietyByMuscle[secondary, default: []].insert(normalized)
-                            hardSetContributors[secondary, default: [:]][displayName, default: 0] += 1
-                        }
 
-                        if let bucket = JunkBucket.from(reps: reps) {
+                        if !isWarmup, let bucket = JunkBucket.from(reps: reps) {
                             bucketWeights[normalized, default: [:]][bucket, default: [:]][weekStart, default: []].append(weight)
                             let candidate = JunkCandidate(exerciseId: normalized, exerciseName: exercise.name, week: weekStart, weight: weight, bucket: bucket, inRange: rangeInterval.contains(endedAt))
                             junkCandidates.append(candidate)
                         }
                     }
+
+                    if !isWorking { continue }
 
                     // Overload events
                     let bucketKey = "\(normalized)-\(overloadBucket(for: reps))"
@@ -621,8 +642,12 @@ struct StatsMetricEngine {
             weeks: weeks,
             rangeWeeks: rangeWeeks,
             weeklyTonnage: weeklyTonnage,
+            weeklyWorkingTonnage: weeklyWorkingTonnage,
+            weeklyWarmupTonnage: weeklyWarmupTonnage,
             weeklyHardSets: weeklyHardSets,
             weeklyHardSetsByMuscle: weeklyHardSetsByMuscle,
+            weeklyWorkingSets: weeklyWorkingSets,
+            weeklyWarmupSets: weeklyWarmupSets,
             hardSetContributors: hardSetContributors,
             weeklyOverloadEvents: weeklyOverloadEvents,
             weeklyTopSetByExercise: weeklyTopSetByExercise,
@@ -698,6 +723,29 @@ struct StatsMetricEngine {
 
     // MARK: - Helpers
 
+    private static func workloadBreakdown(from processed: ProcessedData, weeks: [Date]) -> WorkloadBreakdown {
+        var warmupSets = 0
+        var workingSets = 0
+        var warmupVolume = 0.0
+        var workingVolume = 0.0
+
+        for week in weeks {
+            warmupSets += processed.weeklyWarmupSets[week, default: 0]
+            workingSets += processed.weeklyWorkingSets[week, default: 0]
+            warmupVolume += processed.weeklyWarmupTonnage[week, default: 0]
+            workingVolume += processed.weeklyWorkingTonnage[week, default: 0]
+        }
+
+        return WorkloadBreakdown(
+            totalSets: warmupSets + workingSets,
+            totalVolumeKg: warmupVolume + workingVolume,
+            warmupSets: warmupSets,
+            warmupVolumeKg: warmupVolume,
+            workingSets: workingSets,
+            workingVolumeKg: workingVolume
+        )
+    }
+
     private static func weeklySeries(from map: [Date: Double], weeks: [Date]) -> [WeeklyMetricValue] {
         weeks.sorted().map { week in
             WeeklyMetricValue(weekStart: week, value: map[week, default: 0])
@@ -744,9 +792,13 @@ struct StatsMetricEngine {
     }
 
     private static func muscleOverview(from processed: ProcessedData, weeks: [Date]) -> [MuscleOverviewModel] {
-        MuscleGroup.allCases.map { muscle in
+        MuscleGroup.allCases.compactMap { muscle in
             let series = weeks.sorted().map { week in
                 WeeklyMetricValue(weekStart: week, value: Double(processed.weeklyHardSetsByMuscle[week]?[muscle] ?? 0))
+            }
+            let totalSets = series.reduce(0) { $0 + Int($1.value) }
+            if muscle == .unknown && totalSets == 0 {
+                return nil
             }
             let floor = defaultFloor(for: muscle)
             let band = floor...(floor + 6)
@@ -955,6 +1007,8 @@ struct StatsMetricEngine {
             return 8
         case .biceps, .triceps, .core:
             return 6
+        case .unknown:
+            return 0
         }
     }
 

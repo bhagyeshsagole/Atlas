@@ -5,7 +5,8 @@ final class FriendDetailModel: ObservableObject {
     @Published var isLoading: Bool = false
     @Published var errorMessage: String?
     @Published var friendStats: FriendWorkoutStats?
-    @Published var sessions: [FriendWorkoutSessionSummary] = []
+    @Published var sessions: [FriendRecentSessionDTO] = []
+    @Published var compare: FriendCompareDTO?
 
     private var service: FriendHistoryService?
     private let friendId: UUID
@@ -19,7 +20,14 @@ final class FriendDetailModel: ObservableObject {
         self.service = service
     }
 
-    func refresh() async {
+    func refresh(myUserId: UUID?) async {
+        #if DEBUG
+        print("[FRIEND_DETAIL] refresh friendId=\(friendId)")
+        #endif
+        guard let myUserId else {
+            errorMessage = "Not signed in."
+            return
+        }
         guard let service else {
             errorMessage = "Not signed in."
             return
@@ -29,14 +37,26 @@ final class FriendDetailModel: ObservableObject {
         defer { isLoading = false }
 
         do {
-            // Pull a generous range so Week/Month/All-time can be derived locally.
-            async let sessionsTask = service.listSessions(targetUserId: friendId, from: nil, to: nil, limit: 200)
-            async let statsTask = service.fetchStats(targetUserId: friendId)
-            let fetchedSessions = try await sessionsTask
-            let fetchedStats = try await statsTask
-            sessions = fetchedSessions.sorted { $0.endedAt > $1.endedAt }
-            friendStats = fetchedStats
+            async let fetchedSessions = service.fetchRecentSessions(friendId: friendId, limit: 5, windowDays: 28)
+            async let fetchedCompare = service.fetchCompare(friendId: friendId, windowDays: 28)
+
+            let (sessionsList, compareResult) = try await (fetchedSessions, fetchedCompare)
+
+            sessions = sessionsList.sorted { $0.endedAt > $1.endedAt }
+            compare = compareResult
+            friendStats = service.computeStats(from: sessionsList.map { summary(from: $0) })
+
+            #if DEBUG
+            let firstEnded = sessions.first?.endedAt
+            print("[FRIEND_DETAIL] recentSessions=\(sessionsList.count) firstEndedAt=\(String(describing: firstEnded))")
+            if let compareResult {
+                print("[FRIEND_DETAIL] compare loaded viewer_sessions=\(compareResult.viewerSessions) friend_sessions=\(compareResult.friendSessions)")
+            }
+            #endif
         } catch {
+            #if DEBUG
+            print("[FRIEND_DETAIL] refresh failed friendId=\(friendId) error=\(error)")
+            #endif
             errorMessage = friendlyError(from: error)
         }
     }
@@ -47,5 +67,17 @@ final class FriendDetailModel: ObservableObject {
             return "You can’t view this user’s workouts."
         }
         return "Couldn’t load workouts. Pull to refresh."
+    }
+
+    private func summary(from dto: FriendRecentSessionDTO) -> FriendWorkoutSessionSummary {
+        FriendWorkoutSessionSummary(
+            id: dto.sessionId,
+            routineTitle: dto.routineTitle,
+            startedAt: nil,
+            endedAt: dto.endedAt,
+            totalSets: dto.totalSets,
+            totalReps: dto.totalReps,
+            volumeKg: dto.volumeKg
+        )
     }
 }

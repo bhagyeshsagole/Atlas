@@ -3,7 +3,7 @@
 //  Atlas
 //
 //  What this file is:
-//  - Full-screen settings page for appearance mode and weight unit preferences.
+//  - Full-screen settings page for weight unit preferences and integrations.
 //
 //  Where it’s used:
 //  - Presented as a fullScreenCover from Home/ContentView when the gear icon is tapped.
@@ -34,7 +34,6 @@ import HealthKit
 
 struct SettingsView: View {
     let onDismiss: () -> Void
-    @AppStorage("appearanceMode") private var appearanceMode = "light" // Saved user preference for light/dark.
     @AppStorage("weightUnit") private var weightUnit: String = "lb" // Shared across screens for weight formatting.
     @AppStorage("statsShowMinimums") private var statsShowMinimums = true
     @AppStorage("statsShowMuscles") private var statsShowMuscles = true
@@ -61,34 +60,6 @@ struct SettingsView: View {
                 VStack(alignment: .leading, spacing: AppStyle.sectionSpacing) {
                     SettingsHeaderBar(title: "Settings", onDismiss: onDismiss)
                         .padding(.top, AppStyle.headerTopPadding)
-
-                    // Appearance selector via shared dropdown menu.
-                    SettingsSectionLabel(text: "APPEARANCE")
-                    SettingsGroupCard {
-                        SettingsDropdownRow(
-                            title: "Appearance",
-                            value: appearanceLabel,
-                            selectedID: appearanceMode,
-                            isOpen: activeDropdown == .appearance,
-                            options: [
-                                MenuOption(id: "light", title: "Light"),
-                                MenuOption(id: "dark", title: "Dark")
-                            ],
-                            onTap: {
-                                withAnimation(AppMotion.primary) {
-                                    activeDropdown = activeDropdown == .appearance ? nil : .appearance
-                                }
-                            },
-                            onSelect: { id in
-                                withAnimation(AppMotion.primary) {
-                                    appearanceMode = id
-                                    activeDropdown = nil
-                                }
-                                dismiss()
-                                onDismiss()
-                            }
-                        )
-                    }
 
                     // Weight units selector via shared picker sheet.
                     SettingsSectionLabel(text: "WEIGHT UNITS")
@@ -292,12 +263,6 @@ struct SettingsView: View {
         }
     }
 
-    /// Computes the display label for the stored appearance.
-    /// Change impact: Editing this mapping changes how the appearance row reads.
-    private var appearanceLabel: String {
-        appearanceMode == "dark" ? "Dark" : "Light"
-    }
-
     /// Computes the display label for the stored weight unit.
     /// Change impact: Editing this mapping changes how the unit text appears in the UI.
     private var weightUnitDisplay: String {
@@ -380,9 +345,7 @@ struct SettingsView: View {
     /// Builds the background color tuned for the current theme.
     /// Change impact: Adjusting opacities here shifts overall contrast for light/dark mode.
     private var backgroundColor: Color {
-        /// VISUAL TWEAK: Change `AppStyle.settingsBackgroundOpacityLight`/`Dark` to brighten or darken the Settings backdrop.
-        /// VISUAL TWEAK: Swap the base `Color.black`/`Color.white` if you want a different base hue.
-        appearanceMode == "dark" ? Color.black.opacity(AppStyle.settingsBackgroundOpacityDark) : Color.white.opacity(AppStyle.settingsBackgroundOpacityLight)
+        Color.black.opacity(AppStyle.settingsBackgroundOpacityDark)
     }
 
     #if DEBUG
@@ -631,7 +594,6 @@ struct MenuOption: Identifiable {
 }
 
 enum DropdownType {
-    case appearance
     case weight
 }
 
