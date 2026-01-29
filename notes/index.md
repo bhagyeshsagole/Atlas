@@ -1,12 +1,17 @@
 ## Notes Index
 
-- **Privacy manifest:** `Atlas/PrivacyInfo.xcprivacy` (declare tracking/data access; ensure target membership in Xcode).
-- **Permission usage strings:** `Atlas/Info.plist` (currently only URL schemes; no runtime permissions requested).
-- **Reviewer access:** Demo mode is available on the sign-in screen (`Auth/AuthGateView.swift` → “Continue in Demo Mode”). No backend required.
-- **App review template:** `notes/app_review_notes_template.md` (fill before submission with contacts, demo creds, and review steps).
-- **Data/History:** Single shared SwiftData container built in `AtlasApp.swift`; history CRUD in `Data/HistoryStore.swift`.
-- **Stats/coverage:** Computed in `StatsStore.swift` + `MuscleCoverageScoring.swift` (shared with Stats tab and Friend compare).
-- **Sync (Supabase):** Config keys in Info.plist (`SUPABASE_URL`, `SUPABASE_ANON_KEY`). Sync outbox model `Data/SyncModels.swift`, service `Data/SyncService.swift` (created in `AtlasApp` and passed into stores, not an EnvironmentObject). History upserts enqueued from `HistoryStore.endSession`; routines upserts/deletes from `RoutineStore`. Watermarks stored in UserDefaults.
-- **Sync implementation notes:** Filtering/ordering is done on the filter builder returned by `.select()`. Apply filters (`eq/gte/in`) after `select()`, then order/limit, and decode via `execute().value` (no `execute(decoding:)`). Payload helpers live in `Data/SyncService.swift`. End-session triggers `pushCompletedSessions`, routine changes trigger `upsertAllRoutines` / `deleteRoutineRemote`.
-- **Supabase schema/RLS:** See `supabase/migrations/20260110_supabase_v1.sql`, `supabase/migrations/20260110_create_routines.sql`, and `supabase/migrations/20260112_fix_rls_and_local_id.sql` for tables/policies (history append-only, routines owner CRUD, friendships helper). History tables: insert/select owner or accepted friend, no updates/deletes. Routines: owner CRUD. Local_id and user_id alignment lives in the 20260112 migration.
-- **Migrations:** Supabase SQL under `supabase/migrations/` (tables for profiles, workout_sessions, exercise_logs, set_logs, set_tags, routines; owner-only RLS). Update or add new migrations there.
+- **Privacy manifest:** `Atlas/Resources/PrivacyInfo.xcprivacy` (ensure target membership remains in Xcode).
+- **Permission strings & config:** `Atlas/Resources/Info.plist` (URL schemes + Supabase keys); the runtime info is now centralized under `Atlas/Resources`.
+- **Reviewer access:** Demo mode still lives in `Atlas/Features/Auth/AuthGateView.swift` (look for “Continue in Demo Mode”).
+- **App review template:** `notes/app_review_notes_template.md` (update it before submission with steps, contacts, and demo credentials).
+- **Data/history wiring:** The SwiftData container is built in `Atlas/App/AtlasApp.swift`; persistence helpers live in `Atlas/Data/Stores/HistoryStore.swift` (session lifecycle) plus `Atlas/Data/Stores/RoutineStore.swift` and `Atlas/Data/Stores/ExerciseNotesStore.swift`.
+- **Stats/coverage:** Stats UI and models are under `Atlas/Features/Stats/`; the coverage logic lives in `Atlas/Features/Stats/MuscleCoverageScoring.swift` and the stores in `Atlas/Data/Stores/StatsStore.swift` / `StatsDashboardStore.swift`.
+- **Sync (Supabase):** Credentials/config live in `Atlas/Services/Supabase/SupabaseConfig.swift`; the sync outbox model is `Atlas/Data/Sync/SyncModels.swift` and the sync pipeline runs through `Atlas/Data/Sync/SyncService.swift`, `Atlas/Data/Sync/CloudSyncService.swift`, and `Atlas/Data/Sync/CloudSyncCoordinator.swift`. History pushes originate from `Atlas/Data/Stores/HistoryStore.swift`, while routines go through `Atlas/Data/Stores/RoutineStore.swift`.
+- **Server contracts:** Edge/Import helpers live in `Atlas/Services/Supabase/EdgeFunctionClient.swift`, `Atlas/Services/Supabase/ImportParseService.swift`, and `Atlas/Services/Supabase/DTOs/..` (friend history + sync RPCs); friend compare DTOs are under `Atlas/Services/Supabase/DTOs/FriendHistoryModels.swift`.
+- **Supabase SQL:** All migrations and helper scripts now live in `supabase/migrations/` and `supabase/sql/` (added the legacy scripts from `Atlas/`).
+
+### Quick answers
+1. **Where do I change Import History parsing?** `Atlas/Features/History/Import/HistoryImportParser.swift` defines the local parser and `Atlas/Services/Networking/HistoryImportService.swift` handles persistence/SwiftData imports.
+2. **Where do I change Session UI pills/notes?** Session flows live under `Atlas/Features/Session/` (e.g., `WorkoutSessionView.swift`, `ExerciseNotesSheet.swift`, `SetEntrySheet.swift`), while shared pill controls sit in `Atlas/UIComponents/Pills/` and the exercise notes helpers stay in `Atlas/Features/Session/ExerciseNoteEditor.swift`.
+3. **Where do I change Friends compare?** Review `Atlas/Features/Friends/FriendDetailView.swift` + `FriendDetailModel.swift`, and the backend data from `Atlas/Services/Supabase/FriendHistoryService.swift` plus DTOs in `Atlas/Services/Supabase/DTOs/FriendHistoryModels.swift` / `FriendSessionBundle.swift`.
+4. **Where do I change Sync pull/push?** Look at `Atlas/Data/Sync/SyncService.swift`, `Atlas/Data/Sync/CloudSyncService.swift`, and `Atlas/Data/Sync/CloudSyncCoordinator.swift`. `HistoryStore.swift` and `RoutineStore.swift` enqueue push work, while `Atlas/Services/Supabase/` contains the RPC helpers the sync layer calls.

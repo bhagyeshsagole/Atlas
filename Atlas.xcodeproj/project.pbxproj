@@ -39,7 +39,7 @@
 		62F3DD1C2EF205FB00C9DAFF /* Exceptions for "Atlas" folder in "Atlas" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
-				Info.plist,
+				Resources/Info.plist,
 			);
 			target = 62F3DCF82EF205F900C9DAFF /* Atlas */;
 		};
@@ -316,7 +316,7 @@
 				DEVELOPMENT_TEAM = 29NWGYP6F4;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_FILE = Atlas/Info.plist;
+				INFOPLIST_FILE = Atlas/Resources/Info.plist;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -352,7 +352,7 @@
 				DEVELOPMENT_TEAM = 29NWGYP6F4;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_FILE = Atlas/Info.plist;
+				INFOPLIST_FILE = Atlas/Resources/Info.plist;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
