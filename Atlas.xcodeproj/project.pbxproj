@@ -8,7 +8,11 @@
 
 /* Begin PBXBuildFile section */
 		628F49432F0F26DB00E49EF2 /* Supabase in Frameworks */ = {isa = PBXBuildFile; productRef = 628F49422F0F26DB00E49EF2 /* Supabase */; };
-		62F3DD922EF2536C00C9DAFF /* Atlas.icon in Resources */ = {isa = PBXBuildFile; fileRef = 62F3DD912EF2536C00C9DAFF /* Atlas.icon */; };
+		AA0011000000000000000BAA /* AtlasWidgetExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = AA00110000000000000001AA /* AtlasWidgetExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		AA0011000000000000000FAA /* WorkoutActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0011000000000000000EAA /* WorkoutActivityAttributes.swift */; };
+		AA00110000000000000011AA /* WidgetSnapshotStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00110000000000000010AA /* WidgetSnapshotStore.swift */; };
+		AA00110000000000000013AA /* TimelinePolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00110000000000000012AA /* TimelinePolicy.swift */; };
+		AA00110000000000000015AA /* SnapshotDay.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00110000000000000014AA /* SnapshotDay.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -26,13 +30,47 @@
 			remoteGlobalIDString = 62F3DCF82EF205F900C9DAFF;
 			remoteInfo = Atlas;
 		};
+		A57A01152EF205FB00C9DAFF /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 62F3DCF12EF205F900C9DAFF /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 62F3DCF82EF205F900C9DAFF;
+			remoteInfo = Atlas;
+		};
+		AA0011000000000000000DAA /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 62F3DCF12EF205F900C9DAFF /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = AA00110000000000000005AA;
+			remoteInfo = AtlasWidgetExtension;
+		};
 /* End PBXContainerItemProxy section */
 
+/* Begin PBXCopyFilesBuildPhase section */
+		AA0011000000000000000AAA /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				AA0011000000000000000BAA /* AtlasWidgetExtension.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
 /* Begin PBXFileReference section */
+		62AAADC02F79219C00F48558 /* Secrets.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Secrets.xcconfig; sourceTree = "<group>"; };
 		62F3DCF92EF205F900C9DAFF /* Atlas.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Atlas.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		62F3DD0A2EF205FB00C9DAFF /* AtlasTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = AtlasTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		62F3DD142EF205FB00C9DAFF /* AtlasUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = AtlasUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
-		62F3DD912EF2536C00C9DAFF /* Atlas.icon */ = {isa = PBXFileReference; lastKnownFileType = folder.iconcomposer.icon; path = Atlas.icon; sourceTree = "<group>"; };
+		A57A01142EF205FB00C9DAFF /* AtlasIntentUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = AtlasIntentUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		AA00110000000000000001AA /* AtlasWidgetExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = AtlasWidgetExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		AA0011000000000000000EAA /* WorkoutActivityAttributes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = WorkoutActivityAttributes.swift; path = Atlas/Models/WorkoutActivityAttributes.swift; sourceTree = SOURCE_ROOT; };
+		AA00110000000000000010AA /* WidgetSnapshotStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = WidgetSnapshotStore.swift; path = Atlas/Services/WidgetSnapshotStore.swift; sourceTree = SOURCE_ROOT; };
+		AA00110000000000000014AA /* SnapshotDay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = SnapshotDay.swift; path = Atlas/CoreV2/SnapshotDay.swift; sourceTree = SOURCE_ROOT; };
+		AA00110000000000000012AA /* TimelinePolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = TimelinePolicy.swift; path = Atlas/CoreV2/TimelinePolicy.swift; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -64,6 +102,16 @@
 			path = AtlasUITests;
 			sourceTree = "<group>";
 		};
+		A57A01172EF205FB00C9DAFF /* AtlasIntentUITests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = AtlasIntentUITests;
+			sourceTree = "<group>";
+		};
+		AA00110000000000000009AA /* AtlasWidgetExtension */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = AtlasWidgetExtension;
+			sourceTree = "<group>";
+		};
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -89,9 +137,34 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		A57A01112EF205FB00C9DAFF /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		AA00110000000000000003AA /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
+		625D0B062F90A83D005E2CEB /* Recovered References */ = {
+			isa = PBXGroup;
+			children = (
+				AA0011000000000000000EAA /* WorkoutActivityAttributes.swift */,
+				AA00110000000000000010AA /* WidgetSnapshotStore.swift */,
+				AA00110000000000000014AA /* SnapshotDay.swift */,
+				AA00110000000000000012AA /* TimelinePolicy.swift */,
+			);
+			name = "Recovered References";
+			sourceTree = "<group>";
+		};
 		628F49412F0F26DB00E49EF2 /* Frameworks */ = {
 			isa = PBXGroup;
 			children = (
@@ -105,9 +178,12 @@
 				62F3DCFB2EF205F900C9DAFF /* Atlas */,
 				62F3DD0D2EF205FB00C9DAFF /* AtlasTests */,
 				62F3DD172EF205FB00C9DAFF /* AtlasUITests */,
+				A57A01172EF205FB00C9DAFF /* AtlasIntentUITests */,
 				62F3DCFA2EF205F900C9DAFF /* Products */,
-				62F3DD912EF2536C00C9DAFF /* Atlas.icon */,
 				628F49412F0F26DB00E49EF2 /* Frameworks */,
+				AA00110000000000000009AA /* AtlasWidgetExtension */,
+				62AAADC02F79219C00F48558 /* Secrets.xcconfig */,
+				625D0B062F90A83D005E2CEB /* Recovered References */,
 			);
 			sourceTree = "<group>";
 		};
@@ -117,6 +193,8 @@
 				62F3DCF92EF205F900C9DAFF /* Atlas.app */,
 				62F3DD0A2EF205FB00C9DAFF /* AtlasTests.xctest */,
 				62F3DD142EF205FB00C9DAFF /* AtlasUITests.xctest */,
+				A57A01142EF205FB00C9DAFF /* AtlasIntentUITests.xctest */,
+				AA00110000000000000001AA /* AtlasWidgetExtension.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -128,13 +206,16 @@
 			isa = PBXNativeTarget;
 			buildConfigurationList = 62F3DD1D2EF205FB00C9DAFF /* Build configuration list for PBXNativeTarget "Atlas" */;
 			buildPhases = (
+				A57A01502EF205FB00C9DAFF /* Validate Atlas endpoints */,
 				62F3DCF52EF205F900C9DAFF /* Sources */,
 				62F3DCF62EF205F900C9DAFF /* Frameworks */,
 				62F3DCF72EF205F900C9DAFF /* Resources */,
+				AA0011000000000000000AAA /* Embed Foundation Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				AA0011000000000000000CAA /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				62F3DCFB2EF205F900C9DAFF /* Atlas */,
@@ -193,6 +274,49 @@
 			productReference = 62F3DD142EF205FB00C9DAFF /* AtlasUITests.xctest */;
 			productType = "com.apple.product-type.bundle.ui-testing";
 		};
+		A57A01132EF205FB00C9DAFF /* AtlasIntentUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A57A01252EF205FB00C9DAFF /* Build configuration list for PBXNativeTarget "AtlasIntentUITests" */;
+			buildPhases = (
+				A57A01102EF205FB00C9DAFF /* Sources */,
+				A57A01112EF205FB00C9DAFF /* Frameworks */,
+				A57A01122EF205FB00C9DAFF /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				A57A01162EF205FB00C9DAFF /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				A57A01172EF205FB00C9DAFF /* AtlasIntentUITests */,
+			);
+			name = AtlasIntentUITests;
+			packageProductDependencies = (
+			);
+			productName = AtlasIntentUITests;
+			productReference = A57A01142EF205FB00C9DAFF /* AtlasIntentUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+		AA00110000000000000005AA /* AtlasWidgetExtension */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = AA00110000000000000006AA /* Build configuration list for PBXNativeTarget "AtlasWidgetExtension" */;
+			buildPhases = (
+				AA00110000000000000002AA /* Sources */,
+				AA00110000000000000003AA /* Frameworks */,
+				AA00110000000000000004AA /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				AA00110000000000000009AA /* AtlasWidgetExtension */,
+			);
+			name = AtlasWidgetExtension;
+			productName = AtlasWidgetExtension;
+			productReference = AA00110000000000000001AA /* AtlasWidgetExtension.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -201,7 +325,7 @@
 			attributes = {
 				BuildIndependentTargetsInParallel = 1;
 				LastSwiftUpdateCheck = 2620;
-				LastUpgradeCheck = 2620;
+				LastUpgradeCheck = 2650;
 				TargetAttributes = {
 					62F3DCF82EF205F900C9DAFF = {
 						CreatedOnToolsVersion = 26.2;
@@ -213,6 +337,13 @@
 					62F3DD132EF205FB00C9DAFF = {
 						CreatedOnToolsVersion = 26.2;
 						TestTargetID = 62F3DCF82EF205F900C9DAFF;
+					};
+					A57A01132EF205FB00C9DAFF = {
+						CreatedOnToolsVersion = 26.2;
+						TestTargetID = 62F3DCF82EF205F900C9DAFF;
+					};
+					AA00110000000000000005AA = {
+						CreatedOnToolsVersion = 26.2;
 					};
 				};
 			};
@@ -236,6 +367,8 @@
 				62F3DCF82EF205F900C9DAFF /* Atlas */,
 				62F3DD092EF205FB00C9DAFF /* AtlasTests */,
 				62F3DD132EF205FB00C9DAFF /* AtlasUITests */,
+				A57A01132EF205FB00C9DAFF /* AtlasIntentUITests */,
+				AA00110000000000000005AA /* AtlasWidgetExtension */,
 			);
 		};
 /* End PBXProject section */
@@ -245,7 +378,6 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				62F3DD922EF2536C00C9DAFF /* Atlas.icon in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -263,7 +395,35 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		A57A01122EF205FB00C9DAFF /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		AA00110000000000000004AA /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		A57A01502EF205FB00C9DAFF /* Validate Atlas endpoints */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = ();
+			name = "Validate Atlas endpoints";
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			showEnvVarsInLog = 0;
+			shellScript = "set -e\nreject() { echo \"error: Atlas requires an injected Supabase URL and public client key. Check the ignored xcconfig.\" >&2; exit 1; }\ncase \"$SUPABASE_URL\" in\n  https://?*) ;;\n  http://127.0.0.1:*|http://localhost:*) [ \"$PLATFORM_NAME\" = iphonesimulator ] || reject ;;\n  *) reject ;;\nesac\ncase \"$SUPABASE_ANON_KEY\" in\n  \"\"|PASTE_*|sb_secret_*|*'$('*) reject ;;\n  local-simulator-only) [ \"$PLATFORM_NAME\" = iphonesimulator ] || reject ;;\nesac\n";
+		};
+/* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		62F3DCF52EF205F900C9DAFF /* Sources */ = {
@@ -287,6 +447,24 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		A57A01102EF205FB00C9DAFF /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		AA00110000000000000002AA /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				AA0011000000000000000FAA /* WorkoutActivityAttributes.swift in Sources */,
+				AA00110000000000000011AA /* WidgetSnapshotStore.swift in Sources */,
+				AA00110000000000000015AA /* SnapshotDay.swift in Sources */,
+				AA00110000000000000013AA /* TimelinePolicy.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -300,28 +478,45 @@
 			target = 62F3DCF82EF205F900C9DAFF /* Atlas */;
 			targetProxy = 62F3DD152EF205FB00C9DAFF /* PBXContainerItemProxy */;
 		};
+		A57A01162EF205FB00C9DAFF /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 62F3DCF82EF205F900C9DAFF /* Atlas */;
+			targetProxy = A57A01152EF205FB00C9DAFF /* PBXContainerItemProxy */;
+		};
+		AA0011000000000000000CAA /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = AA00110000000000000005AA /* AtlasWidgetExtension */;
+			targetProxy = AA0011000000000000000DAA /* PBXContainerItemProxy */;
+		};
 /* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
 		62F3DD1E2EF205FB00C9DAFF /* Debug */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = 62AAADC02F79219C00F48558 /* Secrets.xcconfig */;
 			buildSettings = {
-				ASSETCATALOG_COMPILER_APPICON_NAME = Atlas;
-				"ASSETCATALOG_COMPILER_APPICON_NAME[sdk=iphoneos*]" = Atlas;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				"ASSETCATALOG_COMPILER_APPICON_NAME[sdk=iphoneos*]" = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = YES;
-				CODE_SIGN_ENTITLEMENTS = "";
+				CODE_SIGN_ENTITLEMENTS = Atlas/AtlasDebug.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = 29NWGYP6F4;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Atlas/Resources/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Atlas;
+				INFOPLIST_KEY_NSFaceIDUsageDescription = "Atlas uses Face ID to confirm it's you before permanently deleting your account.";
+				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
+				INFOPLIST_KEY_NSHealthShareUsageDescription = "Atlas reads your resting heart rate, HRV, sleep, steps, and workouts to calculate your daily readiness score and training load.";
+				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "Atlas saves meals and nutrition totals to Apple Health so your food log stays in sync.";
+				INFOPLIST_KEY_NSSupportsLiveActivities = YES;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
-				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -341,23 +536,30 @@
 		};
 		62F3DD1F2EF205FB00C9DAFF /* Release */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = 62AAADC02F79219C00F48558 /* Secrets.xcconfig */;
 			buildSettings = {
-				ASSETCATALOG_COMPILER_APPICON_NAME = Atlas;
-				"ASSETCATALOG_COMPILER_APPICON_NAME[sdk=iphoneos*]" = Atlas;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				"ASSETCATALOG_COMPILER_APPICON_NAME[sdk=iphoneos*]" = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = YES;
-				CODE_SIGN_ENTITLEMENTS = "";
+				CODE_SIGN_ENTITLEMENTS = Atlas/Atlas.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = 29NWGYP6F4;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Atlas/Resources/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Atlas;
+				INFOPLIST_KEY_NSFaceIDUsageDescription = "Atlas uses Face ID to confirm it's you before permanently deleting your account.";
+				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
+				INFOPLIST_KEY_NSHealthShareUsageDescription = "Atlas reads your resting heart rate, HRV, sleep, steps, and workouts to calculate your daily readiness score and training load.";
+				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "Atlas saves meals and nutrition totals to Apple Health so your food log stays in sync.";
+				INFOPLIST_KEY_NSSupportsLiveActivities = YES;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
-				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -377,6 +579,7 @@
 		};
 		62F3DD202EF205FB00C9DAFF /* Debug */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = 62AAADC02F79219C00F48558 /* Secrets.xcconfig */;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
@@ -434,6 +637,7 @@
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
 				SDKROOT = iphoneos;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
 			};
@@ -441,6 +645,7 @@
 		};
 		62F3DD212EF205FB00C9DAFF /* Release */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = 62AAADC02F79219C00F48558 /* Secrets.xcconfig */;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
@@ -491,6 +696,7 @@
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				SDKROOT = iphoneos;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SWIFT_COMPILATION_MODE = wholemodule;
 				VALIDATE_PRODUCT = YES;
 			};
@@ -504,7 +710,7 @@
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = 29NWGYP6F4;
 				GENERATE_INFOPLIST_FILE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 26.2;
+				IPHONEOS_DEPLOYMENT_TARGET = 27.0;
 				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.bhagyesh.AtlasTests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -526,7 +732,7 @@
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = 29NWGYP6F4;
 				GENERATE_INFOPLIST_FILE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 26.2;
+				IPHONEOS_DEPLOYMENT_TARGET = 27.0;
 				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.bhagyesh.AtlasTests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -560,6 +766,27 @@
 			};
 			name = Debug;
 		};
+		A57A01262EF205FB00C9DAFF /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 29NWGYP6F4;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 27.0;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.bhagyesh.AtlasIntentUITests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				STRING_CATALOG_GENERATE_SYMBOLS = NO;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = Atlas;
+			};
+			name = Debug;
+		};
 		62F3DD272EF205FB00C9DAFF /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -577,6 +804,75 @@
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
 				TEST_TARGET_NAME = Atlas;
+			};
+			name = Release;
+		};
+		A57A01272EF205FB00C9DAFF /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 29NWGYP6F4;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 27.0;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.bhagyesh.AtlasIntentUITests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				STRING_CATALOG_GENERATE_SYMBOLS = NO;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = Atlas;
+			};
+			name = Release;
+		};
+		AA00110000000000000007AA /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = AtlasWidgetExtension/AtlasWidgetExtension.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 29NWGYP6F4;
+				EXTENSION_SAFE_API_ONLY = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Atlas/Resources/Widget/WidgetInfo.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.bhagyesh.Atlas.dev.WorkoutWidget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = none;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		AA00110000000000000008AA /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = AtlasWidgetExtension/AtlasWidgetExtension.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 29NWGYP6F4;
+				EXTENSION_SAFE_API_ONLY = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Atlas/Resources/Widget/WidgetInfo.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.bhagyesh.Atlas.dev.WorkoutWidget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = none;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Release;
 		};
@@ -615,6 +911,24 @@
 			buildConfigurations = (
 				62F3DD262EF205FB00C9DAFF /* Debug */,
 				62F3DD272EF205FB00C9DAFF /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		A57A01252EF205FB00C9DAFF /* Build configuration list for PBXNativeTarget "AtlasIntentUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A57A01262EF205FB00C9DAFF /* Debug */,
+				A57A01272EF205FB00C9DAFF /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		AA00110000000000000006AA /* Build configuration list for PBXNativeTarget "AtlasWidgetExtension" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				AA00110000000000000007AA /* Debug */,
+				AA00110000000000000008AA /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

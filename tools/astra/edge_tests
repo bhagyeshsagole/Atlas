@@ -1,0 +1,6 @@
+#!/bin/bash
+# F-560 to F-562. The first run downloads the pinned libraries. The tests themselves have no network access.
+set -euo pipefail
+cd "$(dirname "$0")/../../supabase/functions"
+deno check ./*/index.ts tests/*.ts
+deno test --allow-env --no-lock tests/

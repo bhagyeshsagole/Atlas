@@ -2,15 +2,6 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<!-- Supabase linker/config (read via Info.plist) -->
-	<key>SUPABASE_URL</key>
-	<string>https://nqaodudipodgtrnxcknv.supabase.co</string>
-	<key>SUPABASE_ANON_KEY</key>
-	<string>sb_publishable_3NfePwDCJaZUdCSu4Gw_TQ_bffgXhQW</string>
-	<key>SUPABASE_REDIRECT_URL</key>
-	<string>atlas://auth-callback</string>
-
-	<!-- Your existing URL scheme -->
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>
@@ -20,15 +11,57 @@
 			</array>
 		</dict>
 	</array>
-
-	<!-- Your existing background modes (currently none enabled) -->
-	<key>UIBackgroundModes</key>
-	<array/>
-
-	<!-- HealthKit privacy strings -->
-	<key>NSHealthShareUsageDescription</key>
-	<string>Atlas imports cardio workouts from Apple Health to show alongside your lifting stats and provide complete training insights.</string>
+	<key>INAlternativeAppNames</key>
+	<array>
+		<dict>
+			<key>INAlternativeAppName</key>
+			<string>Atlas Fitness</string>
+		</dict>
+		<dict>
+			<key>INAlternativeAppName</key>
+			<string>Atlas app</string>
+		</dict>
+		<dict>
+			<key>INAlternativeAppName</key>
+			<string>my workout app</string>
+		</dict>
+	</array>
+	<key>CADisableMinimumFrameDurationOnPhone</key>
+	<true/>
+	<key>COACH_API_URL</key>
+	<string>$(COACH_API_URL)</string>
+	<key>SUPABASE_ANON_KEY</key>
+	<string>$(SUPABASE_ANON_KEY)</string>
+	<key>SUPABASE_URL</key>
+	<string>$(SUPABASE_URL)</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Atlas uses the microphone to turn spoken meal descriptions into editable text.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Atlas uses speech recognition to transcribe meal descriptions before nutrition estimation.</string>
 	<key>NSHealthUpdateUsageDescription</key>
-	<string>Atlas uses Apple Health to save your workout sessions and training metrics so your fitness history stays consistent across devices and apps.</string>
+	<string>Atlas saves meals and nutrition totals to Apple Health so your food log stays in sync.</string>
+	<key>NSSupportsLiveActivities</key>
+	<true/>
+	<key>BGTaskSchedulerPermittedIdentifiers</key>
+	<array>
+		<string>com.bhagyesh.Atlas.dev.workout-processing</string>
+	</array>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>fetch</string>
+		<string>remote-notification</string>
+		<string>processing</string>
+	</array>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Atlas saves your nutrition snapshots to Photos so you can share your progress.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Atlas uses the camera to photograph your meals and estimate their nutrition.</string>
+	<key>UILaunchScreen</key>
+	<dict>
+		<key>UIColorName</key>
+		<string>LaunchBackground</string>
+		<key>UIImageName</key>
+		<string>LaunchLogo</string>
+	</dict>
 </dict>
 </plist>

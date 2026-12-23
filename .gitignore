@@ -1,6 +1,8 @@
 # Local secrets (not committed)
 Atlas/Secrets.plist
 Atlas/Info.plist
+Secrets.xcconfig
+.env.backup
 
 # Xcode user-specific state
 *.xcuserstate
@@ -68,3 +70,4 @@ node_modules/
 
 # Supabase local state
 SupabaseMigrations/.supabase
+__pycache__/

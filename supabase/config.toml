@@ -1,0 +1,16 @@
+[functions.claude-proxy]
+verify_jwt = true
+
+[functions.delete-account]
+verify_jwt = true
+
+# The database calls this with a shared secret and no user token.
+[functions.notify-friend-activity]
+verify_jwt = false
+
+[functions.whoop-connect]
+verify_jwt = true
+
+# WHOOP signs each call with the client secret and has no user token.
+[functions.whoop-webhook]
+verify_jwt = false
