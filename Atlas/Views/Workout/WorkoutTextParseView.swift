@@ -1,379 +1,107 @@
 import OSLog
 import SwiftUI
 
-// MARK: - WorkoutTextParseView
-// Paste workout text → AI parses → editable preview → save to Supabase.
-
+/// Pasted notes become exercises and sets, which can be corrected before they are saved.
 struct WorkoutTextParseView: View {
-
     let hkWorkout: WorkoutFeedItem
     let userId: UUID
-    /// Non-nil when editing existing context
+    /// Set when the workout already has exercises.
     let existingContext: AtlasWorkoutContext?
     let onSaved: () -> Void
-
     @Environment(\.dismiss) private var dismiss
     @Environment(UserPreferences.self) private var prefs
     @State private var parser = WorkoutParserService.shared
-
-    // Input state
-    @State private var rawText: String = ""
-    @State private var parseError: String? = nil
-
-    // Parsed result (editable)
-    @State private var parsed: ParsedWorkout? = nil
-
-    // Save state
-    @State private var saveError: String? = nil
+    @State private var rawText = ""
+    @State private var parseError: String?
+    @State private var parsed: ParsedWorkout?
+    @State private var saveError: String?
 
     var body: some View {
         NavigationStack {
-            Group {
-                if let parsed = Binding($parsed) {
-                    parsedPreview(parsed: parsed)
-                } else {
-                    pasteInputView
-                }
+            AtlasForm {
+                if let parsed = Binding($parsed) { result(parsed) } else { notes }
             }
-            .atlasBackground()
-            .navigationTitle(existingContext != nil ? "Edit Context" : "Paste Workout")
-            .navigationBarTitleDisplayMode(.inline)
+            .navigationTitle(existingContext == nil ? "From your notes" : "Edit exercises").navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .navigationBarLeading) {
-                    Button("Cancel") { dismiss() }
-                        .tint(Theme.accent)
-                }
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 if parsed != nil {
-                    ToolbarItem(placement: .navigationBarTrailing) {
-                        Button {
-                            Task { await save() }
-                        } label: {
-                            if parser.isSaving {
-                                ProgressView().tint(Theme.accent)
-                            } else {
-                                Text("Save")
-                                    .font(Theme.Font.headline)
-                            }
-                        }
-                        .disabled(parser.isSaving)
-                        .tint(Theme.accent)
-                    }
+                    ToolbarItem(placement: .confirmationAction) { if parser.isSaving { ProgressView() } else { Button("Save") { Task { await save() } } } }
                 }
             }
         }
-        .presentationBackground(Theme.background)
+        .tint(AtlasDesign.Ink.primary)
+        .presentationBackground { AtlasRoom(isCalm: true) }
         .onAppear {
-            // If editing, pre-load existing context as ParsedWorkout
-            if let ctx = existingContext {
-                parsed = ParsedWorkout(
-                    title: ctx.title,
-                    workoutType: ctx.workoutType,
-                    workoutSubtype: ctx.workoutSubtype,
-                    exercises: ctx.exercises
-                )
-            }
+            guard parsed == nil, let context = existingContext else { return }
+            parsed = ParsedWorkout(title: context.title, workoutType: context.workoutType, workoutSubtype: context.workoutSubtype, exercises: context.exercises)
         }
     }
 
-    // MARK: - Paste Input
+    @ViewBuilder private var notes: some View {
+        Section {
+            TextField("Pull-ups\n8, 7, 6 at bodyweight\n\nLat pulldown\n3 sets of 8 at 60 kg", text: $rawText, axis: .vertical).lineLimit(8...20).accessibilityLabel("Workout notes")
+        } footer: { Text("Your text goes to Claude, an AI service made by Anthropic, which sorts it into exercises and sets. You check them before anything is saved.") }
+        Section {
+            Button("Read my notes") { Task { await runParse() } }
+                .buttonStyle(AtlasActionStyle(emphasis: .primary, showsProgress: parser.isParsing)).disabled(rawText.trimmed.isEmpty || parser.isParsing)
+            if let parseError { Label(parseError, systemImage: "exclamationmark.triangle").font(.footnote) }
+        }
+        .listRowBackground(Color.clear).listRowInsets(EdgeInsets()).listRowSeparator(.hidden)
+    }
 
-    private var pasteInputView: some View {
-        ScrollView {
-            VStack(spacing: Theme.Spacing.md) {
-                Spacer().frame(height: Theme.Spacing.xs)
-
-                GlassEffectContainer {
-                    VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                        Text("PASTE WORKOUT NOTES")
-                            .font(Theme.Font.micro)
-                            .foregroundStyle(Theme.textSecondary)
-
-                        TextField(
-                            "Paste or type your workout details...\n\nPull-ups\nS1: BW × 8\nS2: BW × 7\n\nLat Pulldown\nS1: 104.3 kg | 230 lb × 8",
-                            text: $rawText,
-                            axis: .vertical
-                        )
-                        .font(.system(.callout, design: .monospaced))
-                        .foregroundStyle(Theme.textPrimary)
-                        .lineLimit(8...20)
-                        .tint(Theme.accent)
-
-                        Button {
-                            Task { await runParse() }
-                        } label: {
-                            if parser.isParsing {
-                                HStack(spacing: Theme.Spacing.xs) {
-                                    ProgressView().tint(Theme.accentSecondary).scaleEffect(0.85)
-                                    Text("Parsing…")
-                                        .font(Theme.Font.callout)
-                                        .foregroundStyle(Theme.accentSecondary)
-                                }
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, Theme.Spacing.xs)
-                            } else {
-                                Label("Parse with AI", systemImage: "sparkles")
-                                    .font(Theme.Font.callout)
-                                    .foregroundStyle(Theme.accentSecondary)
-                                    .frame(maxWidth: .infinity)
-                                    .padding(.vertical, Theme.Spacing.xs)
-                            }
-                        }
-                        .buttonStyle(.glass)
-                        .tint(Theme.accent)
-                        .disabled(rawText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || parser.isParsing)
-                    }
-                    .padding(Theme.Spacing.md)
-                    .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous))
+    @ViewBuilder private func result(_ parsed: Binding<ParsedWorkout>) -> some View {
+        Section { LabeledContent("Title") { TextField("Workout title", text: parsed.title).multilineTextAlignment(.trailing) } }
+        ForEach(parsed.exercises.indices, id: \.self) { index in
+            let exercise = parsed.exercises[index]
+            Section {
+                TextField("Exercise", text: exercise.name).font(.headline)
+                ForEach(exercise.sets.indices, id: \.self) { at in setRow(exercise.sets[at], number: at + 1) }
+                    .onDelete { exercise.sets.wrappedValue.remove(atOffsets: $0) }
+                Button("Add a set") {
+                    exercise.sets.wrappedValue.append(ParsedSet(setNumber: (exercise.sets.wrappedValue.last?.setNumber ?? 0) + 1, weightKg: nil, weightLb: nil, reps: nil, isBodyweight: exercise.sets.wrappedValue.last?.isBodyweight ?? false))
                 }
-
-                if let err = parseError {
-                    Text(err)
-                        .font(Theme.Font.caption)
-                        .foregroundStyle(Theme.readinessRed)
-                        .padding(.horizontal, Theme.Spacing.md)
-                }
-
-                Spacer().frame(height: 40)
+                Button("Remove \(exercise.name.wrappedValue)", role: .destructive) { parsed.exercises.wrappedValue.remove(at: index) }
+            } header: { Text(exercise.muscleGroup.wrappedValue.replacing("_", with: " ").capitalizedFirst) }
+        }
+        Section {
+            Button("Add an exercise") {
+                parsed.exercises.wrappedValue.append(ParsedExercise(name: "New exercise", muscleGroup: "full_body", sets: [ParsedSet(setNumber: 1, weightKg: nil, weightLb: nil, reps: nil, isBodyweight: false)]))
             }
-            .padding(.horizontal, Theme.Spacing.md)
+            Button("Start again from the notes") { self.parsed = nil }
+            if let saveError { Label(saveError, systemImage: "exclamationmark.triangle").font(.footnote) }
         }
     }
 
-    // MARK: - Parsed Preview (editable)
-
-    private func parsedPreview(parsed: Binding<ParsedWorkout>) -> some View {
-        ScrollView {
-            VStack(spacing: Theme.Spacing.md) {
-                Spacer().frame(height: Theme.Spacing.xs)
-
-                // Title
-                GlassEffectContainer {
-                    VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                        Text("WORKOUT TITLE")
-                            .font(Theme.Font.micro)
-                            .foregroundStyle(Theme.textSecondary)
-                        TextField("Workout title", text: parsed.title)
-                            .font(Theme.Font.headline)
-                            .foregroundStyle(Theme.textPrimary)
-                            .tint(Theme.accent)
-                    }
-                    .padding(Theme.Spacing.md)
-                    .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous))
+    private func setRow(_ set: Binding<ParsedSet>, number: Int) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: AtlasDesign.Space.tight) {
+                Text("Set \(number)").foregroundStyle(AtlasDesign.Ink.secondary)
+                Spacer(minLength: 0)
+                if set.isBodyweight.wrappedValue { Text("Bodyweight") } else {
+                    TextField("0", value: weight(set), format: .number).keyboardType(.decimalPad).multilineTextAlignment(.trailing).frame(width: 64).accessibilityLabel("Weight for set \(number)")
+                    Text(prefs.weightUnit).foregroundStyle(AtlasDesign.Ink.secondary)
                 }
-
-                // Exercises
-                ForEach(parsed.exercises.indices, id: \.self) { exIdx in
-                    exerciseCard(exercise: parsed.exercises[exIdx], exIdx: exIdx, parsed: parsed)
-                }
-
-                // Add Exercise
-                Button {
-                    parsed.exercises.wrappedValue.append(
-                        ParsedExercise(name: "New Exercise", muscleGroup: "full_body", sets: [
-                            ParsedSet(setNumber: 1, weightKg: nil, weightLb: nil, reps: nil, isBodyweight: false)
-                        ])
-                    )
-                } label: {
-                    Label("Add Exercise", systemImage: "plus.circle")
-                        .font(Theme.Font.callout)
-                        .foregroundStyle(Theme.accentSecondary)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, Theme.Spacing.sm)
-                }
-                .buttonStyle(.glass)
-                .tint(Theme.accent)
-
-                if let err = saveError {
-                    Text(err)
-                        .font(Theme.Font.caption)
-                        .foregroundStyle(Theme.readinessRed)
-                        .padding(.horizontal, Theme.Spacing.md)
-                }
-
-                // Re-parse button
-                Button {
-                    withAnimation { self.parsed = nil }
-                } label: {
-                    Text("Re-paste / Edit Text")
-                        .font(Theme.Font.caption)
-                        .foregroundStyle(Theme.textSecondary)
-                }
-                .buttonStyle(.plain)
-                .padding(.top, Theme.Spacing.xs)
-
-                Spacer().frame(height: 60)
+                TextField("0", value: set.reps, format: .number).keyboardType(.numberPad).multilineTextAlignment(.trailing).frame(width: 44).accessibilityLabel("Reps for set \(number)")
+                Text("reps").foregroundStyle(AtlasDesign.Ink.secondary)
             }
-            .padding(.horizontal, Theme.Spacing.md)
+            .monospacedDigit()
+            Toggle("Bodyweight", isOn: Binding { set.isBodyweight.wrappedValue } set: { isOn in
+                set.isBodyweight.wrappedValue = isOn
+                if isOn { (set.weightLb.wrappedValue, set.weightKg.wrappedValue) = (nil, nil) }
+            })
+            .font(.footnote).foregroundStyle(AtlasDesign.Ink.secondary).controlSize(.mini)
         }
     }
 
-    // MARK: - Exercise Card
-
-    private func exerciseCard(exercise: Binding<ParsedExercise>, exIdx: Int, parsed: Binding<ParsedWorkout>) -> some View {
-        GlassEffectContainer {
-            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-
-                // Exercise header
-                HStack(spacing: Theme.Spacing.sm) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        TextField("Exercise name", text: exercise.name)
-                            .font(Theme.Font.headline)
-                            .foregroundStyle(Theme.textPrimary)
-                            .tint(Theme.accent)
-                        Text(exercise.muscleGroup.wrappedValue.replacingOccurrences(of: "_", with: " ").capitalized)
-                            .font(Theme.Font.micro)
-                            .foregroundStyle(Theme.textSecondary)
-                    }
-                    Spacer()
-                    Button {
-                        parsed.exercises.wrappedValue.remove(at: exIdx)
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .foregroundStyle(Theme.textSecondary.opacity(0.5))
-                            .font(.system(size: 18))
-                    }
-                    .buttonStyle(.plain)
-                }
-
-                Divider().background(Theme.textSecondary.opacity(0.1))
-
-                // Sets
-                ForEach(exercise.sets.indices, id: \.self) { setIdx in
-                    setRow(set: exercise.sets[setIdx], setIdx: setIdx, exercise: exercise)
-                }
-
-                // Add set
-                Button {
-                    let nextNum = (exercise.sets.wrappedValue.last?.setNumber ?? 0) + 1
-                    exercise.sets.wrappedValue.append(
-                        ParsedSet(setNumber: nextNum, weightKg: nil, weightLb: nil, reps: nil, isBodyweight: false)
-                    )
-                } label: {
-                    Label("Add Set", systemImage: "plus")
-                        .font(Theme.Font.caption)
-                        .foregroundStyle(Theme.accentSecondary)
-                        .padding(.top, 2)
-                }
-                .buttonStyle(.plain)
-            }
-            .padding(Theme.Spacing.md)
-            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous))
-        }
-    }
-
-    // MARK: - Set Row
-
-    private func setRow(set: Binding<ParsedSet>, setIdx: Int, exercise: Binding<ParsedExercise>) -> some View {
-        HStack(spacing: Theme.Spacing.sm) {
-            Text("S\(set.setNumber.wrappedValue)")
-                .font(Theme.Font.micro)
-                .foregroundStyle(Theme.textSecondary)
-                .frame(width: 24, alignment: .leading)
-
-            bodyweightPill(set: set)
-
-            if !set.isBodyweight.wrappedValue {
-                // Weight field
-                weightField(set: set)
-            }
-
-            Text("×")
-                .font(Theme.Font.callout)
-                .foregroundStyle(Theme.textSecondary)
-
-            // Reps field
-            TextField("0", value: set.reps, format: .number)
-                .keyboardType(.numberPad)
-                .font(Theme.Font.rounded(15, weight: .semibold))
-                .foregroundStyle(Theme.textPrimary)
-                .tint(Theme.accent)
-                .frame(width: 44)
-                .padding(.horizontal, 6)
-                .padding(.vertical, 4)
-                .background(RoundedRectangle(cornerRadius: Theme.Radius.sm).fill(Color.white.opacity(0.06)))
-
-            Text("reps")
-                .font(Theme.Font.micro)
-                .foregroundStyle(Theme.textSecondary)
-
-            Spacer()
-
-            Button {
-                exercise.sets.wrappedValue.remove(at: setIdx)
-            } label: {
-                Image(systemName: "minus.circle")
-                    .foregroundStyle(Theme.textSecondary.opacity(0.5))
-                    .font(.system(size: 16))
-            }
-            .buttonStyle(.plain)
-        }
-    }
-
-    @ViewBuilder
-    private func bodyweightPill(set: Binding<ParsedSet>) -> some View {
-        Button {
-            let newValue = !set.isBodyweight.wrappedValue
-            set.isBodyweight.wrappedValue = newValue
-            if newValue {
-                set.weightLb.wrappedValue = nil
-                set.weightKg.wrappedValue = nil
-            }
-        } label: {
-            Text("BW")
-                .font(Theme.Font.micro)
-                .foregroundStyle(set.isBodyweight.wrappedValue ? Theme.accentSecondary : Theme.textSecondary)
-                .frame(width: 32, height: 24)
-                .background(
-                    RoundedRectangle(cornerRadius: Theme.Radius.sm, style: .continuous)
-                        .fill(set.isBodyweight.wrappedValue ? Theme.accent.opacity(0.22) : Color.white.opacity(0.06))
-                )
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Bodyweight")
-        .accessibilityValue(set.isBodyweight.wrappedValue ? "On" : "Off")
-    }
-
-    @ViewBuilder
-    private func weightField(set: Binding<ParsedSet>) -> some View {
-        let displayWeightBinding = Binding<Double?>(
-            get: {
-                if let lb = set.weightLb.wrappedValue {
-                    return prefs.weightUnit == "kg" ? lb * WeightConversion.kgPerLb : lb
-                }
-                if let kg = set.weightKg.wrappedValue {
-                    return prefs.weightUnit == "kg" ? kg : kg * WeightConversion.lbPerKg
-                }
-                return nil
-            },
-            set: { newValue in
-                guard let value = newValue else {
-                    set.weightLb.wrappedValue = nil
-                    set.weightKg.wrappedValue = nil
-                    return
-                }
-                if prefs.weightUnit == "kg" {
-                    set.weightKg.wrappedValue = value
-                    set.weightLb.wrappedValue = value / WeightConversion.kgPerLb
-                } else {
-                    set.weightLb.wrappedValue = value
-                    set.weightKg.wrappedValue = value * WeightConversion.kgPerLb
-                }
-            }
-        )
-
-        HStack(spacing: 4) {
-            TextField("0", value: displayWeightBinding, format: .number)
-                .keyboardType(.decimalPad)
-                .font(Theme.Font.rounded(15, weight: .semibold))
-                .foregroundStyle(Theme.accentLifting)
-                .tint(Theme.accent)
-                .frame(width: 52)
-                .padding(.horizontal, 6)
-                .padding(.vertical, 4)
-                .background(RoundedRectangle(cornerRadius: Theme.Radius.sm).fill(Theme.accentLifting.opacity(0.08)))
-            Text(prefs.weightUnit)
-                .font(Theme.Font.micro)
-                .foregroundStyle(Theme.textSecondary)
+    /// The weight in the unit of the person. Both units are saved.
+    private func weight(_ set: Binding<ParsedSet>) -> Binding<Double?> {
+        let isKg = prefs.weightUnit == "kg"
+        return Binding {
+            if let lb = set.weightLb.wrappedValue { return isKg ? WeightConversion.kg(fromLb: lb) : lb }
+            return set.weightKg.wrappedValue.map { isKg ? $0 : WeightConversion.lb(fromKg: $0) }
+        } set: { value in
+            set.weightKg.wrappedValue = value.map { isKg ? $0 : WeightConversion.kg(fromLb: $0) }
+            set.weightLb.wrappedValue = value.map { isKg ? WeightConversion.lb(fromKg: $0) : $0 }
         }
     }
 
@@ -386,9 +114,9 @@ struct WorkoutTextParseView: View {
 
         let result = await parser.parseWorkoutText(text)
         if let result {
-            withAnimation(.easeOut(duration: 0.25)) { parsed = result }
+            parsed = result
         } else {
-            parseError = "Could not parse. Check your connection and try again."
+            parseError = "Couldn’t read these notes. Check your connection and try again."
         }
     }
 
@@ -401,7 +129,7 @@ struct WorkoutTextParseView: View {
             onSaved()
             dismiss()
         } catch {
-            saveError = "Failed to save. \(error.localizedDescription)"
+            saveError = "Couldn’t save the exercises. \(error.localizedDescription)"
             AppLogger.workout.error("[ParseView] save error: \(error)")
         }
     }

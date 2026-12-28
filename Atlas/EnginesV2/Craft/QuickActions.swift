@@ -19,6 +19,20 @@ enum QuickAction: Hashable, Sendable {
         var checklist: UUID?
     }
 
+    /// The person's sports, the likeliest right now first, and then the ones they turned on and haven't done lately.
+    static func sports(_ moment: Moment, calendar: Calendar = .current) -> (known: [Discipline], others: [Discipline]) {
+        // What the athlete usually does at this time of this weekday counts most, then how often they do it.
+        let hour = calendar.component(.hour, from: moment.now)
+        var points: [Discipline: Double] = [:]
+        for session in moment.recent where moment.disciplines.shows(session.discipline) && session.start < moment.now {
+            let sameDay = calendar.component(.weekday, from: session.start) == calendar.component(.weekday, from: moment.now)
+            let gap = abs(calendar.component(.hour, from: session.start) - hour)
+            points[session.discipline, default: 0] += 1 + (sameDay ? 2 : 0) + (min(gap, 24 - gap) <= 2 ? 2 : 0)
+        }
+        let known = points.sorted { ($0.value, $1.key.rawValue) > ($1.value, $0.key.rawValue) }.map(\.key)
+        return (known, Discipline.allCases.filter { $0 != .triathlon && moment.disciplines.shows($0) && !known.contains($0) })
+    }
+
     /// The most useful action first. Every action stays reachable from its own screen.
     static func suggest(_ moment: Moment, limit: Int = 4, calendar: Calendar = .current) -> [QuickAction] {
         var actions: [QuickAction] = []
@@ -26,16 +40,8 @@ enum QuickAction: Hashable, Sendable {
         if let list = moment.checklist { actions.append(.checklist(list)) }
         let hour = calendar.component(.hour, from: moment.now)
         if !moment.isInSession {
-            // What the athlete usually does at this time of this weekday counts most, then how often they do it.
-            var points: [Discipline: Double] = [:]
-            for session in moment.recent where moment.disciplines.shows(session.discipline) && session.start < moment.now {
-                let sameDay = calendar.component(.weekday, from: session.start) == calendar.component(.weekday, from: moment.now)
-                let gap = abs(calendar.component(.hour, from: session.start) - hour)
-                points[session.discipline, default: 0] += 1 + (sameDay ? 2 : 0) + (min(gap, 24 - gap) <= 2 ? 2 : 0)
-            }
-            let ranked = points.sorted { ($0.value, $1.key.rawValue) > ($1.value, $0.key.rawValue) }.map(\.key)
-            let first = Discipline.allCases.filter { $0 != .triathlon && moment.disciplines.shows($0) && !ranked.contains($0) }
-            actions += (ranked + first).prefix(ranked.isEmpty ? 1 : 2).map(QuickAction.start)
+            let (known, others) = sports(moment, calendar: calendar)
+            actions += (known + others).prefix(known.isEmpty ? 1 : 2).map(QuickAction.start)
         }
         if moment.lastMeal.map({ moment.now.timeIntervalSince($0) > 3 * 3_600 }) ?? true { actions.append(.logMeal) }
         if hour < 11, !moment.weighedToday { actions.append(.logWeight) }

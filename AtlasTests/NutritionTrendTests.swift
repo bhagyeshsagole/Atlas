@@ -120,4 +120,16 @@ struct NutritionTrendTests {
         #expect(MealDraft(day: day(23)).date(now: now) == now)
         #expect(MealDraft(day: day(20)).date(now: now) == calendar.date(bySettingHour: 15, minute: 30, second: 0, of: day(20)))
     }
+
+    @Test("After the last AI request of the day, an estimate says to come back tomorrow", arguments: [(#"{"code":"daily_limit"}"#, true), ("{}", false)])
+    func dailyLimit(_ answer: String, _ isLimit: Bool) async throws {
+        let server = StubServer(), address = try #require(URL(string: "https://example.invalid"))
+        defer { server.close() }
+        let assistant = ClaudeProxyClient(endpointURL: address, anonKey: "", accessTokenProvider: { "token" }, transport: { _ in
+            (Data(answer.utf8), try #require(HTTPURLResponse(url: address, statusCode: 429, httpVersion: nil, headerFields: nil)))
+        })
+        let service = NutritionService(supabase: server.client(), health: nil, claudeProxy: assistant)
+        #expect(await service.estimateNutrition(description: "Rice") == nil)
+        #expect(try #require(service.lastEstimateError).contains("tomorrow") == isLimit)
+    }
 }

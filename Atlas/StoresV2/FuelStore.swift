@@ -14,11 +14,13 @@ final class FuelStore {
     private(set) var lastLoaded: Date?
 
     /// The answer of the server with this device's changes. A copy on the device covers a start without a connection.
-    private struct Rows: Codable, Sendable {
+    private struct Rows: Codable, Equatable, Sendable {
         var food: [Tables.MealRow] = [], intake: [Tables.IntakeRow] = [], weights: [Tables.WeightRow] = [], days: [Tables.FoodDayRow] = [], goal: GoalRow?
     }
     private var rows = Rows()
     private var measured: [Weighing] = []
+    /// What the values on screen were worked out from.
+    @ObservationIgnored private var shown: (rows: Rows, measured: [Weighing], calendar: Calendar)?
     private var isOpen = false
     @ObservationIgnored private let cache: DiskCache<Rows>
     private var complete: [DayStamp: Bool] = [:]
@@ -41,12 +43,58 @@ final class FuelStore {
         }
     }
 
-    struct GoalRow: Codable, Sendable {
-        var dailyCalorieTarget: Int, dailyProteinTargetG: Int, dailyCalorieFloor: Int?
-        enum CodingKeys: String, CodingKey { case dailyCalorieTarget = "daily_calorie_target", dailyProteinTargetG = "daily_protein_target_g", dailyCalorieFloor = "daily_calorie_floor" }
+    /// Every food target with the day it began.
+    var targets: [FoodTarget] { context.records.list(.foodTarget) }
+
+    /// The one that counts today. A screen that changes the goal calls `load`, and that is when a new one begins.
+    var target: FoodTarget? {
+        guard let saved else { return nil }
+        let last = targets.max { $0.since < $1.since }
+        if let last, last.kcal == saved.dailyCalorieTarget, last.proteinG == saved.dailyProteinTargetG, last.floor == saved.dailyCalorieFloor { return last }
+        let day = context.day(context.now())
+        return FoodTarget(id: EnduranceStore.linked(context.account, "food-\(day.text)"), since: day, kcal: saved.dailyCalorieTarget, proteinG: saved.dailyProteinTargetG, floor: saved.dailyCalorieFloor)
     }
-    static let goals = RemoteTable<GoalRow>(name: "nutrition_goals", columns: "daily_calorie_target,daily_protein_target_g,daily_calorie_floor", order: "created_at.desc,id",
-                                                   older: "daily_calorie_target,daily_protein_target_g")
+
+    /// The server keeps one goal and writes over it, so its first day is kept here. Only after the server answered, because an old copy isn't news.
+    private func keepTarget() {
+        let all = targets
+        guard let target, !all.contains(target) else { return }
+        // Atlas saw the first target today and it changes today. It was in force before, so it stays with the days before.
+        let today = context.calendar.startOfDay(for: context.now())
+        if all.count == 1, let first = all.first, first.id == target.id, let made = rows.goal?.createdAt, made < today, let before = context.calendar.date(byAdding: .day, value: -1, to: today).map(context.day) {
+            context.records.save(FoodTarget(id: EnduranceStore.linked(context.account, "food-\(before.text)"), since: before, kcal: first.kcal, proteinG: first.proteinG, floor: first.floor), .foodTarget)
+        }
+        context.records.save(target, .foodTarget)
+    }
+
+    struct GoalRow: Codable, Equatable, Sendable {
+        var id: UUID?
+        var dailyCalorieTarget: Int, dailyProteinTargetG: Int, dailyCalorieFloor: Int?
+        /// A changed target stays in its row, so this is when the person first set one.
+        var createdAt: Date?
+        enum CodingKeys: String, CodingKey { case id, dailyCalorieTarget = "daily_calorie_target", dailyProteinTargetG = "daily_protein_target_g", dailyCalorieFloor = "daily_calorie_floor", createdAt = "created_at" }
+    }
+    static let goals = RemoteTable<GoalRow>(name: "nutrition_goals", columns: "id,daily_calorie_target,daily_protein_target_g,daily_calorie_floor,created_at", order: "created_at.desc,id",
+                                                   older: "id,daily_calorie_target,daily_protein_target_g,created_at")
+
+    private struct GoalWrite: Codable, Equatable, Sendable {
+        var id: UUID, userId: UUID, dailyCalorieTarget: Int, dailyProteinTargetG: Int, isActive = true
+        enum CodingKeys: String, CodingKey { case id, userId = "user_id", dailyCalorieTarget = "daily_calorie_target", dailyProteinTargetG = "daily_protein_target_g", isActive = "is_active" }
+    }
+    private static let goalWrites = RemoteTable<GoalWrite>(name: "nutrition_goals", columns: "id,user_id,daily_calorie_target,daily_protein_target_g,is_active", order: "id")
+
+    /// Runs after the food target was set here, for the pages that still read `NutritionService`.
+    @ObservationIgnored var targetSaved: (() -> Void)?
+
+    /// Sets the daily food target, with or without a connection. It counts from today, and older days keep theirs.
+    func setTarget(kcal: Int, proteinG: Int) {
+        let row = GoalWrite(id: rows.goal?.id ?? EnduranceStore.linked(context.account, "food-goal"), userId: context.account, dailyCalorieTarget: kcal, dailyProteinTargetG: proteinG)
+        rows.goal = GoalRow(id: row.id, dailyCalorieTarget: kcal, dailyProteinTargetG: proteinG, dailyCalorieFloor: rows.goal?.dailyCalorieFloor, createdAt: rows.goal?.createdAt ?? context.now())
+        context.sync.save(row, in: Self.goalWrites, id: row.id)
+        changed()
+        keepTarget()
+        targetSaved?()
+    }
 
     func load() async {
         await openCache()
@@ -63,6 +111,7 @@ final class FuelStore {
             let found = try await Rows(food: food, intake: intake, weights: weights, days: days, goal: goals.first)
             await take(found, since: start)
             lastLoaded = context.now()
+            keepTarget()
         } catch {
             guard let problem = Problem(error) else { return }
             await take(rows, since: start)
@@ -75,31 +124,38 @@ final class FuelStore {
         isOpen = true
         guard let saved = await cache.read() else { return }
         lastLoaded = saved.date
-        await take(saved.value, since: 0)
+        // The file is what was just read, so it isn't written again.
+        await take(saved.value, since: 0, keeping: false)
         state = state.value.map { .stale($0, lastUpdated: saved.date) } ?? state
     }
 
     /// Shows the rows together with the ones that aren't on the server yet.
-    private func take(_ found: Rows, since start: Int) async {
+    private func take(_ found: Rows, since start: Int, keeping: Bool = true) async {
         let sync = context.sync
         var found = found
         found.food = await sync.merged(found.food, "food_logs", since: start) { $0.id }
         found.intake = await sync.merged(found.intake, "intake_logs", since: start) { $0.id }
         found.weights = await sync.merged(found.weights, "body_weights", since: start) { "\($0.day.text)-\($0.source)" }
         found.days = await sync.merged(found.days, "nutrition_days", since: start) { $0.day }
+        let goal = found.goal
+        found.goal = await sync.merged([found.goal].compactMap(\.self), "nutrition_goals", since: start) { $0.id }.last
+        // A target that waits to be sent doesn't have these two.
+        if found.goal?.dailyCalorieFloor == nil { found.goal?.dailyCalorieFloor = goal?.dailyCalorieFloor }
+        if found.goal?.createdAt == nil { found.goal?.createdAt = goal?.createdAt }
         rows = found
-        publish()
-        await cache.write(rows, at: lastLoaded ?? context.now())
+        if let shown, shown.rows == found, shown.measured == measured, shown.calendar == context.calendar {
+            // The server knows nothing new, so the values stay and only stop being old.
+            state = state.value.map(ViewState.ready) ?? .empty
+        } else { publish() }
+        if keeping { await cache.write(rows, at: lastLoaded ?? context.now()) }
     }
 
     /// Only days with a meal. A day without one is unknown, not a fast.
     private func publish() {
-        meals = rows.food.map {
-            MealMemory.Item(id: $0.id, name: $0.description, mealType: $0.mealType, date: $0.loggedAt, kcal: $0.calories, proteinG: $0.proteinG, carbsG: $0.carbsG, fatG: $0.fatG, fiberG: $0.fiberG)
-        }
-        drinks = rows.intake.compactMap { row in
-            IntakeEntry.Kind(rawValue: row.kind).map { IntakeEntry(id: row.id, kind: $0, amount: row.amount, name: row.name, date: row.loggedAt) }
-        }
+        shown = (rows, measured, context.calendar)
+        let eaten = Self.items(rows.food)
+        if eaten != meals { meals = eaten }
+        publishDrinks()
         let calendar = context.calendar
         let typed = rows.weights.filter { $0.source == "manual" }.compactMap { row in row.day.date(calendar: calendar).map { Weighing(day: $0, kg: row.kg) } }
         // The weight the athlete typed wins over the scale's on the same day.
@@ -113,13 +169,33 @@ final class FuelStore {
         state = days.isEmpty ? .empty : .ready(days)
     }
 
+    private func publishDrinks() {
+        drinks = rows.intake.compactMap { row in
+            IntakeEntry.Kind(rawValue: row.kind).map { IntakeEntry(id: row.id, kind: $0, amount: row.amount, name: row.name, date: row.loggedAt) }
+        }
+    }
+
+    /// A drink changes no meal and no weight.
+    private func changedDrinks() {
+        publishDrinks()
+        keep()
+    }
+
+    nonisolated static func items(_ rows: [Tables.MealRow]) -> [MealMemory.Item] {
+        rows.map {
+            MealMemory.Item(id: $0.id, name: $0.description, mealType: $0.mealType, date: $0.loggedAt, kcal: $0.calories, proteinG: $0.proteinG, carbsG: $0.carbsG, fatG: $0.fatG, fiberG: $0.fiberG)
+        }
+    }
+
     /// After a change on this device. Without a connection the state keeps saying so.
     private func changed() {
         let isOffline = if case .offline = state { true } else { false }
         publish()
         if isOffline { state = .offline(state.value) }
-        Task { [cache, rows, date = lastLoaded ?? context.now()] in await cache.write(rows, at: date) }
+        keep()
     }
+
+    private func keep() { Task { [cache, rows, date = lastLoaded ?? context.now()] in await cache.write(rows, at: date) } }
 
     // MARK: - Energy
 
@@ -165,17 +241,17 @@ final class FuelStore {
 
     // MARK: - Quick entries
 
-    func log(_ kind: IntakeEntry.Kind, amount: Double, name: String? = nil, at date: Date? = nil) {
-        let row = Tables.IntakeRow(id: UUID(), kind: kind.rawValue, amount: amount, name: name, loggedAt: date ?? context.now(), editedAt: context.now())
+    func log(_ kind: IntakeEntry.Kind, amount: Double, name: String? = nil, at date: Date? = nil, id: UUID = UUID()) {
+        let row = Tables.IntakeRow(id: id, kind: kind.rawValue, amount: amount, name: name, loggedAt: date ?? context.now(), editedAt: context.now())
         rows.intake.append(row)
         context.sync.save(row, in: Tables.intake, id: row.id)
-        changed()
+        changedDrinks()
     }
 
     func remove(_ entry: IntakeEntry) async throws {
         try await context.sync.delete(from: Tables.intake, id: entry.id, [context.mine, .equals("id", entry.id)])
         rows.intake.removeAll { $0.id == entry.id }
-        changed()
+        changedDrinks()
     }
 
     func logWeight(kg: Double, on day: Date? = nil) {
@@ -207,17 +283,46 @@ final class FuelStore {
 
     /// Saves confirmed meals, now or when the connection returns. Each keeps its ID, so nothing is saved twice.
     func save(_ items: [MealMemory.Item]) {
-        for item in items {
-            let row = Tables.MealWrite(id: item.id, userId: context.account, mealType: item.mealType, description: item.name, calories: item.kcal, proteinG: item.proteinG, carbsG: item.carbsG,
-                                     fatG: item.fatG, fiberG: item.fiberG, loggedAt: item.date)
-            context.sync.save(row, in: Tables.mealWrites, id: item.id)
-            Task { await context.health.save(item) }
+        write(items.map { item in
+            .init(id: item.id, userId: context.account, mealType: item.mealType, description: item.name, calories: item.kcal, proteinG: item.proteinG, carbsG: item.carbsG,
+                  fatG: item.fatG, fiberG: item.fiberG, loggedAt: item.date)
+        })
+    }
+
+    /// Saves the meal form without waiting for the server. The draft keeps its IDs, so a second tap can't add a food twice.
+    func log(_ draft: MealDraft) {
+        let date = draft.date(now: context.now(), calendar: context.calendar), type = NutritionService.normalizedMealType(draft.mealType)
+        write(draft.entries.map { entry in
+            let item = entry.item, typed = draft.macros
+            return .init(id: entry.id, userId: context.account, mealType: type, description: entry.name, calories: item?.calories ?? typed.calories, proteinG: item?.protein_g ?? typed.proteinG,
+                         carbsG: item?.carbs_g ?? typed.carbsG, fatG: item?.fat_g ?? typed.fatG, fiberG: item?.fiber_g ?? typed.fiberG, sugarG: item?.sugar_g, sodiumMg: item?.sodium_mg,
+                         saturatedFatG: item?.saturated_fat_g, aiAnalysis: item == nil && !draft.note.isEmpty ? draft.note : nil, loggedAt: date)
+        })
+    }
+
+    /// Runs after meals were saved here, for reminders, search and the pages that still read `NutritionService`.
+    @ObservationIgnored var mealsSaved: (([Tables.MealWrite]) -> Void)?
+
+    /// Deletes a meal. One that is still waiting to be sent leaves the queue.
+    func remove(meal id: UUID) async throws {
+        try await context.sync.delete(from: Tables.meals, id: id, [context.mine, .equals("id", id)])
+        rows.food.removeAll { $0.id == id }
+        changed()
+    }
+
+    private func write(_ meals: [Tables.MealWrite]) {
+        guard !meals.isEmpty else { return }
+        Speed.begin(.save)
+        for meal in meals {
+            context.sync.save(meal, in: Tables.mealWrites, id: meal.id)
+            Task { await context.health.save(meal) }
         }
-        let ids = Set(items.map(\.id))
-        rows.food = rows.food.filter { !ids.contains($0.id) } + items.map {
-            .init(id: $0.id, mealType: $0.mealType, description: $0.name, calories: $0.kcal, proteinG: $0.proteinG, carbsG: $0.carbsG, fatG: $0.fatG, fiberG: $0.fiberG, loggedAt: $0.date)
+        let ids = Set(meals.map(\.id))
+        rows.food = rows.food.filter { !ids.contains($0.id) } + meals.map {
+            .init(id: $0.id, mealType: $0.mealType, description: $0.description, calories: $0.calories, proteinG: $0.proteinG, carbsG: $0.carbsG, fatG: $0.fatG, fiberG: $0.fiberG, loggedAt: $0.loggedAt)
         }
         changed()
+        mealsSaved?(meals)
     }
 
     func patterns(for vital: DailyVital) -> ViewState<FuelPattern> {

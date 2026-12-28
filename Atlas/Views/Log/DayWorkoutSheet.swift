@@ -86,13 +86,13 @@ struct DayWorkoutSheet: View {
                         onWorkoutSaved?()
                     }
                 }
-                .presentationBackground(Theme.background)
+                .presentationBackground { AtlasRoom() }
             }
             .task {
                 await reloadDayWorkouts()
             }
         }
-        .presentationBackground(Theme.background)
+        .presentationBackground { AtlasRoom() }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
     }
@@ -109,7 +109,7 @@ struct DayWorkoutSheet: View {
                         .fill(typeColor(row.workout_type).opacity(0.18))
                         .frame(width: 44, height: 44)
                     Image(systemName: typeIcon(row.workout_type))
-                        .font(.system(size: 18, weight: .semibold))
+                        .font(Theme.Font.rounded(18, weight: .semibold))
                         .foregroundStyle(typeColor(row.workout_type))
                 }
 
@@ -127,13 +127,13 @@ struct DayWorkoutSheet: View {
                 Spacer()
 
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(Theme.Font.rounded(13, weight: .semibold))
                     .foregroundStyle(Theme.textSecondary.opacity(0.8))
             }
             .padding(Theme.Spacing.md)
             .background(Theme.textSecondary.opacity(0.06),
                         in: RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous))
-            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous))
+            .atlasCard(Theme.Radius.md)
         }
         .buttonStyle(.plain)
     }
@@ -143,7 +143,7 @@ struct DayWorkoutSheet: View {
     private var emptyState: some View {
         VStack(spacing: Theme.Spacing.sm) {
             Image(systemName: "figure.mixed.cardio")
-                .font(.system(size: 32, weight: .light))
+                .font(Theme.Font.rounded(32, weight: .light))
                 .foregroundStyle(Theme.textSecondary)
             Text("No workouts logged")
                 .font(Theme.Font.headline)
@@ -161,7 +161,7 @@ struct DayWorkoutSheet: View {
         .frame(maxWidth: .infinity)
         .padding(.vertical, Theme.Spacing.xl)
         .padding(.horizontal, Theme.Spacing.md)
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous))
+        .atlasCard()
         .padding(.horizontal, Theme.Spacing.md)
     }
 
@@ -183,7 +183,7 @@ struct DayWorkoutSheet: View {
         case "lift":    return Theme.accentLifting
         case "run":     return Theme.accentRunning
         case "stretch": return Theme.accentStretching
-        case "climb":   return Color(hex: "C8A97E")
+        case "climb":   return Theme.accentClimbing
         default:        return Theme.accent
         }
     }

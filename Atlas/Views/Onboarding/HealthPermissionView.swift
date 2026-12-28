@@ -18,7 +18,7 @@ struct HealthPermissionView: View {
 
     var body: some View {
         ZStack {
-            Theme.background.ignoresSafeArea()
+            AtlasRoom()
 
             ScrollView {
                 VStack(spacing: Theme.Spacing.xl) {
@@ -27,7 +27,7 @@ struct HealthPermissionView: View {
                     // ── Header ────────────────────────────────────
                     VStack(spacing: Theme.Spacing.xs) {
                         Image(systemName: "heart.text.square.fill")
-                            .font(.system(size: 52))
+                            .font(Theme.Font.rounded(52))
                             .foregroundStyle(Theme.readinessGreen)
 
                         Text("Connect Apple Health")
@@ -56,7 +56,7 @@ struct HealthPermissionView: View {
                                 }
                             }
                         }
-                        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous))
+                        .atlasCard()
                     }
                     .padding(.horizontal, Theme.Spacing.md)
 
@@ -81,7 +81,7 @@ struct HealthPermissionView: View {
                         } label: {
                             HStack {
                                 if isRequesting {
-                                    ProgressView().tint(Theme.background)
+                                    ProgressView().tint(Theme.onAccent)
                                 } else {
                                     Text("Connect Health")
                                         .font(Theme.Font.headline)
@@ -119,7 +119,7 @@ private struct DataPointRow: View {
     var body: some View {
         HStack(alignment: .center, spacing: Theme.Spacing.md) {
             Image(systemName: icon)
-                .font(.system(size: 20))
+                .font(Theme.Font.rounded(20))
                 .foregroundStyle(Theme.accent)
                 .frame(width: 28)
 

@@ -22,7 +22,7 @@ struct AlertScheduler {
         (defaults.data(forKey: key).flatMap { try? JSONDecoder().decode([Sent].self, from: $0) } ?? []).filter { $0.date <= now() && now().timeIntervalSince($0.date) < 14 * 86_400 }
     }
 
-    func schedule(_ today: TodayStore, inSession: Bool = false, words: (AlertPlan.Item) -> Words?) async {
+    func schedule(_ today: TodayStore, inSession: Bool = false, words: @MainActor (AlertPlan.Item) -> Words?) async {
         let old = await center.pendingNotificationRequests().map(\.identifier).filter { $0.hasPrefix(Self.prefix) }
         center.removePendingNotificationRequests(withIdentifiers: old)
         let status = await center.notificationSettings().authorizationStatus
@@ -35,6 +35,14 @@ struct AlertScheduler {
             if (try? await center.add(request)) != nil { planned.append(Sent(topic: item.topic, id: item.id, date: item.fireAt)) }
         }
         defaults.set(try? JSONEncoder().encode(history + planned), forKey: key)
+    }
+
+    /// Takes back one reminder that has nothing left to say, such as a step that was just done.
+    func cancel(_ id: String) {
+        center.removePendingNotificationRequests(withIdentifiers: [Self.prefix + id])
+        let all = defaults.data(forKey: key).flatMap { try? JSONDecoder().decode([Sent].self, from: $0) } ?? []
+        let left = all.filter { $0.id != id || $0.date <= now() }
+        if left != all { defaults.set(try? JSONEncoder().encode(left), forKey: key) }
     }
 
     /// Health values stay out of the text, because the Lock Screen shows it. The words closure has to respect that too.
@@ -64,12 +72,12 @@ enum TimerAlert {
     private static let most = 20
 
     static func rest(_ rest: RestInterval?, exercise: String?) {
-        set(.restOver, at: rest.map { [$0.endsAt] } ?? [], words: .init(title: "Rest is over", body: exercise.map { "Time for your next set of \($0)." } ?? "Time for your next set."))
+        set(.restOver, at: rest.map { [$0.endsAt] } ?? [], words: .init(title: "Rest finished", body: exercise.map { "Start your next set of \($0)." } ?? "Start your next set."))
     }
 
     static func hang(_ clock: IntervalClock?) {
         let dates = clock?.cues(after: .now).filter { $0.cue == .warning }.map(\.date) ?? []
-        set(.hangTimer, at: dates, words: .init(title: "Get ready", body: "Your next hang starts in \(clock?.plan.warning ?? 10) seconds."))
+        set(.hangTimer, at: dates, words: .init(title: "Hang starting soon", body: "Your next hang starts in \(clock?.plan.warning ?? 10) seconds."))
     }
 
     private static func set(_ topic: AlertPlan.Topic, at dates: [Date], words: AlertScheduler.Words) {

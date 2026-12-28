@@ -36,12 +36,14 @@ enum PreviewScene: String, CaseIterable, Identifiable, Sendable {
 
     /// Loaded stores with their own folder and settings. `now` stays put, so a preview looks the same tomorrow.
     @MainActor
-    func stores(now: Date = PreviewScene.noon, calendar: Calendar = .current) async -> AthleteStores {
+    func stores(now: Date = PreviewScene.noon, calendar: Calendar = .current, strap: Bool = false) async -> AthleteStores {
         let backend = MemoryBackend(), directory = URL.temporaryDirectory.appending(path: "preview-\(UUID().uuidString)")
         let builder = Builder(backend: backend, now: now, calendar: calendar)
         let health = await builder.fill(self)
+        if strap { await builder.fillStrap() }
         let defaults = UserDefaults(suiteName: "preview-\(UUID().uuidString)")!
         let stores = AthleteStores(account: Self.athlete, backend: backend, health: health, directory: directory, defaults: defaults, calendar: calendar, now: { now })
+        stores.ask.usePreviewAssistant()
         await stores.refresh()
         await builder.finish(self, stores)
         return stores
@@ -65,6 +67,21 @@ private struct Builder {
 
     private func day(_ ago: Int, _ hour: Int = 8) -> Date {
         calendar.date(bySettingHour: hour, minute: 0, second: 0, of: calendar.date(byAdding: .day, value: -ago, to: now)!)!
+    }
+
+    /// Made-up numbers in the form of a strap. No person measured them.
+    func fillStrap() async {
+        await backend.seed("wearable_connections", [Tables.ConnectionRow(provider: "whoop", status: "connected", connectedAt: day(40), lastSyncAt: now.addingTimeInterval(-1_800), consentedAt: day(40), heightCm: 175, weightKg: 71.5, maxHeartRate: 194)])
+        await backend.seed("wearable_days", (0..<30).map { ago -> Tables.WearableDayRow in
+            let swing = sin(Double(ago) * 1.3), deep = 84 + 18 * swing, rem = 96 - 20 * swing, light = 238 + 26 * cos(Double(ago)), asleep = (deep + rem + light) / 60, awake = 32 + 9 * swing
+            let up = calendar.date(bySettingHour: 6, minute: 50, second: 0, of: day(ago))!
+            return Tables.WearableDayRow(provider: "whoop", day: DayStamp(day(ago), calendar: calendar), hrvRmssdMs: 68 + 9 * swing, restingHeartRate: 51 - 2 * swing, recoveryScore: (66 + 21 * swing).rounded(), sleepHours: asleep, respiratoryRate: 14.4 + 0.3 * swing, isCalibrating: false,
+                                         asleepFrom: up.addingTimeInterval(-(asleep * 60 + awake) * 60), awakeAt: up, lightMinutes: light, deepMinutes: deep, remMinutes: rem, awakeMinutes: awake, disturbances: 7 + Int(3 * swing),
+                                         sleepNeedHours: 8.2, sleepPerformance: 86 + 8 * swing, sleepConsistency: 78, sleepEfficiency: 92, bloodOxygen: 96.4, skinTemperatureC: 33.8 + 0.3 * swing,
+                                         strain: ago == 0 ? 6.4 : 12.1 + 3 * swing, energyKcal: ago == 0 ? 1_120 : 2_480 + 210 * swing, steps: ago == 0 ? 3_140 : 9_200 + Int(1_900 * swing))
+        })
+        let start = calendar.date(bySettingHour: 7, minute: 30, second: 0, of: day(0))!
+        await backend.seed("wearable_workouts", [Tables.WearableWorkoutRow(id: UUID(), sport: "running", startedAt: start, endedAt: start.addingTimeInterval(48 * 60), strain: 10.8, averageHeartRate: 148, energyKcal: 512, distanceM: 8_100, maxHeartRate: 176, zoneMinutes: [2, 5, 12, 21, 7, 1], climbedM: 46)])
     }
 
     // MARK: - Rows

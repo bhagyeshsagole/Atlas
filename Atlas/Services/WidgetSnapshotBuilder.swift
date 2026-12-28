@@ -401,12 +401,7 @@ final class WidgetSnapshotBuilder {
         optionalWeightLb(pounds, kilograms) ?? 0
     }
 
-    private static func parseISO(_ string: String) -> Date? {
-        let fractional = ISO8601DateFormatter()
-        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let date = fractional.date(from: string) { return date }
-        return ISO8601DateFormatter().date(from: string)
-    }
+    private static func parseISO(_ string: String) -> Date? { Timestamp.date(string) }
 
     private static func initials(from name: String) -> String {
         let parts = name.split(whereSeparator: \.isWhitespace)

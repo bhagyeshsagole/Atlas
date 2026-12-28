@@ -101,23 +101,26 @@ struct StrengthLog: Equatable, Sendable {
         var kg: Double?
     }
 
-    private(set) var points: [UUID: [StrengthPoint]] = [:]
-    private(set) var records: [UUID: [Record]] = [:]
+    /// Exercises that the person calls one lift share their points and records.
+    private(set) var points: PerLift<[StrengthPoint]>
+    private(set) var records: PerLift<[Record]>
     let formula: OneRepMax
     let bodyweight: Double?
 
-    init(_ sets: [StrengthSet], formula: OneRepMax = .epley, bodyweight: Double? = nil) {
+    init(_ sets: [StrengthSet], lifts: SameLifts = SameLifts(), formula: OneRepMax = .epley, bodyweight: Double? = nil) {
+        (points, records) = (PerLift(lifts), PerLift(lifts))
         self.formula = formula
         self.bodyweight = bodyweight
-        for (exercise, sets) in Dictionary(grouping: sets, by: \.exercise) { build(exercise, sets) }
+        for (exercise, sets) in Dictionary(grouping: sets, by: { lifts.lead(of: $0.exercise) }) { build(exercise, sets) }
     }
 
     /// Works out the exercises that changed and keeps the others. The result equals a full rebuild.
     mutating func update(_ exercises: Set<UUID>, with sets: [StrengthSet]) {
-        for exercise in exercises {
+        let lifts = points.lifts
+        for exercise in Set(exercises.map(lifts.lead)) {
             points[exercise] = nil
             records[exercise] = nil
-            build(exercise, sets.filter { $0.exercise == exercise })
+            build(exercise, sets.filter { lifts.lead(of: $0.exercise) == exercise })
         }
     }
 

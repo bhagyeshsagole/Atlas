@@ -280,13 +280,13 @@ private struct AtlasPreviewSurface<Content: View>: View {
 
 #Preview("Readiness detail — optimal") {
     AtlasPreviewSurface {
-        ReadinessDetailSheet(metrics: AtlasPreviewData.health, extended: AtlasPreviewData.extendedHealth)
+        ReadinessDetailSheet(metrics: AtlasPreviewData.health)
     }
 }
 
 #Preview("Readiness detail — partial + AX5") {
     AtlasPreviewSurface {
-        ReadinessDetailSheet(metrics: AtlasPreviewData.partialHealth, extended: ExtendedHealthMetrics())
+        ReadinessDetailSheet(metrics: AtlasPreviewData.partialHealth)
             .dynamicTypeSize(.accessibility5)
     }
 }
@@ -295,26 +295,7 @@ private struct AtlasPreviewSurface<Content: View>: View {
     AtlasPreviewSurface {
         VStack(spacing: 28) {
             ReadinessBadge(score: .optimal)
-            SparklineView(data: AtlasPreviewData.extendedHealth.hrvTrend, color: Theme.metricHRV)
-                .frame(height: 70)
-            MiniBarChart(data: AtlasPreviewData.extendedHealth.stepsTrend, color: Theme.accent)
-                .frame(height: 110)
-            BarLineChartView(
-                data: AtlasPreviewData.extendedHealth.rhrTrend,
-                color: Theme.metricRHR,
-                threshold: 60,
-                thresholdLabel: "Baseline"
-            )
-            .frame(height: 130)
-            BarChartView(
-                data: AtlasPreviewData.extendedHealth.rhrTrend,
-                color: Theme.metricRHR,
-                threshold: 60,
-                thresholdLabel: "Baseline",
-                period: .week,
-                metricUnit: "bpm"
-            )
-            .frame(height: 130)
+            DotChart(bars: AtlasPreviewData.extendedHealth.rhrTrend.map { .init($0.value, name: $0.date.formatted(date: .abbreviated, time: .omitted), text: Words.whole($0.value)) }, role: .pulse, form: .level, chosen: .constant(nil))
         }
         .padding()
     }

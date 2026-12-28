@@ -43,6 +43,7 @@ struct OwnedExportTests {
         }
         try await new("athlete_records", edited.merging(["kind": "gear", "payload": ["name": "Goggles"], "happened_at": "2026-12-01T10:00:00Z"]) { $1 })
         try await new("journal_entries", edited.merging(["day": "2026-12-01", "tag": "alcohol", "level": 2]) { $1 })
+        try await db.from("assistant_keys").insert(["id": .string(UUID().atlasId), "name": "Claude", "key_hash": .string(AssistantStore.hash(person.key.description))] as Row, returning: .minimal).execute()
         try await db.from("journal_days").insert(edited.merging(["day": "2026-12-01"]) { $1 }, returning: .minimal).execute()
         try await new("intake_logs", edited.merging(["kind": "caffeine", "amount": 95, "logged_at": "2026-12-01T10:00:00Z"]) { $1 })
         try await new("body_weights", edited.merging(["day": "2026-12-01", "kg": 80]) { $1 })

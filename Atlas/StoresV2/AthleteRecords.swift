@@ -23,8 +23,16 @@ extension RecordKind {
     static var brick: RecordKind<Brick> { .init(name: "brick") }
     static var mealTemplate: RecordKind<MealTemplate> { .init(name: "meal_template") }
     static var studio: RecordKind<StudioProject> { .init(name: "studio_project") }
-    static var progression: RecordKind<ExerciseGoal> { .init(name: "progression_goal") }
+    static var progression: RecordKind<OwnGoal> { .init(name: "progression_goal") }
     static var crag: RecordKind<Dated<CragConditions>> { .init(name: "crag_conditions") }
+    static var night: RecordKind<TypedNight> { .init(name: "night") }
+    static var foodTarget: RecordKind<FoodTarget> { .init(name: "food_target") }
+    static var exerciseLink: RecordKind<ExerciseLink> { .init(name: "exercise_link") }
+    static var afterSession: RecordKind<AfterSession> { .init(name: "after_session") }
+    static var goal: RecordKind<Goal> { .init(name: "goal") }
+    static var goalDay: RecordKind<GoalTick> { .init(name: "goal_day") }
+    static var tape: RecordKind<TapeMeasure> { .init(name: "tape") }
+    static var preferences: RecordKind<AthletePreferences> { .init(name: "preferences") }
 }
 
 /// Gives an ID to a value that has none. For a race budget or fuel plan the ID is the race's own.
@@ -60,6 +68,24 @@ struct ExerciseGoal: Codable, Equatable, Identifiable, Sendable {
     var tempo: Tempo?
     /// Work one side at a time.
     var isSingleSide = false
+}
+
+/// An exercise goal under an ID that belongs to one person. Everyone shares the built-in exercises, and the server takes each ID once.
+struct OwnGoal: Codable, Equatable, Identifiable, Sendable {
+    let id: UUID
+    var value: ExerciseGoal
+
+    init(_ goal: ExerciseGoal, of account: UUID) {
+        id = EnduranceStore.linked(goal.id, account.uuidString)
+        value = goal
+    }
+
+    /// Older versions saved the goal itself, under the ID of the exercise.
+    init(from decoder: any Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        id = try values.decode(UUID.self, forKey: .id)
+        value = try values.decodeIfPresent(ExerciseGoal.self, forKey: .value) ?? ExerciseGoal(from: decoder)
+    }
 }
 
 /// Private documents that work without a connection. A change is saved on this device first and then sent.

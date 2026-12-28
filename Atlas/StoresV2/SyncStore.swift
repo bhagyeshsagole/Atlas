@@ -24,6 +24,7 @@ final class SyncStore {
     private var queue: MutationQueue?
     /// Saves that came before the queue could be read, such as while the phone is locked.
     private var early: [MutationQueue.Item] = []
+    private var handover: Task<Void, Never>?
     private var last: Task<Void, Never>?
     private var isDelivering = false
     /// The last copy of each row that was handed over, with a running number.
@@ -65,6 +66,20 @@ final class SyncStore {
             // Without the table no copy was ever there.
         }
         handed["\(table.name)/\(id)"] = nil
+    }
+
+    /// Deletes a workout with everything that still waits for it. One that only this device has goes without a connection too.
+    func delete(workout: UUID, onServer remove: () async throws -> Void) async throws {
+        await settle()
+        let table = Tables.workouts.name, key = "\(table)/\(workout)", isOnlyHere = await waitingIDs(table).contains("\(workout)")
+        if isOnlyHere { try await queue?.withdrawAll(key) }
+        do {
+            // The answer to an earlier try can have been lost, so the server is asked in any case.
+            try await remove()
+        } catch where isOnlyHere {}
+        if !isOnlyHere { try? await queue?.withdrawAll(key) }
+        for id in handed.keys where id.hasSuffix("/\(workout)") { handed[id] = nil }
+        await count()
     }
 
     /// Call it when the app becomes active or the connection returns.
@@ -141,10 +156,15 @@ final class SyncStore {
             } catch {}
         }
         guard let queue else { return nil }
-        while let item = early.first {
-            guard (try? await queue.enqueue(item)) != nil else { return queue }
-            early.removeFirst()
+        // Several callers can arrive at once. Only one hands the entries over, or each would take out an entry that the other one saved.
+        while let handover { await handover.value }
+        guard !early.isEmpty else { return queue }
+        let work = Task {
+            defer { handover = nil }
+            while let item = early.first, (try? await queue.enqueue(item)) != nil { early.removeFirst() }
         }
+        handover = work
+        await work.value
         return queue
     }
 

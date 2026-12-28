@@ -14,3 +14,7 @@ verify_jwt = true
 # WHOOP signs each call with the client secret and has no user token.
 [functions.whoop-webhook]
 verify_jwt = false
+
+# An assistant calls this with a key that the person made in the app. The function checks it.
+[functions.mcp]
+verify_jwt = false

@@ -8,7 +8,7 @@ enum LocalEntry {
         guard ProcessInfo.processInfo.environment["ATLAS_LOOPBACK_QA"] == "1" else {
             throw FixtureError.unavailable
         }
-        app.launchArguments += ["--atlas-isolated-auth", "-UIPreferredContentSizeCategoryName",
+        app.launchArguments += ["--atlas-isolated-auth", "--atlas-intro-suite", UUID().uuidString, "-UIPreferredContentSizeCategoryName",
                                 "UICTContentSizeCategory" + size]
         app.launch()
         let start = app.buttons["Continue with Email"]
@@ -33,6 +33,31 @@ enum LocalEntry {
             }
             XCTAssertTrue(dismiss.waitForNonExistence(timeout: 4))
         }
+    }
+
+    /// The page that asks for sex, year of birth, height and weight. Without an answer it lets people go on.
+    static func passAbout(_ app: XCUIApplication, picking sex: String? = nil) {
+        XCTAssertTrue(app.staticTexts["About you"].firstMatch.waitForExistence(timeout: 6))
+        let go = app.buttons["about.continue"], skip = app.buttons["about.skip"]
+        XCTAssertTrue(go.waitForExistence(timeout: 2))
+        XCTAssertFalse(go.isEnabled)
+        if let sex {
+            app.buttons["about.sex"].firstMatch.tap()
+            app.buttons[sex].firstMatch.tap()
+            XCTAssertTrue(go.wait(for: \.isEnabled, toEqual: true, timeout: 4))
+            go.tap()
+        } else {
+            reveal(skip, in: app)
+            skip.tap()
+        }
+    }
+
+    /// A phone that had an earlier version sees what changed, once.
+    static func closeNews(_ app: XCUIApplication, waiting seconds: TimeInterval = 2) {
+        let title = app.staticTexts["What’s New"].firstMatch
+        guard title.waitForExistence(timeout: seconds) else { return }
+        app.buttons["Close"].firstMatch.tap()
+        XCTAssertTrue(title.waitForNonExistence(timeout: 4))
     }
 
     static func reveal(_ button: XCUIElement, in app: XCUIApplication) {
@@ -70,6 +95,9 @@ final class HealthPrimerParityTests: XCTestCase {
             LocalEntry.reveal(skip, in: app)
             if name == "ax5" { capture("health-actions-ax5") }
             skip.tap()
+            XCTAssertTrue(app.staticTexts["About you"].firstMatch.waitForExistence(timeout: 6))
+            capture("about-" + name)
+            LocalEntry.passAbout(app, picking: name == "light" ? "Female" : nil)
             XCTAssertTrue(app.staticTexts["Atlas alerts"].waitForExistence(timeout: 4))
             XCTAssertFalse(skip.exists)
             XCTAssertFalse(XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch.exists)
@@ -103,6 +131,7 @@ final class HealthPrimerParityTests: XCTestCase {
             if confirmation.waitForExistence(timeout: 3) { confirmation.tap() }
         }
         // iOS may already have the athlete’s answer from a previous run.
+        LocalEntry.passAbout(app)
         XCTAssertTrue(app.staticTexts["Atlas alerts"].waitForExistence(timeout: 6))
         XCTAssertFalse(connect.exists)
     }

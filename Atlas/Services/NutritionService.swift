@@ -22,11 +22,11 @@ final class NutritionService {
     }
     private let claudeProxy: ClaudeProxyClient
 
-    private static let allowedMealTypes: Set<String> = [
+    private nonisolated static let allowedMealTypes: Set<String> = [
         "breakfast", "lunch", "dinner", "snack", "pre_workout", "post_workout"
     ]
 
-    private static func normalizedMealType(_ raw: String) -> String {
+    nonisolated static func normalizedMealType(_ raw: String) -> String {
         let normalized = raw
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .lowercased()
@@ -386,8 +386,10 @@ final class NutritionService {
     private func setNetworkError(_ error: Error) {
         if let urlErr = error as? URLError, urlErr.code == .notConnectedToInternet {
             lastEstimateError = "No internet connection. Check your network and try again."
+        } else if ClaudeProxyError.isDailyLimit(error) {
+            lastEstimateError = "You used all AI requests for today. Estimates work again tomorrow."
         } else {
-            lastEstimateError = "AI estimation failed. Please try again."
+            lastEstimateError = "The estimate didn’t arrive. Try again."
         }
     }
 
@@ -505,11 +507,12 @@ final class NutritionService {
     /// Claude vision request. Keeps images near ~1024px on the long edge so the
     /// upload stays small and cheap (image tokens ≈ width × height ÷ 750).
     /// `nonisolated` so it can run off the main actor.
-    nonisolated private static func encodeImageForVision(
-        _ data: Data,
-        maxDimension: CGFloat = 1024,
-        quality: CGFloat = 0.7
-    ) -> (base64: String, mediaType: String)? {
+    nonisolated private static func encodeImageForVision(_ data: Data) -> (base64: String, mediaType: String)? {
+        smallPhoto(data).map { ($0.base64EncodedString(), "image/jpeg") }
+    }
+
+    /// The photo as a small JPEG, without the place and the time that a camera writes into it.
+    nonisolated static func smallPhoto(_ data: Data, maxDimension: CGFloat = 1024, quality: CGFloat = 0.7) -> Data? {
         guard let image = UIImage(data: data) else { return nil }
         let size = image.size
         guard size.width > 0, size.height > 0 else { return nil }
@@ -526,8 +529,7 @@ final class NutritionService {
             image.draw(in: CGRect(origin: .zero, size: newSize))
         }
 
-        guard let jpeg = resized.jpegData(compressionQuality: quality) else { return nil }
-        return (jpeg.base64EncodedString(), "image/jpeg")
+        return resized.jpegData(compressionQuality: quality)
     }
 
     // MARK: - JSON parsing helpers
@@ -788,8 +790,6 @@ final class NutritionService {
             let ai_analysis: OrNull<String>
             let logged_at: String
         }
-        let iso = ISO8601DateFormatter()
-        iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         let patch = MealPatch(
             meal_type: Self.normalizedMealType(mealType),
             description: description,
@@ -802,7 +802,7 @@ final class NutritionService {
             sodium_mg: OrNull(sodiumMg),
             saturated_fat_g: OrNull(saturatedFatG),
             ai_analysis: OrNull(aiAnalysis),
-            logged_at: iso.string(from: loggedAt)
+            logged_at: Timestamp.text(loggedAt)
         )
         try await supabase
             .from("food_logs")
@@ -941,8 +941,6 @@ final class NutritionService {
         let startOfDay = calendar.startOfDay(for: Date())
         let endOfDay = calendar.date(byAdding: .day, value: 1, to: startOfDay) ?? startOfDay
 
-        let f = ISO8601DateFormatter()
-        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         let userIdValue = userId.atlasId
         SupabaseService.shared.logUserScopedQuery(table: "food_logs", userId: userIdValue)
 
@@ -951,8 +949,8 @@ final class NutritionService {
                 .from("food_logs")
                 .select()
                 .eq("user_id", value: userIdValue)
-                .gte("logged_at", value: f.string(from: startOfDay))
-                .lt("logged_at", value: f.string(from: endOfDay))
+                .gte("logged_at", value: Timestamp.text(startOfDay))
+                .lt("logged_at", value: Timestamp.text(endOfDay))
                 .order("logged_at", ascending: true)
                 .execute()
                 .value

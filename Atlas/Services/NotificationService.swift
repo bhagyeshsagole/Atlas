@@ -358,15 +358,13 @@ final class NotificationService: NSObject {
         let calendar = Calendar.current
         let start = calendar.startOfDay(for: Date())
         let end = calendar.date(byAdding: .day, value: 1, to: start) ?? start
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         do {
             let rows: [FoodLogID] = try await supabase
                 .from("food_logs")
                 .select("id")
                 .eq("user_id", value: userId.atlasId)
-                .gte("logged_at", value: formatter.string(from: start))
-                .lt("logged_at", value: formatter.string(from: end))
+                .gte("logged_at", value: Timestamp.text(start))
+                .lt("logged_at", value: Timestamp.text(end))
                 .limit(1)
                 .execute()
                 .value

@@ -60,4 +60,18 @@ extension WorkoutLoggerService {
         Task { await scorecardService.fetchCoachingInsights(for: self, userId: account) }
         return result
     }
+
+    /// Saves a run on this device first, so it also works without a connection, and counts it once.
+    func finishRun(at end: Date, meters: Double?, in stores: AthleteStores, milestones: MilestoneTracker = .shared, reviews: ReviewPromptManager = .shared) throws -> Finished {
+        if let finished { return finished }
+        let seconds = max(0, Int(end.timeIntervalSince(startedAt)))
+        var session = FinishedSession(id: sessionEntityId, discipline: .running, title: sessionName, start: startedAt, end: end, seconds: seconds)
+        session.meters = meters
+        try stores.history.save(session)
+        markSaved(seconds: seconds)
+        let result = Finished(id: session.id, milestone: milestones.recordWorkoutCompleted(), records: 0)
+        finished = result
+        reviews.record(.workoutCompleted)
+        return result
+    }
 }

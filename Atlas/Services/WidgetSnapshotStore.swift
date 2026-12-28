@@ -50,7 +50,30 @@ struct AthleteGlance: Codable, Equatable, Sendable {
         var rested: Int
     }
 
+    /// Today's pentagon. The names are the ones of `DayShape.Kind` and `BodyResponse.Sign`.
+    struct Day: Codable, Equatable, Sendable {
+        struct Corner: Codable, Equatable, Sendable {
+            var name: String
+            /// The share of its dots to light, from 0 to 1. Nil when nobody logged it.
+            var share: Double?
+            var isDone: Bool
+            var isOver: Bool
+        }
+        struct Sign: Codable, Equatable, Sendable {
+            var name: String
+            /// From 0 to 1. The person's own normal is 0.5.
+            var share: Double
+        }
+        /// Three to five, clockwise from the tip.
+        var corners: [Corner]
+        /// How the body answered, for the middle. Empty while nothing is known or the person is sick.
+        var signs: [Sign]
+        var isComplete: Bool
+    }
+
     var asOf: Date
+    /// Nil until the day was read, and in data of an earlier version.
+    var day: Day?
     var recovery: Recovery?
     /// Days of sleep and heart data to go before there is a score.
     var recoveryDaysToGo: Int?
@@ -69,6 +92,8 @@ struct AthleteGlance: Codable, Equatable, Sendable {
     var muscles: [Muscle] = []
     /// Links to the actions that fit this moment, the most useful first.
     var actions: [URL] = []
+    /// The name of the person's `ColorSet`.
+    var colors: String?
 
     /// A day later the numbers describe yesterday.
     func isCurrent(at now: Date, calendar: Calendar = .current) -> Bool { calendar.isDate(asOf, inSameDayAs: now) }

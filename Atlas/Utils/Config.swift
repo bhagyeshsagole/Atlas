@@ -22,6 +22,7 @@ enum Config {
     // (Portfolio/src/app/gallery/atlas/*). AASA stays at the domain root.
     static let privacyPolicyURL = "https://bhagyeshsagole.com/atlas/privacy"
     static let termsOfServiceURL = "https://bhagyeshsagole.com/atlas/terms"
+    static let supportURL = "https://bhagyeshsagole.com/atlas/support"
 
     static func resolved(_ raw: String?) -> String? {
         let value = raw?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""

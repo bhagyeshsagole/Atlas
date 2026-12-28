@@ -17,82 +17,31 @@ struct UsernameSetupSheet: View {
 
     var body: some View {
         NavigationStack {
-            ZStack { Theme.background.ignoresSafeArea()
-                VStack(spacing: Theme.Spacing.xl) {
-                    VStack(spacing: Theme.Spacing.sm) {
-                        Image(systemName: "at.circle.fill")
-                            .font(.system(size: 52))
-                            .foregroundStyle(Theme.accent)
-                        Text("Choose Your Username")
-                            .font(Theme.Font.rounded(24, weight: .bold))
-                            .foregroundStyle(Theme.textPrimary)
-                        Text("Friends will find you by this. It can only be set once.")
-                            .font(Theme.Font.callout)
-                            .foregroundStyle(Theme.textSecondary)
-                            .multilineTextAlignment(.center)
+            AtlasForm {
+                Section {
+                    HStack(spacing: 2) {
+                        Text("@").foregroundStyle(AtlasDesign.Ink.secondary).accessibilityHidden(true)
+                        TextField("username", text: $username).autocorrectionDisabled().textInputAutocapitalization(.never).submitLabel(.done).onSubmit { if isValid { Task { await submit() } } }
+                            .onChange(of: username) { _, text in username = String(text.lowercased().filter { $0.isLetter || $0.isNumber || $0 == "_" }.prefix(20)) }
                     }
-
-                    VStack(spacing: Theme.Spacing.sm) {
-                        HStack {
-                            Text("@")
-                                .font(Theme.Font.rounded(20, weight: .semibold))
-                                .foregroundStyle(Theme.textSecondary)
-                            TextField("username", text: $username)
-                                .font(Theme.Font.rounded(20, weight: .semibold))
-                                .foregroundStyle(Theme.textPrimary)
-                                .autocorrectionDisabled()
-                                .textInputAutocapitalization(.never)
-                                .onChange(of: username) { _, v in
-                                    username = v.lowercased()
-                                        .filter { $0.isLetter || $0.isNumber || $0 == "_" }
-                                    if username.count > 20 { username = String(username.prefix(20)) }
-                                }
-                        }
-                        .padding(Theme.Spacing.md)
-                        .background(Theme.cardBackground, in: RoundedRectangle(cornerRadius: Theme.Radius.md))
-
-                        Text("3–20 characters, letters, numbers, underscores only")
-                            .font(Theme.Font.micro)
-                            .foregroundStyle(Theme.textSecondary)
-
-                        if let error {
-                            Text(error)
-                                .font(Theme.Font.micro)
-                                .foregroundStyle(Theme.readinessRed)
-                        }
-                    }
-
-                    Button {
-                        Task { await submit() }
-                    } label: {
-                        if isLoading {
-                            ProgressView().tint(.black)
-                        } else {
-                            Text("Set Username")
-                                .font(Theme.Font.rounded(16, weight: .bold))
-                                .foregroundStyle(.black)
-                        }
-                    }
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 50)
-                    .background(isValid ? Theme.accent : Theme.textSecondary.opacity(0.3),
-                                in: RoundedRectangle(cornerRadius: Theme.Radius.md))
-                    .disabled(!isValid || isLoading)
-
-                    Spacer()
+                    .font(.title2)
+                } header: { Text("Choose your username") } footer: {
+                    Text(error ?? "Friends find you by this name. You can only set it once. Use 3 to 20 letters, numbers or underscores.")
                 }
-                .padding(Theme.Spacing.xl)
+                Section { Button("Set username") { Task { await submit() } }.buttonStyle(AtlasActionStyle(emphasis: .primary, showsProgress: isLoading)).disabled(!isValid || isLoading) }
+                    .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
             }
-            .navigationTitle("")
-            .navigationBarTitleDisplayMode(.inline)
+            .navigationTitle("Username").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Not now") { dismiss() } } }
         }
+        .tint(AtlasDesign.Ink.primary)
     }
 
     private var isValid: Bool { username.count >= 3 }
 
     private func submit() async {
         guard !userId.isEmpty else {
-            error = "Please sign in again and retry."
+            error = "Sign in again, then set it."
             return
         }
         isLoading = true
@@ -103,7 +52,7 @@ struct UsernameSetupSheet: View {
         } catch let e as SocialService.UsernameError {
             self.error = e.errorDescription
         } catch {
-            self.error = "Couldn't save username. Check your connection."
+            self.error = "Couldn’t save the username. Check your connection."
         }
         isLoading = false
     }

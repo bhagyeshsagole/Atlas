@@ -17,10 +17,12 @@ const fresh = { access_token: "good", refresh_token: "r1", expires_at: new Date(
 const stale = { ...fresh, access_token: "old", expires_at: new Date(Date.now() - hour).toISOString() };
 const sleep: Sleep = {
   id: SLEEP, cycle_id: 7, start: "2026-11-01T04:00:00Z", end: "2026-11-01T12:30:00Z", timezone_offset: "-06:00", nap: false, score_state: "SCORED",
-  score: { respiratory_rate: 15, stage_summary: { total_light_sleep_time_milli: 4 * hour, total_slow_wave_sleep_time_milli: hour, total_rem_sleep_time_milli: 2 * hour } },
+  score: { respiratory_rate: 15, stage_summary: { total_light_sleep_time_milli: 4 * hour, total_slow_wave_sleep_time_milli: hour, total_rem_sleep_time_milli: 2 * hour, total_awake_time_milli: hour / 2, disturbance_count: 9 },
+    sleep_needed: { baseline_milli: 7.5 * hour, need_from_sleep_debt_milli: hour, need_from_recent_strain_milli: hour / 2, need_from_recent_nap_milli: -hour }, sleep_performance_percentage: 88 },
 };
-const recovery = { sleep_id: SLEEP, score_state: "SCORED", score: { user_calibrating: false, recovery_score: 61, resting_heart_rate: 52, hrv_rmssd_milli: 71.5 } };
-const workout = { id: SLEEP, sport_name: "running", start: sleep.end, end: "2026-11-01T13:30:00Z", score_state: "SCORED", score: { strain: 12, kilojoule: 4184, average_heart_rate: 150, max_heart_rate: 175 } };
+const cycle = { id: 7, score_state: "SCORED", score: { strain: 13.2, kilojoule: 8368 }, step_count: 9100 };
+const recovery = { sleep_id: SLEEP, score_state: "SCORED", score: { user_calibrating: false, recovery_score: 61, resting_heart_rate: 52, hrv_rmssd_milli: 71.5, spo2_percentage: 96, skin_temp_celsius: 33.7 } };
+const workout = { id: SLEEP, sport_name: "running", start: sleep.end, end: "2026-11-01T13:30:00Z", score_state: "SCORED", score: { strain: 12, kilojoule: 4184, average_heart_rate: 150, max_heart_rate: 175, altitude_gain_meter: 40, zone_durations: { zone_two_milli: 600_000, zone_three_milli: 90_000 } } };
 
 async function sign(body: string, at = String(Date.now()), secret = "secret"): Promise<Record<string, string>> {
   const encoder = new TextEncoder();
@@ -44,11 +46,17 @@ Deno.test("WHOOP a night belongs to the local day of waking, and unscored values
   assertEquals(wakeDay({ end: "2026-11-01T20:00:00Z", timezone_offset: "Z" }), "2026-11-01");
   const row = dayRow(ATHLETE, sleep, recovery)!;
   assertEquals([row.sleep_hours, row.hrv_rmssd_ms, row.resting_heart_rate, row.recovery_score], [7, 71.5, 52, 61]);
+  assertEquals([row.asleep_from, row.awake_at, row.light_minutes, row.deep_minutes, row.rem_minutes, row.awake_minutes, row.disturbances], [sleep.start, sleep.end, 240, 60, 120, 30, 9]);
+  assertEquals([row.sleep_need_hours, row.sleep_performance, row.sleep_efficiency, row.blood_oxygen, row.skin_temperature_c, row.strain, row.steps], [8, 88, null, 96, 33.7, null, null]);
+  const loaded = dayRow(ATHLETE, sleep, recovery, cycle)!;
+  assertEquals([loaded.strain, loaded.energy_kcal, loaded.steps], [13.2, 2000, 9100]);
+  assertEquals(dayRow(ATHLETE, sleep, recovery, { ...cycle, score_state: "PENDING_SCORE" })!.strain, null);
   const waiting = dayRow(ATHLETE, sleep, { ...recovery, score_state: "PENDING_SCORE" })!;
   assertEquals([waiting.hrv_rmssd_ms, waiting.recovery_score, waiting.sleep_hours], [null, null, 7]);
   assertEquals(dayRow(ATHLETE, { ...sleep, nap: true }, recovery), null);
   assertEquals(dayRow(ATHLETE, { ...sleep, score_state: "UNSCORABLE" }, recovery), null);
-  assertEquals(workoutRow(ATHLETE, workout).energy_kcal, 1000);
+  const session = workoutRow(ATHLETE, workout);
+  assertEquals([session.energy_kcal, session.climbed_m, session.zone_minutes], [1000, 40, [0, 0, 10, 1.5, 0, 0]]);
   assertEquals(workoutRow(ATHLETE, { ...workout, score_state: "UNSCORABLE" }).strain, null);
 });
 
@@ -159,12 +167,14 @@ Deno.test("WHOOP a connection needs the caller's own unused state", async () => 
     "POST /rest/v1/wearable_connections": reply(null, 201),
   };
   await withServer(routes, async (calls) => {
-    const finish = () => connect(post({ action: "finish", code: "c", state: "abcdefgh" }, caller));
-    const first = await finish();
+    const finish = (consent?: boolean) => connect(post({ action: "finish", code: "c", state: "abcdefgh", consent }, caller));
+    // Without the person's consent nothing is asked of WHOOP and the sign-in can still go on.
+    assertEquals([(await (await finish()).json()).code, calls.length], ["consent", 0]);
+    const first = await finish(true);
     assertEquals([first.status, await first.json()], [200, { status: "connected" }]);
-    assertEquals((await finish()).status, 400);
+    assertEquals((await finish(true)).status, 400);
     const saved = to(calls, "POST", "/rest/v1/wearable_connections");
-    assertEquals(saved.length, 1);
+    assertEquals([saved.length, saved[0].json().scopes, typeof saved[0].json().consented_at], [1, "offline", "string"]);
     assertFalse(saved[0].body.includes("private@"));
   });
   await withServer({}, async () => assertEquals((await connect(post({ action: "finish", code: "c", state: "x' or 1" }, caller))).status, 400));
@@ -175,10 +185,35 @@ Deno.test("WHOOP a connection needs the caller's own unused state", async () => 
   });
 });
 
+Deno.test("WHOOP the limit of members is said before the sign-in page, and never to someone who has a place", async () => {
+  const start = async (others: number) => {
+    let answer: Record<string, unknown> = {}, asked = "";
+    await withServer({
+      "GET /rest/v1/wearable_connections": reply(Array.from({ length: others }, (_, index) => ({ user_id: String(index) }))),
+      "DELETE /rest/v1/wearable_states": reply(null, 204), "POST /rest/v1/wearable_states": reply(null, 201),
+    }, async (calls) => {
+      answer = await (await connect(post({ action: "start" }, caller))).json();
+      asked = to(calls, "GET", "/rest/v1/wearable_connections")[0]?.url.search ?? "";
+    });
+    return { full: answer.full === true, url: typeof answer.url === "string", asked };
+  };
+  Deno.env.set("WHOOP_MEMBER_LIMIT", "10");
+  try {
+    const nine = await start(9), ten = await start(10);
+    assertEquals([nine.full, nine.url, ten.full, ten.url], [false, true, true, false]);
+    assert(ten.asked.includes("user_id=neq."));
+  } finally {
+    Deno.env.delete("WHOOP_MEMBER_LIMIT");
+  }
+  // Without a number nobody is stopped, and nothing is counted.
+  assertEquals(await start(50), { full: false, url: true, asked: "" });
+});
+
 Deno.test("WHOOP a sync reads every page, waits out a short limit and keeps the longer night", async () => {
   let limited = true;
   await withServer({
-    "GET /rest/v1/wearable_connections": reply([fresh]),
+    "GET /rest/v1/wearable_connections": reply([{ ...fresh, scopes: "read:cycles read:body_measurement offline" }]),
+    "GET /developer/v2/cycle": reply({ records: [cycle] }), "GET /developer/v2/user/measurement/body": reply({ height_meter: 1.75, weight_kilogram: 70, max_heart_rate: 196 }),
     "GET /developer/v2/activity/sleep": (call) => call.url.searchParams.get("nextToken")
       ? reply({ records: [{ ...sleep, id: "short", score: { stage_summary: { total_light_sleep_time_milli: hour } } }] })
       : reply({ records: [sleep], next_token: "p2" }),
@@ -190,10 +225,31 @@ Deno.test("WHOOP a sync reads every page, waits out a short limit and keeps the 
     const response = await connect(post({ action: "sync", days: 9000 }, caller));
     assertEquals(await response.json(), { days: 1, workouts: 1 });
     const rows = JSON.parse(to(calls, "POST", "/rest/v1/wearable_days")[0].body);
-    assertEquals([rows.length, rows[0].sleep_id, rows[0].sleep_hours], [1, SLEEP, 7]);
+    assertEquals([rows.length, rows[0].sleep_id, rows[0].sleep_hours, rows[0].strain], [1, SLEEP, 7, 13.2]);
+    const about = to(calls, "PATCH", "/rest/v1/wearable_connections").map((call) => call.json()).find((row) => row.last_sync_at)!;
+    assertEquals([about.height_cm, about.weight_kg, about.max_heart_rate], [175, 70, 196]);
     const start = Date.parse(to(calls, "GET", "/developer/v2/recovery")[0].url.searchParams.get("start")!);
     assert(Date.now() - start < 61 * 86_400_000);
   });
+});
+
+Deno.test("WHOOP someone who allowed less gets less, and permissions are changed one by one", async () => {
+  await withServer({
+    "GET /rest/v1/wearable_connections": reply([fresh]), "GET /developer/v2/activity/": reply({ records: [] }), "GET /developer/v2/recovery": reply({ records: [] }),
+    "PATCH /rest/v1/wearable_connections": reply(null, 204), "DELETE /rest/v1/wearable_events": reply(null, 204),
+  }, async (calls) => {
+    assertEquals(await (await connect(post({ action: "sync" }, caller))).json(), { days: 0, workouts: 0 });
+    assertEquals(to(calls, "GET", "/developer/v2/cycle").length, 0);
+  });
+  await withServer({ "PATCH /rest/v1/wearable_connections": reply([{}]) }, async (calls) => {
+    assertEquals((await connect(post({ action: "allow", ask: true }, caller))).status, 200);
+    assertEquals((await connect(post({ action: "allow", assistants: false }, caller))).status, 200);
+    const [ask, assistants] = calls;
+    assertEquals([Object.keys(ask.json()), typeof ask.json().ask_at, assistants.json()], [["ask_at"], "string", { assistants_at: null }]);
+    assertEquals(ask.url.searchParams.get("user_id"), `eq.${ATHLETE}`);
+    assertEquals((await connect(post({ action: "allow" }, caller))).status, 400);
+  });
+  await withServer({ "PATCH /rest/v1/wearable_connections": reply([]) }, async () => assertEquals((await connect(post({ action: "allow", ask: true }, caller))).status, 409));
 });
 
 Deno.test("WHOOP deleting the Atlas account ends the connection first, and an outage doesn't stop it", async () => {

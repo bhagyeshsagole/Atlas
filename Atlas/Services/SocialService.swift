@@ -513,7 +513,7 @@ final class SocialService {
         try await db
             .from("social_shares")
             .update(["status": accept ? "accepted" : "declined",
-                     "responded_at": ISO8601DateFormatter().string(from: Date())])
+                     "responded_at": Date().formatted(.iso8601)])
             .eq("id", value: shareId)
             .execute()
         pendingShares.removeAll { $0.id == shareId }

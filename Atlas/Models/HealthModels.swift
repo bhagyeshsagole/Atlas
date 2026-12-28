@@ -155,12 +155,7 @@ struct HealthMetricsRow: Codable {
 
     static func dateString(from date: Date) -> String {
         // A fixed locale, because the athlete's calendar can count years differently.
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.calendar = Calendar(identifier: .gregorian)
-        f.dateFormat = "yyyy-MM-dd"
-        f.timeZone = .current
-        return f.string(from: date)
+        DayStamp(date, calendar: Calendar(identifier: .gregorian)).text
     }
 }
 

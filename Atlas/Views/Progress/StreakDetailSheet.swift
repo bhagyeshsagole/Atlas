@@ -13,7 +13,7 @@ struct StreakDetailSheet: View {
     @State private var showShareSheet = false
 
     private let calendar = Calendar.current
-    private let streakOrange = Color(hex: "FF9F0A")
+    private let streakOrange = Theme.metricCarbs
 
     // MARK: - Computed Stats
 
@@ -120,7 +120,7 @@ struct StreakDetailSheet: View {
                 ToolbarItem(placement: .navigationBarLeading) {
                     Button { dismiss() } label: {
                         Image(systemName: "xmark.circle.fill")
-                            .font(.system(size: 20))
+                            .font(Theme.Font.rounded(20))
                             .foregroundStyle(Theme.textSecondary)
                             .symbolRenderingMode(.hierarchical)
                     }
@@ -129,7 +129,7 @@ struct StreakDetailSheet: View {
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Button { renderAndShare() } label: {
                         Image(systemName: "square.and.arrow.up")
-                            .font(.system(size: 16, weight: .medium))
+                            .font(Theme.Font.rounded(16, weight: .medium))
                             .foregroundStyle(Theme.textSecondary)
                     }
                     .buttonStyle(.plain)
@@ -138,7 +138,7 @@ struct StreakDetailSheet: View {
             .sheet(isPresented: $showShareSheet) {
                 if let image = shareImage {
                     ActivityShareSheet(items: [image])
-                        .presentationBackground(Theme.background)
+                        .presentationBackground { AtlasRoom() }
                 }
             }
         }
@@ -161,7 +161,7 @@ struct StreakDetailSheet: View {
 
                 VStack(spacing: 10) {
                     Image(systemName: "flame.fill")
-                        .font(.system(size: 36, weight: .semibold))
+                        .font(Theme.Font.rounded(36, weight: .semibold))
                         .foregroundStyle(streakOrange)
 
                     HStack(alignment: .lastTextBaseline, spacing: 6) {
@@ -214,7 +214,7 @@ struct StreakDetailSheet: View {
                     rowDivider
                     statRow(label: "Avg per week", value: String(format: "%.1f", avgPerWeek))
                 }
-                .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous))
+                .atlasCard()
             }
         }
     }
@@ -245,7 +245,7 @@ struct StreakDetailSheet: View {
                 VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
                     HStack(spacing: Theme.Spacing.sm) {
                         Image(systemName: "trophy.fill")
-                            .font(.system(size: 20, weight: .semibold))
+                            .font(Theme.Font.rounded(20, weight: .semibold))
                             .foregroundStyle(streakOrange)
                             .frame(width: 28)
                         Text("Consistent athlete.")
@@ -279,7 +279,7 @@ struct StreakDetailSheet: View {
                         statRow(label: entry.label, value: "\(entry.count) workouts")
                     }
                 }
-                .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous))
+                .atlasCard()
             }
         }
     }
@@ -354,7 +354,7 @@ private struct StreakShareCard: View {
 
                 VStack(spacing: 8) {
                     Image(systemName: "flame.fill")
-                        .font(.system(size: 28, weight: .semibold))
+                        .font(Theme.Font.rounded(28, weight: .semibold))
                         .foregroundStyle(streakOrange)
 
                     HStack(alignment: .lastTextBaseline, spacing: 5) {

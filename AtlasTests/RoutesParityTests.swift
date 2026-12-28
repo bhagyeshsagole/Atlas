@@ -52,35 +52,53 @@ struct RoutesParityTests {
         #expect(Route(try url("atlas://history/workout?type=run")) == .open(.openHistory(type: "run")))
     }
 
-    /// The links in a source file, with a sport or an ID in place of each interpolated value.
+    /// The links in a source file, with a sport or an ID in place of each interpolated value. The shared widgets write only what follows `atlas://`.
     private func links(in source: String) -> [String] {
-        source.components(separatedBy: "\"atlas://").dropFirst().map { rest in
-            var link = "atlas://", depth = 0, last: Character = " "
-            for character in rest {
-                if depth == 0, character == "\"" { break }
-                if character == "(", depth > 0 || last == "\\" {
-                    if depth == 0 {
-                        link.removeLast()
-                        link += link.hasSuffix("type=") ? "lift" : UUID().uuidString
+        source.components(separatedBy: "\"atlas://").dropFirst().filter { !$0.hasPrefix("\\(text)") }.map { "atlas://" + text($0).value }
+            + source.components(separatedBy: "GlanceLink.url(").dropFirst().flatMap { rest -> [String] in
+                var found: [String] = [], depth = 1, left = Substring(rest)
+                while depth > 0, let next = left.first {
+                    left = left.dropFirst()
+                    if next == "(" { depth += 1 } else if next == ")" { depth -= 1 } else if next == "\"" {
+                        let literal = text(String(left))
+                        found.append("atlas://" + literal.value)
+                        left = left.dropFirst(literal.length)
                     }
-                    depth += 1
-                } else if character == ")", depth > 0 {
-                    depth -= 1
-                } else if depth == 0 {
-                    link.append(character)
                 }
-                last = character
+                return found
             }
-            return link
+    }
+
+    /// Reads up to the closing quotation mark, and how far that was.
+    private func text(_ rest: String) -> (value: String, length: Int) {
+        var value = "", depth = 0, last: Character = " ", length = 0
+        for character in rest {
+            length += 1
+            if depth == 0, character == "\"" { break }
+            if character == "(", depth > 0 || last == "\\" {
+                if depth == 0 {
+                    value.removeLast()
+                    value += value.hasSuffix("type=") ? "lift" : UUID().uuidString
+                }
+                depth += 1
+            } else if character == ")", depth > 0 {
+                depth -= 1
+            } else if depth == 0 {
+                value.append(character)
+            }
+            last = character
         }
+        return (value, length)
     }
 
     @Test("Every link in the widgets opens something")
     func widgets() throws {
-        let folder = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appending(path: "AtlasWidgetExtension")
-        let files = try #require(FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil))
-            .compactMap { $0 as? URL }.filter { $0.pathExtension == "swift" }
+        let project = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let files = try ["AtlasWidgetExtension", "Atlas/WidgetsV2"].flatMap { folder in
+            try #require(FileManager.default.enumerator(at: project.appending(path: folder), includingPropertiesForKeys: nil)).compactMap { $0 as? URL }.filter { $0.pathExtension == "swift" }
+        }
         let found = try files.flatMap { links(in: try String(contentsOf: $0, encoding: .utf8)) }
+            + [GlanceLink.workout(id), GlanceLink.template(id)].map(\.absoluteString)
         #expect(found.count >= 40)
         for link in found { #expect(Route(try url(link)) != nil, "\(link)") }
     }

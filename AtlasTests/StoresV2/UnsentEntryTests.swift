@@ -55,7 +55,7 @@ import Testing
 
     /// The live server has no calorie floor. The goal still has to load.
     @Test func aGoalLoadsWithoutTheNewestColumn() async throws {
-        #expect(FuelStore.goals.older == "daily_calorie_target,daily_protein_target_g")
+        #expect(FuelStore.goals.older == FuelStore.goals.columns.replacingOccurrences(of: "daily_calorie_floor,", with: ""))
         let row = try RowCoder.read([FuelStore.GoalRow].self, Data(#"[{"daily_calorie_target":2400,"daily_protein_target_g":150}]"#.utf8))
         #expect(row.first?.dailyCalorieFloor == nil && row.first?.dailyCalorieTarget == 2_400)
     }

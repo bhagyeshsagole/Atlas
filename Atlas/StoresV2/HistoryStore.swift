@@ -11,10 +11,16 @@ struct History: Sendable {
     var climbs: [ClimbEntry] = []
     var runs: [RunRecord] = []
     var log = StrengthLog([])
+    /// Which exercises are one lift. The sets keep the exercise they were logged with.
+    var lifts = SameLifts()
+    /// What a strap recorded, whether or not somebody logged it.
+    private(set) var strap: [RecordedSession] = []
+    /// Pairs that look like one lift and wait for the person's answer.
+    var matches: [LiftMatch] = []
     var loads: [SessionLoad] = []
     var facts: [SessionFacts] = []
 
-    struct Rows: Codable, Sendable {
+    struct Rows: Codable, Equatable, Sendable {
         var workouts: [Tables.WorkoutRow] = []
         var sets: [Tables.SetRow] = []
         var climbs: [Tables.ClimbRow] = []
@@ -24,6 +30,13 @@ struct History: Sendable {
         var wearable: [Tables.WearableWorkoutRow] = []
         /// When the sets, climbs and runs before the recent part were last read. Nil until then.
         var olderReadAt: Date?
+
+        /// Everything on screen is the same. The day the older part was read doesn't matter, and the cache keeps milliseconds.
+        func sameTraining(as other: Rows) -> Bool {
+            var other = other
+            other.olderReadAt = olderReadAt
+            return self == other
+        }
 
         /// The same workouts before a date, none of them changed. The cache keeps milliseconds and the server more, so the times only have to be close.
         func agrees(with other: Rows, before date: Date) -> Bool {
@@ -46,7 +59,7 @@ struct History: Sendable {
 
     init() {}
 
-    init(_ rows: Rows, races: Set<UUID> = [], formula: OneRepMax = .epley, bodyweight: Double? = nil) {
+    init(_ rows: Rows, races: Set<UUID> = [], links: [ExerciseLink] = [], formula: OneRepMax = .epley, bodyweight: Double? = nil) {
         workouts = rows.workouts.sorted { $0.startedAt < $1.startedAt }
         extras = Dictionary(rows.extras.map { ($0.workoutId, $0) }, uniquingKeysWith: { _, new in new })
         exercises = Dictionary(rows.exercises.map { ($0.id, $0) }, uniquingKeysWith: { _, new in new })
@@ -55,8 +68,19 @@ struct History: Sendable {
         climbs = rows.climbs.compactMap(Self.climb)
         let extras = extras
         runs = rows.runs.compactMap { Self.run($0, extras: extras[$0.workoutId], isRace: races.contains($0.workoutId)) }
-        log = StrengthLog(sets, formula: formula, bodyweight: bodyweight)
+        var sessions: [UUID: Set<UUID>] = [:]
+        for set in sets { sessions[set.exercise, default: []].insert(set.workout) }
+        let known = rows.exercises.map { SameLifts.Exercise(id: $0.id, name: $0.name, sessions: sessions[$0.id]?.count ?? 0) }
+        lifts = SameLifts(known, links: links)
+        matches = LiftMatch.all(known, movements: movements, lifts: lifts, links: links)
+        log = StrengthLog(sets, lifts: lifts, formula: formula, bodyweight: bodyweight)
         summarize(rows)
+    }
+
+    /// The sets of a lift, whichever of its names they were logged under.
+    func sets(of exercise: UUID) -> [StrengthSet] {
+        let all = lifts.all(exercise)
+        return sets.filter { all.contains($0.exercise) }
     }
 
     static func strengthSet(_ row: Tables.SetRow) -> StrengthSet? {
@@ -126,14 +150,15 @@ struct History: Sendable {
         }
 
         // A strap can record a session that nobody logged. It counts once, and only when no Atlas workout covers it.
-        let strap = rows.wearable.compactMap { row -> RecordedSession? in
+        strap = rows.wearable.compactMap { row -> RecordedSession? in
             Self.discipline(sport: row.sport).map { discipline in
                 RecordedSession(id: row.id, type: Self.workoutType(discipline), source: .whoop, start: row.startedAt, end: row.endedAt,
-                                energyKcal: row.energyKcal, distanceKm: row.distanceM.map { $0 / 1_000 }, averageHeartRate: row.averageHeartRate)
+                                energyKcal: row.energyKcal, distanceKm: row.distanceM.map { $0 / 1_000 }, averageHeartRate: row.averageHeartRate, discipline: discipline)
             }
         }
-        for merged in SessionMerge.merge(recorded + strap) where byID[merged.session.id] == nil {
-            guard let row = rows.wearable.first(where: { $0.id == merged.session.id }), let discipline = Self.discipline(sport: row.sport) else { continue }
+        let straps = Dictionary(rows.wearable.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        for merged in strap.isEmpty ? [] : SessionMerge.merge(recorded + strap) where byID[merged.session.id] == nil {
+            guard let row = straps[merged.session.id], let discipline = Self.discipline(sport: row.sport) else { continue }
             byID[row.id] = SessionLoad(id: row.id, discipline: discipline, start: row.startedAt, minutes: merged.session.minutes)
         }
         loads = byID.values.sorted { ($0.start, $0.id.uuidString) < ($1.start, $1.id.uuidString) }
@@ -171,7 +196,15 @@ final class HistoryStore {
     var current: History { state.value ?? History() }
 
     @ObservationIgnored private var loading: Task<Void, Never>?
-    @ObservationIgnored private var rows = History.Rows() { didSet { edits += 1 } }
+    @ObservationIgnored private var rows = History.Rows() {
+        didSet {
+            edits += 1
+            let found = rows.wearable.sorted { $0.startedAt < $1.startedAt }
+            if found != strapWorkouts { strapWorkouts = found }
+        }
+    }
+    /// Everything WHOOP measured during workouts, the oldest first. Also for someone who never logged one.
+    private(set) var strapWorkouts: [Tables.WearableWorkoutRow] = []
     @ObservationIgnored private var edits = 0
     @ObservationIgnored private var isOpen = false
     /// What was saved here since the last request, because its answer can be older.
@@ -182,6 +215,13 @@ final class HistoryStore {
     init(_ context: AthleteContext) {
         self.context = context
         cache = DiskCache("history", context)
+    }
+
+    /// WHOOP's record of a workout in the log: the one that shares at least half of the shorter of the two.
+    func strapWorkout(from start: Date, seconds: Double) -> Tables.WearableWorkoutRow? {
+        let end = start.addingTimeInterval(seconds)
+        func shared(_ row: Tables.WearableWorkoutRow) -> Double { min(row.endedAt, end).timeIntervalSince(max(row.startedAt, start)) }
+        return strapWorkouts.filter { row in seconds > 0 && row.endedAt > row.startedAt && shared(row) >= min(seconds, row.endedAt.timeIntervalSince(row.startedAt)) / 2 }.max { shared($0) < shared($1) }
     }
 
     /// Several screens can ask at once. They share one request. `everything` reads the older training again too, for when the athlete pulls to refresh.
@@ -217,12 +257,14 @@ final class HistoryStore {
             found.olderReadAt = old == nil ? rows.olderReadAt : now
             (found.exercises, found.extras) = try await (exercises, extras)
             await keepUnsent(&found)
+            for change in changes { change(&found) }
+            let isSame = found.sameTraining(as: rows) && lastLoaded != nil && builtWith == settings
             rows = found
-            for change in changes { change(&rows) }
-            let history = await build()
+            // The same log again doesn't work anything out and doesn't draw the screen again.
+            let history = isSame ? current : await build()
             lastLoaded = context.now()
-            state = history.workouts.isEmpty ? .empty : .ready(history)
-            revision += 1
+            if isSame, case .ready = state {} else { state = history.workouts.isEmpty ? .empty : .ready(history) }
+            if !isSame { revision += 1 }
             await cache.write(rows, at: context.now())
         } catch {
             guard let problem = Problem(error) else { return }
@@ -268,18 +310,41 @@ final class HistoryStore {
         revision += 1
     }
 
+    /// What the person chose that changes the numbers.
+    private struct Settings: Equatable { var formula: OneRepMax, bodyweight: Double?, races: Set<UUID>, links: [ExerciseLink] }
+    @ObservationIgnored private var builtWith: Settings?
+    private var settings: Settings {
+        Settings(formula: context.setting("formula", .epley), bodyweight: context.setting("bodyweight", nil), races: Set(context.records.list(.race).compactMap { $0.resultSeconds == nil ? nil : $0.workout }),
+                 links: context.records.list(.exerciseLink))
+    }
+
+    /// Works the numbers out again when a race, a formula or a link between exercises changed since the last time.
+    func settingsChanged() async {
+        while let loading {
+            await loading.value
+            await Task.yield()
+        }
+        guard let builtWith, builtWith != settings else { return }
+        let history = await build()
+        state = state.map { _ in history }
+        revision += 1
+    }
+
     /// Starts again when the rows changed in the meantime. Otherwise a slow result could hide a session that was just saved.
     private func build() async -> History {
         while true {
-            let formula = context.setting("formula", OneRepMax.epley), weight = context.setting("bodyweight", Double?.none), rows = rows, edit = edits
-            let races = Set(context.records.list(.race).compactMap { $0.resultSeconds == nil ? nil : $0.workout })
-            let history = await Task.detached(priority: .userInitiated) { History(rows, races: races, formula: formula, bodyweight: weight) }.value
-            if edit == edits { return history }
+            let settings = settings, rows = rows, edit = edits
+            let history = await Task.detached(priority: .userInitiated) { History(rows, races: settings.races, links: settings.links, formula: settings.formula, bodyweight: settings.bodyweight) }.value
+            if edit == edits, settings == self.settings {
+                builtWith = settings
+                return history
+            }
         }
     }
 
     /// Shows a session at once that is saved on this device, also without a connection.
     func add(_ change: @escaping (inout History.Rows) -> Void) async {
+        Speed.begin(.save)
         changes.append(change)
         await openCache()
         change(&rows)
@@ -287,10 +352,22 @@ final class HistoryStore {
         state = switch state {
         case .stale(_, let date): .stale(history, lastUpdated: date)
         case .offline: .offline(history)
-        default: .ready(history)
+        default: history.workouts.isEmpty ? .empty : .ready(history)
         }
         revision += 1
         await cache.write(rows, at: lastLoaded ?? context.now())
+    }
+
+    /// Deletes a workout with its sets, climbs and run. It leaves the screen as soon as it is gone.
+    func delete(_ workout: UUID, onServer remove: () async throws -> Void) async throws {
+        try await context.sync.delete(workout: workout, onServer: remove)
+        await add { rows in
+            rows.workouts.removeAll { $0.id == workout }
+            rows.sets.removeAll { $0.workoutId == workout }
+            rows.climbs.removeAll { $0.workoutId == workout }
+            rows.runs.removeAll { $0.workoutId == workout }
+            rows.extras.removeAll { $0.workoutId == workout }
+        }
     }
 
     /// An empty list while the server doesn't have the table yet. Every other error counts.

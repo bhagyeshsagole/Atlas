@@ -119,6 +119,19 @@ struct SyncTests {
         #expect(FileManager.default.fileExists(atPath: folder.appending(path: me.uuidString + ".json.damaged").path))
     }
 
+    /// Reading and sending at the same moment used to take the same entry out twice, which lost the next one or closed the app.
+    @Test func savingWhileTheListIsReadLosesNothing() async {
+        for _ in 0..<40 {
+            let rig = Rig(), sync = SyncStore(account: me, backend: rig.backend, directory: rig.directory)
+            for _ in 0..<3 { sync.save(Tables.IntakeRow(id: UUID(), kind: "water", amount: 250, name: nil, loggedAt: noon, editedAt: noon), in: Tables.intake, id: UUID()) }
+            await withTaskGroup(of: Void.self) { group in
+                for _ in 0..<6 { group.addTask { _ = await sync.waitingIDs("intake_logs") } }
+            }
+            await sync.settle()
+            #expect(await rig.backend.count("intake_logs") == 3)
+        }
+    }
+
     @Test func deletingAnUnsentRowLeavesNothingBehind() async throws {
         let rig = Rig(), stores = rig.stores()
         await rig.backend.hide(["intake_logs"])

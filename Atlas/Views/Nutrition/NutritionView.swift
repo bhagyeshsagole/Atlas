@@ -2,8 +2,6 @@ import SwiftUI
 import Auth
 
 // MARK: - NutritionView
-// The Nutrition tab. Renders the gradient dashboard (date strip + month calendar,
-// Calories/Protein toggle, swipeable macro pages, Meals/Advices).
 
 struct NutritionView: View {
 
@@ -18,7 +16,7 @@ struct NutritionView: View {
         if let id = userId {
             NutritionDashboardView(userId: id, showsCloseButton: false)
         } else {
-            Color.black.ignoresSafeArea()
+            AtlasRoom()
         }
     }
 }

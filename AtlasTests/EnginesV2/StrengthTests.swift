@@ -201,6 +201,8 @@ import Testing
         #expect(SetPhrase("bodyweight for 12", defaultUnit: .kg).map { $0.weight == nil && $0.reps == 12 } == true)
         #expect(SetPhrase("22,5 kilos 8 reps with 2 in the tank", defaultUnit: .lb).map { $0.weight == 22.5 && $0.rir == 2 && $0.reps == 8 } == true)
         #expect(SetPhrase("225 x 5 x 3", defaultUnit: .lb)?.sets == 3)
+        #expect(SetPhrase("225 x 5 rir 2", defaultUnit: .lb).map { $0.weight == 225 && $0.rir == 2 && $0.reps == 5 } == true)
+        #expect(SetPhrase("225 x 5 2 rir", defaultUnit: .lb).map { $0.weight == 225 && $0.rir == 2 && $0.reps == 5 } == true)
     }
 
     @Test(arguments: ["", "heavy", "185", "185 for 600", "for 6", "185 6 12 9", "100 kg for 5 at RPE 14"])

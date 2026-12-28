@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-/// Native surface roles. Keep data and controls independent of the athlete's display settings.
+/// Spacing, type and ink of every page. Colors with a meaning come from `DotRole`.
 enum AtlasDesign {
     enum Space {
         static let hair: CGFloat = 4
@@ -18,7 +18,7 @@ enum AtlasDesign {
         static let hit: CGFloat = 44
         static let control: CGFloat = 54
         static let fieldRadius: CGFloat = 12
-        static let groupRadius: CGFloat = 20
+        static let groupRadius: CGFloat = 24
         static let formWidth: CGFloat = 520
         static let readingWidth: CGFloat = 680
 
@@ -28,38 +28,38 @@ enum AtlasDesign {
     }
 
     enum TypeStyle {
-        static let masthead = Font.system(.largeTitle, design: .serif, weight: .bold)
-        static let heading = Font.title2.weight(.semibold)
-        static let metric = Font.title.monospacedDigit()
+        /// Only for the word Atlas.
+        static let wordmark = Font.system(.largeTitle, design: .serif, weight: .bold)
+        static let masthead = Font.title.weight(.semibold)
+        static let heading = Font.title3.weight(.semibold)
+        static let metric = Font.title.weight(.light).monospacedDigit()
         static let action = Font.headline
         static let prose = Font.body
-        static let support = Font.callout
+        static let support = Font.subheadline
         static let unit = Font.caption
     }
 
     enum Ink {
-        static let background = Color(uiColor: .systemBackground)
-        static let recessed = Color(uiColor: .secondarySystemBackground)
-        static let primary = Color(uiColor: .label)
-        static let rule = Color(uiColor: .separator)
-        static let link = Color(uiColor: .link)
-        static let training = Color(uiColor: .systemTeal)
-        static let meals = Color(uiColor: .systemOrange)
-        static let sleep = Color(uiColor: .systemIndigo)
-        static let warning = Color(uiColor: .systemRed)
-        static let success = Color(uiColor: .systemGreen)
+        /// Words on the background, and the fill of a main button.
+        static let primary = Tone.ink.color
+        /// Smaller words. Dark enough for the darkest corner of the background.
+        static let secondaryTone = Tone(0x273640)
+        static let secondary = secondaryTone.color
+        /// Words on a dark button.
+        static let onPrimary = Color.white
+        static let recessed = Color.white.opacity(0.42)
+        static let rule = Tone.ink.color.opacity(0.14)
+        /// Something that opens a page or does something.
+        static var link: Color { DotRole.goalStep.ink }
+        static var training: Color { DotRole.training.ink }
+        static var meals: Color { DotRole.energy.ink }
+        static var sleep: Color { DotRole.sleep.ink }
+        static let warning = Tone(0x8E1B2F).color
+        static let success = Tone(0x0B4F46).color
 
-        static func supporting(_ contrast: ColorSchemeContrast) -> Color {
-            contrast == .increased ? primary : Color(uiColor: .secondaryLabel)
-        }
-
-        static func prompt(_ contrast: ColorSchemeContrast) -> Color {
-            contrast == .increased ? primary : primary.opacity(0.68)
-        }
-
-        static func boundary(_ contrast: ColorSchemeContrast) -> Color {
-            contrast == .increased ? primary : rule
-        }
+        static func supporting(_ contrast: ColorSchemeContrast) -> Color { contrast == .increased ? primary : secondary }
+        static func prompt(_ contrast: ColorSchemeContrast) -> Color { contrast == .increased ? primary : secondary.opacity(0.85) }
+        static func boundary(_ contrast: ColorSchemeContrast) -> Color { contrast == .increased ? primary : rule }
     }
 
     static func expansion(reducedMotion: Bool) -> Animation? {
@@ -84,7 +84,7 @@ struct AtlasActionStyle: ButtonStyle {
             .padding(.horizontal, AtlasDesign.Space.inset)
             .padding(.vertical, AtlasDesign.Space.related)
             .frame(maxWidth: .infinity, minHeight: AtlasDesign.Layout.control)
-            .foregroundStyle(primary ? AtlasDesign.Ink.background : AtlasDesign.Ink.primary)
+            .foregroundStyle(primary ? AtlasDesign.Ink.onPrimary : AtlasDesign.Ink.primary)
             .background(primary ? AtlasDesign.Ink.primary : AtlasDesign.Ink.recessed, in: Capsule())
             .overlay {
                 if !primary && contrast == .increased {

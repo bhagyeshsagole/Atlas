@@ -13,7 +13,7 @@ struct NotificationPermissionView: View {
 
     var body: some View {
         ZStack {
-            Theme.background.ignoresSafeArea()
+            AtlasRoom()
 
             ScrollView {
                 VStack(spacing: Theme.Spacing.xl) {
@@ -22,7 +22,7 @@ struct NotificationPermissionView: View {
                     // ── Header ────────────────────────────────────
                     VStack(spacing: Theme.Spacing.xs) {
                         Image(systemName: "bell.badge.fill")
-                            .font(.system(size: 52))
+                            .font(Theme.Font.rounded(52))
                             .foregroundStyle(Theme.accent)
 
                         Text("Stay on Track")
@@ -47,7 +47,7 @@ struct NotificationPermissionView: View {
                                             .fill(item.color.opacity(0.16))
                                             .frame(width: 40, height: 40)
                                         Image(systemName: item.icon)
-                                            .font(.system(size: 18, weight: .semibold))
+                                            .font(Theme.Font.rounded(18, weight: .semibold))
                                             .foregroundStyle(item.color)
                                     }
                                     VStack(alignment: .leading, spacing: 2) {
@@ -70,7 +70,7 @@ struct NotificationPermissionView: View {
                                 }
                             }
                         }
-                        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous))
+                        .atlasCard()
                     }
                     .padding(.horizontal, Theme.Spacing.md)
 

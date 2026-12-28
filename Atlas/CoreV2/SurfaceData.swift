@@ -46,6 +46,11 @@ extension AthleteStores {
     func glance(inSession: Bool = false, at now: Date = .now) -> AthleteGlance? {
         guard recovery.lastLoaded != nil || fuel.lastLoaded != nil else { return nil }
         var glance = AthleteGlance(asOf: now)
+        if let shape = days.today.value, Calendar.current.isDate(shape.day, inSameDayAs: now) {
+            let response = days.body.value
+            glance.day = .init(corners: shape.corners.map { .init(name: $0.kind.rawValue, share: $0.value, isDone: $0.isDone, isOver: $0.isOver) },
+                               signs: response.map { $0.isSick ? [] : $0.parts.map { .init(name: $0.sign.rawValue, share: $0.position) } } ?? [], isComplete: shape.isComplete)
+        }
         glance.recovery = recovery.score.value.map { .init(score: $0.score, band: $0.band.rawValue, confidence: $0.confidence.rawValue) }
         if case .insufficientData(let days, let required) = recovery.score { glance.recoveryDaysToGo = max(1, required - days) }
         glance.sleepDebtHours = recovery.sleep.value?.debtHours
@@ -55,7 +60,7 @@ extension AthleteStores {
         let hasDrink = fuel.drinks.contains { Calendar.current.isDate($0.date, inSameDayAs: now) }
         glance.waterMl = hasDrink ? fuel.total(.water) : nil
         glance.caffeineMg = fuel.caffeine(at: now)?.mg
-// Gym and rock grades stay apart, so this is the hardest where the athlete climbed last.
+        // Gym and rock grades stay apart, so this is the hardest where the athlete climbed last.
         if let last = history.current.climbs.filter(\.outcome.isSend).max(by: { $0.date < $1.date }) {
             glance.hardestClimb = climbing.pyramid(last.scale.isBouldering ? climbing.boulderScale : climbing.ropeScale, place: last.place).value?.hardest
             glance.climbPlace = last.place?.rawValue
@@ -63,6 +68,7 @@ extension AthleteStores {
         glance.streakWeeks = history.current.workouts.isEmpty ? nil : recovery.streak
         glance.muscles = (strength.muscles.value ?? []).sorted { $0.sets > $1.sets }.prefix(6).map { .init(name: $0.muscle, sets: $0.sets, rested: $0.rested) }
         glance.actions = today.quickActions(inSession: inSession).compactMap(\.url)
+        glance.colors = preferences.colors.rawValue
         return glance
     }
 

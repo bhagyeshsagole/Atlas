@@ -21,7 +21,7 @@ enum WorkoutTrackType: String, Codable, CaseIterable, Identifiable {
         case .running:      return "Running"
         case .swimming:     return "Swimming"
         case .cycling:      return "Cycling"
-        case .rockClimbing: return "Rock Climbing"
+        case .rockClimbing: return "Rock climbing"
         case .yoga:         return "Yoga"
         case .hiit:         return "HIIT"
         case .walking:      return "Walking"
@@ -37,23 +37,9 @@ enum WorkoutTrackType: String, Codable, CaseIterable, Identifiable {
         case .cycling:      return "figure.outdoor.cycle"
         case .rockClimbing: return "figure.climbing"
         case .yoga:         return "figure.mind.and.body"
-        case .hiit:         return "bolt.fill"
+        case .hiit:         return "figure.highintensity.intervaltraining"
         case .walking:      return "figure.walk"
         case .stretching:   return "figure.flexibility"
-        }
-    }
-
-    var color: Color {
-        switch self {
-        case .strength:     return Color(hex: "30D158")
-        case .running:      return Color(hex: "0A84FF")
-        case .swimming:     return Color(hex: "64D2FF")
-        case .cycling:      return Color(hex: "32ADE6")
-        case .rockClimbing: return Color(hex: "C8A97E")
-        case .yoga:         return Color(hex: "BF5AF2")
-        case .hiit:         return Color(hex: "FF375F")
-        case .walking:      return Color(hex: "5AC8FA")
-        case .stretching:   return Color(hex: "BF5AF2")
         }
     }
 }

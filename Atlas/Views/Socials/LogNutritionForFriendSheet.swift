@@ -35,7 +35,7 @@ struct LogNutritionForFriendSheet: View {
 
     var body: some View {
         NavigationStack {
-            ZStack { Theme.background.ignoresSafeArea()
+            ZStack { AtlasRoom()
                 ScrollView {
                     VStack(spacing: Theme.Spacing.lg) {
                         // Friend picker
@@ -78,7 +78,7 @@ struct LogNutritionForFriendSheet: View {
                                         Button { mealType = m } label: {
                                             Text(m.replacingOccurrences(of: "_", with: " ").capitalized)
                                                 .font(Theme.Font.micro).fontWeight(.semibold)
-                                                .foregroundStyle(mealType == m ? .black : Theme.textSecondary)
+                                                .foregroundStyle(mealType == m ? Theme.onAccent : Theme.textSecondary)
                                                 .padding(.horizontal, 12).padding(.vertical, 6)
                                                 .background(mealType == m ? Theme.accent : Theme.cardBackground,
                                                             in: Capsule())
@@ -119,12 +119,12 @@ struct LogNutritionForFriendSheet: View {
 
                         Button { Task { await send() } } label: {
                             Group {
-                                if isSending { ProgressView().tint(.black) }
+                                if isSending { ProgressView().tint(Theme.onAccent) }
                                 else if sent { Label("Sent!", systemImage: "checkmark").font(Theme.Font.rounded(16, weight: .bold)) }
                                 else { Text("Send to Friend").font(Theme.Font.rounded(16, weight: .bold)) }
                             }
                         }
-                        .foregroundStyle(.black).frame(maxWidth: .infinity).frame(height: 50)
+                        .foregroundStyle(Theme.onAccent).frame(maxWidth: .infinity).frame(height: 50)
                         .background(canSend ? Theme.accent : Theme.textSecondary.opacity(0.3),
                                     in: RoundedRectangle(cornerRadius: Theme.Radius.md))
                         .disabled(!canSend || isSending || sent)
@@ -149,9 +149,9 @@ struct LogNutritionForFriendSheet: View {
         Button(action: action) {
             HStack(spacing: 6) {
                 Circle().fill(Theme.accent.opacity(0.2)).frame(width: 26, height: 26)
-                    .overlay(Text(p.initial).font(.system(size: 11, weight: .bold)).foregroundStyle(Theme.accent))
+                    .overlay(Text(p.initial).font(Theme.Font.rounded(11, weight: .bold)).foregroundStyle(Theme.accent))
                 Text(p.displayTitle).font(Theme.Font.micro).fontWeight(.semibold)
-                    .foregroundStyle(selected ? .black : Theme.textPrimary)
+                    .foregroundStyle(selected ? Theme.onAccent : Theme.textPrimary)
             }
             .padding(.horizontal, 10).padding(.vertical, 6)
             .background(selected ? Theme.accent : Theme.cardBackground, in: Capsule())
@@ -168,7 +168,7 @@ struct LogNutritionForFriendSheet: View {
                 .keyboardType(.numberPad)
                 .padding(.vertical, Theme.Spacing.sm)
                 .background(color.opacity(0.08), in: RoundedRectangle(cornerRadius: Theme.Radius.sm))
-            Text(label).font(.system(size: 9, weight: .medium)).foregroundStyle(Theme.textSecondary)
+            Text(label).font(Theme.Font.rounded(9, weight: .medium)).foregroundStyle(Theme.textSecondary)
         }
         .frame(maxWidth: .infinity)
     }

@@ -8,33 +8,19 @@ import AppIntents
 struct ActivityFeedView: View {
     let userId: UUID
 
+    /// "all" or a kind of training such as "lift".
     private struct ActivityTypeFilter: Identifiable, Equatable {
-        let id: String          // "all" or a workoutType string like "lift", "run", "climb"
-        let title: String
-        let accentColor: Color
-        let icon: String
-
-        static let all = ActivityTypeFilter(id: "all", title: "All", accentColor: Theme.accent, icon: "square.grid.2x2.fill")
-
-        static func from(workoutType: String) -> ActivityTypeFilter {
-            switch workoutType {
-            case "lift":    return ActivityTypeFilter(id: "lift",    title: "Weights",    accentColor: Theme.accentLifting,   icon: "dumbbell.fill")
-            case "run":     return ActivityTypeFilter(id: "run",     title: "Runs",       accentColor: Theme.accentRunning,   icon: "figure.run")
-            case "swim":    return ActivityTypeFilter(id: "swim",    title: "Swim",       accentColor: Color(hex: "4EA8C4"),  icon: "figure.pool.swim")
-            case "cycle":   return ActivityTypeFilter(id: "cycle",   title: "Cycling",    accentColor: Color(hex: "6EBA7A"),  icon: "figure.outdoor.cycle")
-            case "climb":   return ActivityTypeFilter(id: "climb",   title: "Rock Climbing", accentColor: Color(hex: "C8A97E"), icon: "figure.climbing")
-            case "stretch": return ActivityTypeFilter(id: "stretch", title: "Stretching", accentColor: Theme.accentStretching, icon: "figure.flexibility")
-            case "yoga":    return ActivityTypeFilter(id: "yoga",    title: "Yoga",       accentColor: Color(hex: "A988C9"),  icon: "figure.mind.and.body")
-            case "hike":    return ActivityTypeFilter(id: "hike",    title: "Hiking",     accentColor: Color(hex: "7CA36B"),  icon: "figure.hiking")
-            case "walk":    return ActivityTypeFilter(id: "walk",    title: "Walks",      accentColor: Theme.textSecondary,   icon: "figure.walk")
-            default:        return ActivityTypeFilter(id: "other",   title: "Other",      accentColor: Theme.textSecondary,   icon: "figure.mixed.cardio")
-            }
-        }
+        let id: String
+        var title: String { WorkoutLook.group(id) }
+        static let all = ActivityTypeFilter(id: "all")
+        static func from(workoutType: String) -> ActivityTypeFilter { .init(id: WorkoutLook.group(workoutType) == "Other" ? "other" : workoutType) }
     }
 
     @State private var service = WorkoutFeedService.shared
     private let historyRouter = HistoryRouter.shared
     @State private var selectedWorkout: WorkoutFeedItem? = nil
+    @State private var failedDelete: WorkoutFeedItem?
+    @State private var deleting = false
     @State private var workoutToDelete: WorkoutFeedItem? = nil
     @State private var showDeleteConfirm = false
     @State private var workoutToShare: WorkoutShareID? = nil
@@ -43,6 +29,14 @@ struct ActivityFeedView: View {
     @State private var mergeAtlasItem: WorkoutFeedItem? = nil
     @State private var dismissedSuggestions: Set<UUID> = []
     @State private var runPromptItem: WorkoutFeedItem? = nil
+    @State private var linkedHealth: WorkoutFeedItem?
+    @State private var linkedContext: AtlasWorkoutContext?
+    @State private var linkedRun: WorkoutFeedService.RunDetailsContext?
+    @State private var routeFailed = false
+    @State private var workoutMissing = false
+    @State private var resolvingLink = false
+    private var pendingID: UUID? { deepLinkRouter.pendingWorkoutID }
+    private var pendingStart: Date? { deepLinkRouter.pendingWorkoutStart }
     @State private var promptedRunIds: Set<UUID> = []
     @State private var selectedFilter: ActivityTypeFilter = ActivityTypeFilter.all
     @State private var searchText = ""
@@ -56,97 +50,69 @@ struct ActivityFeedView: View {
     @State private var mergeSuggestions: [WorkoutFeedItem] = []
     @State private var availableFilters: [ActivityTypeFilter] = [ActivityTypeFilter.all]
     @State private var filteredFeedItems: [WorkoutFeedItem] = []
+    /// Sessions that this phone saved and the server doesn't have yet.
+    @State private var unsent: [WorkoutFeedItem] = []
+    @Environment(AthleteSession.self) private var session
 
     var body: some View {
-        ZStack {
-            Theme.background.ignoresSafeArea()
-
-            if service.isLoading && service.feedItems.isEmpty {
-                ProgressView()
-                    .tint(Theme.accent)
-            } else {
-                NavigationStack {
-                    feedContent
-                        .atlasBackground()
-                        .navigationTitle("Activity")
-                        .navigationBarTitleDisplayMode(.large)
-                        .searchable(text: $searchText, prompt: "Search workouts or exercises")
-                        .toolbar { toolbarContent }
-                        .navigationDestination(item: $selectedWorkout) { item in
-                            WorkoutDetailView(item: item, userId: userId) {
-                                Task { await service.loadFeed(userId: userId) }
-                            }
-                        }
-                        .alert(
-                            "Delete this workout?",
-                            isPresented: $showDeleteConfirm
-                        ) {
-                            Button("Delete", role: .destructive) {
-                                guard let target = workoutToDelete else { return }
-                                Task {
-                                    do {
-                                        try await service.deleteWorkout(workoutId: target.id, userId: userId)
-                                    } catch {
-                                        AppLogger.data.error("[History] delete failed: \(error)")
-                                    }
-                                }
-                                workoutToDelete = nil
-                            }
-                            Button("Cancel", role: .cancel) { workoutToDelete = nil }
-                        } message: {
-                            Text("This cannot be undone.")
-                        }
-                        .refreshable {
-                            await service.refresh(userId: userId)
-                            evaluateRunPrompt()
-                        }
-                        .sheet(item: $workoutToShare) { wId in
-                            ShareWorkoutSheet(workoutId: wId.id)
-                                .presentationBackground(Theme.background)
-                        }
-                        .sheet(item: $mergeAtlasItem) { atlasItem in
-                            let candidates = service.mergeCandidates(for: atlasItem)
-                            LinkHealthWorkoutSheet(
-                                atlasItem: atlasItem,
-                                candidates: candidates,
-                                userId: userId
-                            ) {
-                                mergeAtlasItem = nil
-                            }
-                            .presentationBackground(Color.black)
-                            .presentationDetents([.medium])
-                            .presentationDragIndicator(.visible)
-                        }
-                        .sheet(item: $runPromptItem) { runItem in
-                            RunDetailsSheet(
-                                item: runItem,
-                                initialSubtype: nil,
-                                initialNotes: ""
-                            ) { subtype, notes in
-                                Task {
-                                    do {
-                                        try await service.saveRunDetails(
-                                            for: runItem,
-                                            userId: userId,
-                                            workoutSubtype: subtype,
-                                            notes: notes
-                                        )
-                                        runPromptItem = nil
-                                        await service.refresh(userId: userId)
-                                    } catch {
-                                        AppLogger.data.error("[RunDetails] auto prompt save failed: \(error)")
-                                    }
-                                }
-                            }
-                        }
+        feedContent
+            .atlasRoom()
+            .safeAreaInset(edge: .top, spacing: 0) {
+                VStack(spacing: 0) {
+                    if routeFailed { LoadRetry("Couldn’t open this workout.") { await openWorkoutLink() } }
+                    if let target = failedDelete { LoadRetry("Couldn’t delete \(target.title).") { await delete(target) } }
+                    if service.loadFailed { LoadRetry("Couldn’t load workouts from Atlas.") { await service.refresh(userId: userId) } }
                 }
+                .padding(.horizontal, AtlasDesign.Space.gutter)
             }
-        }
+            .navigationTitle("Workout history")
+            .navigationBarTitleDisplayMode(.inline)
+            .searchable(text: $searchText, prompt: "Search workouts or exercises")
+            .toolbar { toolbarContent }
+            .navigationDestination(item: $selectedWorkout) { item in
+                WorkoutDetailView(item: item, userId: userId) { Task { await service.loadFeed(userId: userId) } }
+            }
+            .alert("Delete this workout?", isPresented: $showDeleteConfirm) {
+                Button("Delete", role: .destructive) {
+                    guard let target = workoutToDelete else { return }
+                    Task { await delete(target) }
+                    workoutToDelete = nil
+                }
+                Button("Cancel", role: .cancel) { workoutToDelete = nil }
+            } message: { Text("This cannot be undone.") }
+            .refreshable {
+                await service.refresh(userId: userId)
+                evaluateRunPrompt()
+            }
+            .sheet(item: $workoutToShare) { ShareWorkoutSheet(workoutId: $0.id).presentationBackground { AtlasRoom(isCalm: true) } }
+            .sheet(item: $mergeAtlasItem) { atlasItem in
+                LinkHealthWorkoutSheet(atlasItem: atlasItem, candidates: service.mergeCandidates(for: atlasItem), userId: userId) { mergeAtlasItem = nil }
+                    .presentationBackground { AtlasRoom(isCalm: true) }
+                    .presentationDetents([.medium, .large])
+                    .presentationDragIndicator(.visible)
+            }
+            .sheet(item: $linkedHealth) { workout in
+                AddContextSheet(hkWorkout: workout, userId: userId, existingContext: linkedContext) {
+                    linkedHealth = nil
+                    Task { await service.refresh(userId: userId) }
+                }
+                .presentationBackground { AtlasRoom(isCalm: true) }
+            }
+            .sheet(item: $runPromptItem, onDismiss: { linkedRun = nil }) { runItem in
+                RunDetailsSheet(item: runItem, initialSubtype: linkedRun?.workoutSubtype, initialNotes: linkedRun?.notes ?? "") { subtype, notes in
+                    try await service.saveRunDetails(for: runItem, userId: userId, workoutSubtype: subtype, notes: notes)
+                    await service.refresh(userId: userId)
+                }
+                .presentationBackground { AtlasRoom(isCalm: true) }
+            }
         .task {
             await service.loadFeedIfNeeded(userId: userId)
-            evaluateRunPrompt()
+            if pendingID != nil || pendingStart != nil { await openWorkoutLink() }
+            else { evaluateRunPrompt() }
             applyPendingHistoryFilter()
+            await catchUp()
         }
+        .onChange(of: session.stores?.sync.waiting) { _, _ in Task { await catchUp() } }
         .onAppear {
             applyPendingHistoryFilter()
             if let term = deepLinkRouter.pendingSearchTerm {
@@ -154,6 +120,14 @@ struct ActivityFeedView: View {
                 deepLinkRouter.pendingSearchTerm = nil
             }
             refreshDerivedFeedState()
+        }
+        .onChange(of: pendingID) { _, id in if id != nil { Task { await openWorkoutLink() } } }
+        .onChange(of: pendingStart) { _, start in if start != nil { Task { await openWorkoutLink() } } }
+        .onChange(of: service.isLoading) { _, loading in
+            if !loading && (pendingID != nil || pendingStart != nil) { Task { await openWorkoutLink() } }
+        }
+        .alert("Couldn’t find this workout", isPresented: $workoutMissing) {
+            Button("Stay in history", role: .cancel) {}
         }
         .onChange(of: historyRouter.pendingFilterType) { _, _ in applyPendingHistoryFilter() }
         .onChange(of: service.feedItems) { _, _ in refreshDerivedFeedState() }
@@ -169,7 +143,7 @@ struct ActivityFeedView: View {
 
     private func applyPendingHistoryFilter() {
         guard let type = historyRouter.pendingFilterType else { return }
-        withAnimation(.snappy) { selectedFilter = .from(workoutType: type) }
+        withAnimation(.smooth(duration: 0.25)) { selectedFilter = .from(workoutType: type) }
         historyRouter.pendingFilterType = nil
     }
 
@@ -177,12 +151,8 @@ struct ActivityFeedView: View {
 
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
-        ToolbarItem(placement: .navigationBarTrailing) {
-            if service.isLoading {
-                ProgressView()
-                    .tint(Theme.accent)
-                    .scaleEffect(0.85)
-            }
+        if let stores = AthleteSession.shared.stores, stores.account == userId {
+            ToolbarItem(placement: .topBarTrailing) { TrainingTools(stores: stores) }
         }
     }
 
@@ -196,8 +166,10 @@ struct ActivityFeedView: View {
             return !service.candidateHKMatches(for: item).isEmpty
         }
 
+        let known = Set(service.feedItems.map(\.id)), own = unsent.filter { !known.contains($0.id) }
+        let items = own.isEmpty ? service.feedItems : (service.feedItems + own).sorted { $0.startedAt > $1.startedAt }
         var seen: [String: Date] = [:]
-        for item in service.feedItems {
+        for item in items {
             let t = item.workoutType
             if seen[t] == nil { seen[t] = item.startedAt }
             else if item.startedAt > seen[t]! { seen[t] = item.startedAt }
@@ -208,8 +180,8 @@ struct ActivityFeedView: View {
         availableFilters = [ActivityTypeFilter.all] + sorted
 
         let byType = selectedFilter.id != "all"
-            ? service.feedItems.filter { $0.workoutType == selectedFilter.id }
-            : service.feedItems
+            ? items.filter { $0.workoutType == selectedFilter.id }
+            : items
         let term = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         filteredFeedItems = term.isEmpty ? byType : byType.filter { item in
             item.title.localizedCaseInsensitiveContains(term)
@@ -217,9 +189,100 @@ struct ActivityFeedView: View {
         }
     }
 
+    /// A session goes to the server on its own a moment after it was saved, or when the connection returns.
+    /// The feed only knows the server, so until then the list takes the session from this phone.
+    private func catchUp() async {
+        guard let stores = session.stores, stores.account == userId, !service.isLoading else { return }
+        let waiting = await stores.sync.waitingIDs(Tables.workouts.name), known = Set(service.feedItems.map(\.id)), rows = stores.history.current
+        let own = rows.workouts.filter { !known.contains($0.id) }
+        if own.contains(where: { !waiting.contains("\($0.id)") }) { await service.refresh(userId: userId) }
+        unsent = own.filter { waiting.contains("\($0.id)") }.map { WorkoutFeedItem($0, in: rows) }
+        refreshDerivedFeedState()
+    }
+
+    private func delete(_ target: WorkoutFeedItem) async {
+        guard !deleting else { return }
+        deleting = true
+        defer { deleting = false }
+        do {
+            try await service.deleteWorkout(workoutId: target.id, userId: userId)
+            failedDelete = nil
+            unsent.removeAll { $0.id == target.id }
+            refreshDerivedFeedState()
+            await AthleteSession.shared.stores?.history.load(force: true)
+        } catch {
+            if !error.isCancellation { failedDelete = target }
+        }
+    }
+
+    private func openWorkoutLink() async {
+        guard !service.isLoading, !resolvingLink, pendingID != nil || pendingStart != nil else { return }
+        let id = pendingID, start = pendingStart
+        resolvingLink = true
+        routeFailed = false
+        defer {
+            resolvingLink = false
+            if !routeFailed && !Task.isCancelled && (pendingID != nil || pendingStart != nil) {
+                Task { await openWorkoutLink() }
+            }
+        }
+        let details = WorkoutDetails(account: userId, client: SupabaseService.shared.client)
+        do {
+            if let id {
+                var match = service.feedItems.first { $0.source == .atlas && $0.id == id }
+                if match == nil, let saved = try await details.workout(id), let date = saved.startedAt {
+                    let blocks = saved.exercises
+                    match = WorkoutFeedItem(
+                        id: id, workoutType: saved.workout_type, workoutSubtype: saved.workout_subtype,
+                        title: saved.title ?? WorkoutFeedService.defaultTitle(type: saved.workout_type, subtype: saved.workout_subtype),
+                        startedAt: date, endedAt: saved.ended_at.flatMap { Timestamp.date($0) },
+                        durationSeconds: saved.duration_seconds, caloriesBurned: saved.calories_burned,
+                        source: .atlas, runStats: saved.run,
+                        liftStats: blocks.isEmpty ? nil : LiftStats(exerciseCount: blocks.count,
+                                                                     totalSets: blocks.flatMap(\.sets).count),
+                        notes: saved.notes, appleHealthId: saved.apple_health_id
+                    )
+                }
+                guard pendingID == id, !Task.isCancelled else { return }
+                deepLinkRouter.pendingWorkoutID = nil
+                selectedWorkout = match
+                workoutMissing = match == nil
+            } else if let start {
+                let matches: (WorkoutFeedItem) -> Bool = {
+                    $0.source == .healthKit && abs($0.startedAt.timeIntervalSince(start)) < 1
+                }
+                var match = service.feedItems.first(where: matches)
+                if match == nil {
+                    let workouts = await HealthKitService.shared.fetchWorkouts(inMonth: start)
+                    match = workouts.first(where: matches)
+                }
+                guard pendingStart == start, !Task.isCancelled else { return }
+                if let match {
+                    let saved = try await details.workout(health: match.id)
+                    guard pendingStart == start, !Task.isCancelled else { return }
+                    if match.workoutType == "run" {
+                        if let saved {
+                            guard let context = await service.fetchRunDetailsContext(for: match, userId: userId),
+                                  context.workoutId == saved.id else { throw WorkoutDetails.Failure.notFound }
+                            linkedRun = context
+                        } else { linkedRun = nil }
+                        promptedRunIds.insert(match.id)
+                        runPromptItem = match
+                    } else {
+                        linkedContext = saved.map(AtlasWorkoutContext.init(saved:))
+                        linkedHealth = match
+                    }
+                } else { workoutMissing = true }
+                deepLinkRouter.pendingWorkoutStart = nil
+            }
+        } catch {
+            if !error.isCancellation { routeFailed = true }
+        }
+    }
 
     private func evaluateRunPrompt() {
-        guard runPromptItem == nil else { return }
+        guard pendingID == nil, pendingStart == nil, !resolvingLink,
+              linkedHealth == nil, runPromptItem == nil, selectedWorkout == nil else { return }
         let cutoff = Calendar.current.date(byAdding: .hour, value: -24, to: Date()) ?? Date.distantPast
         if let candidate = service.feedItems.first(where: { item in
             item.workoutType == "run"
@@ -234,441 +297,133 @@ struct ActivityFeedView: View {
 
     // MARK: - Feed Content
 
-    @ViewBuilder
-    private var feedContent: some View {
-        if service.feedItems.isEmpty {
-            emptyState
+    @ViewBuilder private var feedContent: some View {
+        if service.feedItems.isEmpty, unsent.isEmpty, service.isLoading || service.loadFailed {
+            ScrollView { DotView(picture: .weeks(Array(repeating: 0, count: 12), palette: Look.shared.palette)).padding(AtlasDesign.Space.gutter).accessibilityLabel(service.isLoading ? "Loading workouts" : "Workouts not loaded") }
+        } else if service.feedItems.isEmpty, unsent.isEmpty {
+            ScrollView {
+                EmptyPicture(picture: .weeks(Array(repeating: 0, count: 12), palette: Look.shared.palette), sentence: "Your workouts from Atlas, Apple Health and WHOOP appear here.", action: "Start a workout") {
+                    AppDeepLinkRouter.shared.go(to: .open(.startWorkout(type: "lift")))
+                }
+                .padding(AtlasDesign.Space.gutter)
+            }
         } else {
             List {
-                filterPillsRow
-                    .listRowInsets(EdgeInsets(top: 0, leading: Theme.Spacing.md, bottom: Theme.Spacing.xs, trailing: Theme.Spacing.md))
+                Group {
+                    if searchText.isEmpty, selectedFilter == .all { HistoryLead().padding(.bottom, AtlasDesign.Space.tight) }
+                    filterRow
+                    if selectedFilter == .all, !mergeSuggestions.isEmpty { mergeRow }
+                }
+                .listRowSeparator(.hidden)
+                ForEach(months, id: \.month) { group in
+                    Section {
+                        ForEach(group.items) { item in feedItemRow(item).tag(item) }
+                    } header: {
+                        Text(group.month.formatted(.dateTime.month(.wide).year())).font(AtlasDesign.TypeStyle.heading).foregroundStyle(AtlasDesign.Ink.primary).textCase(nil)
+                    }
                     .listRowSeparator(.hidden)
-                    .listRowBackground(Color.clear)
-
-                if selectedFilter == .all && !mergeSuggestions.isEmpty {
-                    mergeSuggestionBanner
-                        .listRowInsets(EdgeInsets(top: 0, leading: Theme.Spacing.md, bottom: 0, trailing: Theme.Spacing.md))
-                        .listRowSeparator(.hidden)
-                        .listRowBackground(Color.clear)
                 }
-
-                ForEach(filteredFeedItems) { item in
-                    feedItemRow(item)
-                        .tag(item)
-                }
-
+                if filteredFeedItems.isEmpty { Text(searchText.isEmpty ? "No workouts of this kind yet." : "No workout matches your search.").foregroundStyle(AtlasDesign.Ink.secondary).listRowSeparator(.hidden).listRowBackground(Color.clear) }
                 if service.hasMore {
-                    HStack {
-                        Spacer()
-                        if service.isLoadingMore {
-                            ProgressView().tint(Theme.accent)
-                        } else {
-                            Color.clear.frame(height: 1)
-                        }
-                        Spacer()
-                    }
-                    .listRowInsets(EdgeInsets())
-                    .listRowSeparator(.hidden)
-                    .listRowBackground(Color.clear)
-                    .onAppear {
-                        Task { await service.loadMore(userId: userId) }
-                    }
+                    Text(service.isLoadingMore ? "Loading older workouts" : " ").font(.footnote).foregroundStyle(AtlasDesign.Ink.secondary).frame(maxWidth: .infinity)
+                        .listRowSeparator(.hidden).listRowBackground(Color.clear)
+                        .onAppear { Task { await service.loadMore(userId: userId) } }
                 }
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
-            .appEntityIdentifier(forSelectionType: WorkoutFeedItem.self) { item in
-                EntityIdentifier(for: WorkoutEntity.self, identifier: item.id)
-            }
+            .environment(\.defaultMinListRowHeight, 1)
+            .appEntityIdentifier(forSelectionType: WorkoutFeedItem.self) { EntityIdentifier(for: WorkoutEntity.self, identifier: $0.id) }
         }
     }
 
-    private var filterPillsRow: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: Theme.Spacing.xs) {
-                ForEach(availableFilters) { filter in
-                    let isSelected = selectedFilter == filter
-                    let accent = filter.accentColor
+    private var months: [(month: Date, items: [WorkoutFeedItem])] {
+        let calendar = Calendar.current
+        return Dictionary(grouping: filteredFeedItems) { calendar.dateInterval(of: .month, for: $0.startedAt)?.start ?? $0.startedAt }.sorted { $0.key > $1.key }.map { ($0.key, $0.value) }
+    }
 
-                    Button {
-                        withAnimation(.easeInOut(duration: 0.18)) {
-                            selectedFilter = filter
-                        }
-                    } label: {
-                        Text(filter.title)
-                            .font(Theme.Font.rounded(13, weight: .semibold))
-                            .foregroundStyle(isSelected ? Theme.textPrimary : Theme.textSecondary)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 9)
-                            .background(
-                                RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
-                                    .fill(isSelected ? accent.opacity(0.22) : Theme.cardBackgroundElevated)
-                                    .overlay(
-                                        RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
-                                            .stroke(isSelected ? accent.opacity(0.65) : Color.white.opacity(0.08), lineWidth: 0.8)
-                                    )
-                            )
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(filter.title)
-                    .accessibilityValue(isSelected ? "Selected" : "")
-                    .accessibilityAddTraits(isSelected ? .isSelected : [])
+    private var filterRow: some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 8) {
+                ForEach(availableFilters) { filter in
+                    Button(filter.title) { withAnimation(.smooth(duration: 0.2)) { selectedFilter = filter } }.buttonStyle(ChipStyle(isOn: selectedFilter == filter))
                 }
             }
+            .padding(.horizontal, AtlasDesign.Space.gutter)
         }
+        .scrollIndicators(.hidden)
+        .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
     }
 
-    // MARK: - Feed Item Row (shared between flat and grouped modes)
+    // MARK: - Rows
 
-    @ViewBuilder
     private func feedItemRow(_ item: WorkoutFeedItem) -> some View {
-        let candidates: [WorkoutFeedItem] = {
-            if item.source == .atlas && !item.isMerged {
-                return service.mergeCandidates(for: item)
+        let candidates = item.source == .atlas && !item.isMerged ? service.mergeCandidates(for: item) : []
+        return HStack(spacing: 4) {
+            Button { selectedWorkout = item } label: { WorkoutLine(type: item.workoutType, title: item.title, detail: detail(item), value: value(item)) }
+                .buttonStyle(PressStyle()).accessibilityHint("Shows workout details")
+            if !candidates.isEmpty {
+                Button("Link \(item.title) with Apple Health", systemImage: "link") { mergeAtlasItem = item }.labelStyle(TapIcon()).buttonStyle(PressStyle())
             }
-            return []
-        }()
-        WorkoutFeedCard(
-            item: item,
-            onTap: { selectedWorkout = item },
-            linkCandidates: candidates,
-            onLinkTap: (item.source == .atlas && !item.isMerged && !candidates.isEmpty) ? { mergeAtlasItem = item } : nil
-        )
-        .padding(.vertical, Theme.Spacing.xs)
-        .listRowInsets(EdgeInsets(top: 0, leading: Theme.Spacing.md, bottom: 0, trailing: Theme.Spacing.md))
-        .listRowSeparator(.hidden)
+        }
+        .listRowInsets(EdgeInsets(top: 0, leading: AtlasDesign.Space.gutter, bottom: 0, trailing: AtlasDesign.Space.gutter))
         .listRowBackground(Color.clear)
         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
             if item.source == .atlas {
-                Button(role: .destructive) {
+                Button("Delete", systemImage: "trash", role: .destructive) {
                     workoutToDelete = item
                     showDeleteConfirm = true
-                } label: {
-                    Label("Delete", systemImage: "trash")
                 }
-                .tint(Color(hex: "FF3B30"))
+                .tint(AtlasDesign.Ink.warning)
             }
         }
         .swipeActions(edge: .leading, allowsFullSwipe: false) {
             if item.source == .atlas {
-                Button {
-                    workoutToShare = WorkoutShareID(id: item.id.uuidString.lowercased())
-                } label: {
-                    Label("Share", systemImage: "square.and.arrow.up")
-                }
-                .tint(Theme.accent)
+                Button("Share", systemImage: "square.and.arrow.up") { workoutToShare = WorkoutShareID(id: item.id.uuidString.lowercased()) }.tint(AtlasDesign.Ink.primary)
             }
         }
     }
 
-    // MARK: - Merge Suggestion Banner
-
-    private var mergeSuggestionBanner: some View {
-        HStack(spacing: Theme.Spacing.sm) {
-            Image(systemName: "link.circle.fill")
-                .font(.system(size: 20))
-                .foregroundStyle(Theme.accent)
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text("\(mergeSuggestions.count == 1 ? "1 workout" : "\(mergeSuggestions.count) workouts") can be linked to Health")
-                    .font(Theme.Font.callout)
-                    .foregroundStyle(Theme.textPrimary)
-                Text("Tap the link icon on Atlas workouts to merge")
-                    .font(Theme.Font.caption)
-                    .foregroundStyle(Theme.textSecondary)
-            }
-
-            Spacer()
-
-            Button {
-                for item in mergeSuggestions {
-                    dismissedSuggestions.insert(item.id)
-                }
-            } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Theme.textSecondary)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Dismiss linking suggestions")
-        }
-        .padding(Theme.Spacing.md)
-        .background(
-            RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
-                .fill(Theme.accent.opacity(0.1))
-                .overlay(
-                    RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
-                        .stroke(Theme.accent.opacity(0.25), lineWidth: 0.5)
-                )
-        )
-        .padding(.vertical, Theme.Spacing.xs)
-    }
-
-    // MARK: - Empty State
-
-    private var emptyState: some View {
-        VStack(spacing: Theme.Spacing.md) {
-            Spacer()
-            Image(systemName: "figure.run.circle")
-                .font(.system(size: 52, weight: .light))
-                .foregroundStyle(Theme.textSecondary)
-            Text("No workouts yet")
-                .font(Theme.Font.title2)
-                .foregroundStyle(Theme.textPrimary)
-            Text("Your workout history from Apple Health and Atlas will appear here.")
-                .font(Theme.Font.callout)
-                .foregroundStyle(Theme.textSecondary)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, Theme.Spacing.xl)
-            Spacer()
-        }
-    }
-}
-
-// MARK: - WorkoutFeedCard
-
-private struct WorkoutFeedCard: View {
-    let item: WorkoutFeedItem
-    let onTap: () -> Void
-    var linkCandidates: [WorkoutFeedItem] = []
-    var onLinkTap: (() -> Void)? = nil
-    @Environment(UserPreferences.self) private var prefs
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-
-    private var accentColor: Color {
-        switch item.workoutType {
-        case "lift":    return Theme.accentLifting
-        case "run":     return Theme.accentRunning
-        case "swim":    return Color(hex: "4EA8C4")
-        case "cycle":   return Color(hex: "6EBA7A")
-        case "climb":   return Color(hex: "C8A97E")
-        case "stretch": return Theme.accentStretching
-        case "yoga":    return Color(hex: "A988C9")
-        case "hike":    return Color(hex: "7CA36B")
-        default:        return Theme.accent
-        }
-    }
-
-    private var typeIcon: String {
-        switch item.workoutType {
-        case "lift":    return "dumbbell.fill"
-        case "run":     return "figure.run"
-        case "swim":    return "figure.pool.swim"
-        case "cycle":   return "figure.outdoor.cycle"
-        case "climb":   return "figure.climbing"
-        case "stretch": return "figure.flexibility"
-        case "yoga":    return "figure.mind.and.body"
-        case "hike":    return "figure.hiking"
-        case "walk":    return "figure.walk"
-        default:        return "figure.mixed.cardio"
-        }
-    }
-
-    private var dateText: String {
-        let cal = Calendar.current
-        if cal.isDateInToday(item.startedAt) {
-            return "Today, \(timeString(item.startedAt))"
-        } else if cal.isDateInYesterday(item.startedAt) {
-            return "Yesterday, \(timeString(item.startedAt))"
-        } else {
-            let f = DateFormatter.cached("EEE MMM d, h:mm a")
-            return f.string(from: item.startedAt)
-        }
-    }
-
-    private func timeString(_ date: Date) -> String {
-        let f = DateFormatter.cached("h:mm a")
-        return f.string(from: date)
-    }
-
-    private var durationText: String? {
-        guard let secs = item.durationSeconds, secs > 0 else { return nil }
-        let mins = secs / 60
-        if mins < 60 { return "\(mins)m" }
-        let h = mins / 60; let m = mins % 60
-        return m == 0 ? "\(h)h" : "\(h)h \(m)m"
-    }
-
-    var body: some View {
-        Button(action: onTap) {
-            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-
-                // Header
-                HStack(alignment: .center, spacing: Theme.Spacing.sm) {
-                    ZStack {
-                        Circle()
-                            .fill(accentColor.opacity(0.18))
-                            .frame(width: 40, height: 40)
-                        Image(systemName: typeIcon)
-                            .font(.system(size: 18, weight: .semibold))
-                            .foregroundStyle(accentColor)
-                    }
-
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(item.title)
-                            .font(Theme.Font.headline)
-                            .foregroundStyle(Theme.textPrimary)
-                            .lineLimit(dynamicTypeSize >= .accessibility1 ? nil : 1)
-                        Text(dateText)
-                            .font(Theme.Font.caption)
-                            .foregroundStyle(Theme.textSecondary)
-                    }
-
-                    Spacer()
-
-                    // Link button only for Atlas workouts that are NOT yet merged and have candidates
-                    if item.source == .atlas && !item.isMerged && !linkCandidates.isEmpty {
-                        Button {
-                            onLinkTap?()
-                        } label: {
-                            Image(systemName: "link.circle.fill")
-                                .font(.system(size: 22, weight: .medium))
-                                .foregroundStyle(Theme.accent)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Link \(item.title) with Apple Health")
-                    }
-
-                    // Badge area
-                    if item.isMerged {
-                        mergedBadgeStack
-                    } else {
-                        sourceBadge
-                    }
-                }
-
-                // Stats row
-                HStack(spacing: Theme.Spacing.md) {
-                    if let dur = durationText {
-                        statChip(icon: "clock", value: dur)
-                    }
-
-                    if let run = item.runStats {
-                        statChip(icon: "map", value: prefs.displayDistance(run.distanceKm))
-                        if let pace = run.avgPaceSecPerKm {
-                            statChip(icon: "speedometer", value: prefs.displayPace(pace))
-                        }
-                    }
-
-                    if let lift = item.liftStats {
-                        if lift.exerciseCount > 0 {
-                            statChip(icon: "list.bullet", value: "\(lift.exerciseCount) ex")
-                        }
-                        if lift.totalSets > 0 {
-                            statChip(icon: "repeat", value: "\(lift.totalSets) sets")
-                        }
-                    }
-
-                    if let cal = item.caloriesBurned, cal > 0 {
-                        statChip(icon: "flame.fill", value: "\(Int(cal)) cal")
-                    }
-                }
-            }
-            .padding(Theme.Spacing.md)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous)
-                    .fill(accentColor.opacity(0.06))
-            )
-            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous))
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(workoutAccessibilityLabel)
-        .accessibilityHint("Shows workout details")
-    }
-
-    private var workoutAccessibilityLabel: String {
-        var parts = [item.title, dateText]
-        if let durationText { parts.append(durationText) }
-        if let run = item.runStats {
-            parts.append(prefs.displayDistance(run.distanceKm))
-        }
-        if let lift = item.liftStats {
-            if lift.exerciseCount > 0 { parts.append("\(lift.exerciseCount) exercises") }
-            if lift.totalSets > 0 { parts.append("\(lift.totalSets) sets") }
-        }
-        if let calories = item.caloriesBurned, calories > 0 {
-            parts.append("\(Int(calories)) calories")
-        }
-        parts.append(item.isMerged ? "Atlas and Apple Health" : (item.source == .atlas ? "Atlas" : "Apple Health"))
+    private func detail(_ item: WorkoutFeedItem) -> String {
+        var parts = ["\(item.startedAt.formatted(.dateTime.weekday(.abbreviated).day())), \(Words.time(item.startedAt))"]
+        if value(item) != nil, let length = WorkoutLook.length(item.durationSeconds), length != value(item) { parts.append(length) }
+        if let pace = item.runStats?.avgPaceSecPerKm { parts.append(prefs.displayPace(pace)) }
+        if item.isMerged { parts.append("with Apple Health") } else if item.source == .healthKit { parts.append("from Apple Health") }
         return parts.joined(separator: ", ")
     }
 
-    // Two badges stacked vertically for merged workouts
-    @ViewBuilder
-    private var mergedBadgeStack: some View {
-        VStack(spacing: 4) {
-            // Top: Health badge
-            HStack(spacing: 4) {
-                Image(systemName: "heart.fill")
-                    .font(.system(size: 9))
-                Text("Health")
-                    .font(Theme.Font.micro)
-            }
-            .foregroundStyle(Color(hex: "FF3B30"))
-            .frame(width: 80, height: 24)
-            .background(Capsule().fill(Color(hex: "FF3B30").opacity(0.12)))
-
-            // Bottom: Atlas badge
-            HStack(spacing: 4) {
-                Image(systemName: "a.circle.fill")
-                    .font(.system(size: 9))
-                Text("Atlas")
-                    .font(Theme.Font.micro)
-            }
-            .foregroundStyle(Color.white)
-            .frame(width: 80, height: 24)
-            .background(
-                Capsule()
-                    .fill(Color(hex: "2C2C2E"))
-                    .overlay(Capsule().stroke(Color.white.opacity(0.2), lineWidth: 0.5))
-            )
-        }
+    /// The one number that says most about this kind of workout.
+    private func value(_ item: WorkoutFeedItem) -> String? {
+        if let run = item.runStats, run.distanceKm > 0 { return prefs.displayDistance(run.distanceKm) }
+        if let lift = item.liftStats, lift.totalSets > 0 { return "\(lift.totalSets) \(lift.totalSets == 1 ? "set" : "sets")" }
+        return WorkoutLook.length(item.durationSeconds)
     }
 
-    @ViewBuilder
-    private var sourceBadge: some View {
-        switch item.source {
-        case .healthKit:
-            HStack(spacing: 4) {
-                Image(systemName: "heart.fill")
-                    .font(.system(size: 9))
-                Text("Health")
-                    .font(Theme.Font.micro)
-            }
-            .foregroundStyle(Color(hex: "FF3B30"))
-            .frame(width: 80, height: 24)
-            .background(Capsule().fill(Color(hex: "FF3B30").opacity(0.12)))
-
-        case .atlas:
-            HStack(spacing: 4) {
-                Image(systemName: "a.circle.fill")
-                    .font(.system(size: 9))
-                Text("Atlas")
-                    .font(Theme.Font.micro)
-            }
-            .foregroundStyle(Color.white)
-            .frame(width: 80, height: 24)
-            .background(
-                Capsule()
-                    .fill(Theme.cardBackgroundElevated)
-                    .overlay(Capsule().stroke(Color.white.opacity(0.2), lineWidth: 0.5))
-            )
-        }
-    }
-
-    @ViewBuilder
-    private func statChip(icon: String, value: String) -> some View {
+    private var mergeRow: some View {
         HStack(spacing: 4) {
-            Image(systemName: icon)
-                .font(.system(size: 10, weight: .medium))
-                .foregroundStyle(Theme.textSecondary)
-            Text(value)
-                .font(Theme.Font.micro)
-                .foregroundStyle(Theme.textSecondary)
+            AtlasRow("\(mergeSuggestions.count == 1 ? "1 workout" : "\(mergeSuggestions.count) workouts") can be linked with Apple Health", detail: "Tap the link beside a workout, and both become one entry.") { Image(systemName: "link").frame(width: 28) }
+            Button("Dismiss linking suggestions", systemImage: "xmark") { dismissedSuggestions.formUnion(mergeSuggestions.map(\.id)) }.labelStyle(TapIcon()).buttonStyle(PressStyle())
         }
+        .listRowInsets(EdgeInsets(top: 0, leading: AtlasDesign.Space.gutter, bottom: 0, trailing: AtlasDesign.Space.tight)).listRowBackground(Color.clear)
     }
+}
 
+/// How often someone trained in the last twelve weeks.
+private struct HistoryLead: View {
+    @Environment(AthleteSession.self) private var session
+
+    var body: some View {
+        let calendar = Calendar.current, week = calendar.mondayWeek(of: .now)?.start ?? .now
+        let starts = (0..<12).reversed().compactMap { calendar.date(byAdding: .weekOfYear, value: -$0, to: week) }
+        let all = session.stores?.history.current.workouts ?? []
+        let counts = starts.map { start in all.filter { calendar.mondayWeek(of: $0.startedAt)?.start == start }.count }
+        let past = counts.dropLast().filter { $0 > 0 }.sorted(), now = counts.last ?? 0
+        PageLead(picture: .weeks(counts, palette: Look.shared.palette), meaning: "Workouts in each of the last twelve weeks: \(counts.map(String.init).joined(separator: ", "))",
+                 figure: "\(now)", note: now == 1 ? "workout this week" : "workouts this week",
+                 sentence: past.count >= 3 ? "Your usual week has \(past[past.count / 2])." : nil, tallest: 110)
+            .padding(.horizontal, AtlasDesign.Space.gutter)
+            .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
+    }
 }
 
 // MARK: - LinkHealthWorkoutSheet
@@ -681,6 +436,7 @@ private struct LinkHealthWorkoutSheet: View {
 
     @State private var selectedCandidate: WorkoutFeedItem?
     @State private var isMerging = false
+    @State private var mergeFailed = false
     @Environment(\.dismiss) private var dismiss
 
     private let service = WorkoutFeedService.shared
@@ -695,199 +451,64 @@ private struct LinkHealthWorkoutSheet: View {
         self._selectedCandidate = State(initialValue: firstHK ?? candidates.first)
     }
 
+    private var canMerge: Bool { selectedCandidate?.source == .healthKit && !isMerging }
+
     var body: some View {
-        VStack(spacing: 0) {
-            RoundedRectangle(cornerRadius: 2)
-                .fill(Color.white.opacity(0.3))
-                .frame(width: 36, height: 4)
-                .padding(.top, Theme.Spacing.md)
-
-            ScrollView {
-                VStack(spacing: Theme.Spacing.lg) {
-                    VStack(spacing: 4) {
-                        Image(systemName: "link.circle.fill")
-                            .font(.system(size: 36))
-                            .foregroundStyle(Theme.accent)
-                        Text("Link with another workout")
-                            .font(Theme.Font.title2)
-                            .foregroundStyle(Theme.textPrimary)
-                        Text("Merging will sync duration and calories from Apple Health into your Atlas workout.")
-                            .font(Theme.Font.caption)
-                            .foregroundStyle(Theme.textSecondary)
-                            .multilineTextAlignment(.center)
-                    }
-                    .padding(.top, Theme.Spacing.md)
-
-                    workoutRow(item: atlasItem, isAtlas: true)
-
-                    Image(systemName: "arrow.down")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(Theme.textSecondary)
-
+        NavigationStack {
+            AtlasPage {
+                AtlasSection("In Atlas") { line(atlasItem, isOn: nil) }
+                AtlasSection("In Apple Health") {
                     if candidates.isEmpty {
-                        Text("No nearby workouts found within 2 hours.")
-                            .font(Theme.Font.callout)
-                            .foregroundStyle(Theme.textSecondary)
-                            .multilineTextAlignment(.center)
-                            .padding(.vertical, Theme.Spacing.sm)
-                    } else if candidates.count > 1 {
-                        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                            Text("SELECT WORKOUT TO MERGE")
-                                .font(Theme.Font.micro)
-                                .foregroundStyle(Theme.textSecondary)
-                                .padding(.horizontal, Theme.Spacing.xs)
-
+                        Text("No matching workouts in Apple Health within an hour of this one.").foregroundStyle(AtlasDesign.Ink.secondary)
+                    } else {
+                        VStack(spacing: 0) {
                             ForEach(candidates) { candidate in
-                                Button {
-                                    selectedCandidate = candidate
-                                } label: {
-                                    HStack {
-                                        workoutRow(item: candidate, isAtlas: candidate.source == .atlas)
-                                        if selectedCandidate?.id == candidate.id {
-                                            Image(systemName: "checkmark.circle.fill")
-                                                .foregroundStyle(Theme.accent)
-                                                .padding(.trailing, Theme.Spacing.sm)
-                                        }
-                                    }
-                                }
-                                .buttonStyle(.plain)
-
-                                if candidate.source == .atlas {
-                                    Text("Atlas + Atlas merge not yet supported.")
-                                        .font(Theme.Font.micro)
-                                        .foregroundStyle(Color(hex: "FF3B30"))
-                                        .padding(.horizontal, Theme.Spacing.sm)
-                                        .padding(.bottom, Theme.Spacing.xs)
-                                }
+                                Button { selectedCandidate = candidate } label: { line(candidate, isOn: selectedCandidate?.id == candidate.id) }.buttonStyle(PressStyle())
+                                if candidate.source == .atlas { Text("Two Atlas workouts can’t be linked yet.").font(.footnote).foregroundStyle(AtlasDesign.Ink.secondary).frame(maxWidth: .infinity, alignment: .leading) }
                             }
                         }
-                    } else if let candidate = selectedCandidate {
-                        workoutRow(item: candidate, isAtlas: candidate.source == .atlas)
-
-                        if candidate.source == .atlas {
-                            Text("Atlas + Atlas merge not yet supported.")
-                                .font(Theme.Font.caption)
-                                .foregroundStyle(Color(hex: "FF3B30"))
-                                .multilineTextAlignment(.center)
-                        }
                     }
-
-                    // Merge button — only enabled if selected candidate is HK
-                    let canMerge: Bool = {
-                        guard let c = selectedCandidate else { return false }
-                        return c.source == .healthKit && !isMerging
-                    }()
-
-                    Button {
-                        guard let hkItem = selectedCandidate,
-                              hkItem.source == .healthKit,
-                              !isMerging else { return }
-                        isMerging = true
-                        Task {
-                            defer { isMerging = false }
-                            try? await service.mergeAtlasWithHealthKit(
-                                atlasId: atlasItem.id,
-                                hkItem: hkItem,
-                                userId: userId
-                            )
-                            dismiss()
-                            onDismiss()
-                        }
-                    } label: {
-                        HStack(spacing: Theme.Spacing.xs) {
-                            if isMerging {
-                                ProgressView().tint(.white).scaleEffect(0.85)
-                            } else {
-                                Image(systemName: "link")
-                                    .font(.system(size: 14, weight: .semibold))
-                            }
-                            Text(isMerging ? "Merging…" : "Merge Workouts")
-                                .font(Theme.Font.rounded(15, weight: .semibold))
-                        }
-                        .foregroundStyle(.white)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 50)
-                        .background(
-                            Capsule().fill(canMerge ? Theme.accent : Theme.accent.opacity(0.4))
-                        )
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(!canMerge)
-
-                    Button {
+                }
+                VStack(alignment: .leading, spacing: 12) {
+                    if mergeFailed { Text("Couldn’t link these workouts. Check your connection and try again.").font(.subheadline) }
+                    Button(isMerging ? "Linking" : "Link both workouts") { merge() }.buttonStyle(AtlasActionStyle(emphasis: .primary, showsProgress: isMerging)).disabled(!canMerge)
+                    Text("Your sets stay, and heart rate and energy come from Apple Health.").font(.footnote).foregroundStyle(AtlasDesign.Ink.secondary)
+                }
+            }
+            .navigationTitle("Link with Apple Health").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") {
                         dismiss()
                         onDismiss()
-                    } label: {
-                        Text("Cancel")
-                            .font(Theme.Font.callout)
-                            .foregroundStyle(Theme.textSecondary)
                     }
-                    .buttonStyle(.plain)
                 }
-                .padding(.horizontal, Theme.Spacing.md)
-                .padding(.bottom, Theme.Spacing.xxl)
             }
         }
+        .tint(AtlasDesign.Ink.primary)
     }
 
-    @ViewBuilder
-    private func workoutRow(item: WorkoutFeedItem, isAtlas: Bool) -> some View {
-        HStack(spacing: Theme.Spacing.sm) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(item.title)
-                    .font(Theme.Font.headline)
-                    .foregroundStyle(Theme.textPrimary)
-                    .lineLimit(1)
-
-                let f = DateFormatter.cached("EEE MMM d, h:mm a")
-                Text(f.string(from: item.startedAt))
-                    .font(Theme.Font.caption)
-                    .foregroundStyle(Theme.textSecondary)
-
-                HStack(spacing: Theme.Spacing.md) {
-                    if let secs = item.durationSeconds, secs > 0 {
-                        let mins = secs / 60
-                        let durStr = mins < 60 ? "\(mins)m" : "\(mins/60)h \(mins%60 == 0 ? "" : "\(mins%60)m")"
-                        Label(durStr, systemImage: "clock")
-                            .font(Theme.Font.micro)
-                            .foregroundStyle(Theme.textSecondary)
-                    }
-                    if let cal = item.caloriesBurned, cal > 0 {
-                        Label("\(Int(cal)) cal", systemImage: "flame.fill")
-                            .font(Theme.Font.micro)
-                            .foregroundStyle(Theme.textSecondary)
-                    }
-                }
-            }
-
-            Spacer()
-
-            HStack(spacing: 4) {
-                Image(systemName: isAtlas ? "a.circle.fill" : "heart.fill")
-                    .font(.system(size: 9))
-                Text(isAtlas ? "Atlas" : "Health")
-                    .font(Theme.Font.micro)
-            }
-            .foregroundStyle(isAtlas ? Color.white : Color(hex: "FF3B30"))
-            .padding(.horizontal, Theme.Spacing.xs)
-            .padding(.vertical, 3)
-            .background(
-                Group {
-                    if isAtlas {
-                        Capsule().fill(Theme.cardBackgroundElevated)
-                            .overlay(Capsule().stroke(Color.white.opacity(0.2), lineWidth: 0.5))
-                    } else {
-                        Capsule().fill(Color(hex: "FF3B30").opacity(0.12))
-                    }
-                }
-            )
+    private func line(_ item: WorkoutFeedItem, isOn: Bool?) -> some View {
+        HStack {
+            WorkoutLine(type: item.workoutType, title: item.title, detail: [WorkoutLook.when(item.startedAt), WorkoutLook.length(item.durationSeconds)].compactMap(\.self).joined(separator: ", "),
+                        value: item.caloriesBurned.flatMap { $0 > 0 ? "\(Int($0)) kcal" : nil }, opens: false)
+            if let isOn { Image(systemName: isOn ? "checkmark.circle.fill" : "circle").font(.title3).accessibilityHidden(true) }
         }
-        .padding(Theme.Spacing.md)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
-                .fill(Theme.cardBackground)
-        )
+        .accessibilityAddTraits(isOn == true ? .isSelected : [])
+    }
+
+    private func merge() {
+        guard let hkItem = selectedCandidate, hkItem.source == .healthKit, !isMerging else { return }
+        isMerging = true
+        Task {
+            defer { isMerging = false }
+            do {
+                try await service.mergeAtlasWithHealthKit(atlasId: atlasItem.id, hkItem: hkItem, userId: userId)
+                await AthleteSession.shared.stores?.history.load(force: true)
+                dismiss()
+                onDismiss()
+            } catch { mergeFailed = true }
+        }
     }
 }
 
@@ -929,9 +550,26 @@ struct WorkoutDetailView: View {
     @State private var renameDraft: String
     @State private var showRenameAlert = false
     @State private var showShareSheet = false
+    @State private var showPaper = false
     @State private var storedScorecard: WorkoutScorecard? = nil
 
     private let feedService = WorkoutFeedService.shared
+    private var details: WorkoutDetails { WorkoutDetails(account: userId, client: SupabaseService.shared.client) }
+    private var goals: Goals { Goals(account: userId, client: SupabaseService.shared.client) }
+    @State private var missing = false
+    /// The server doesn't have this workout yet.
+    @State private var isWaiting = false
+    @State private var loadFailed = false
+    @State private var goalsFailed = false
+    @State private var loadedDetails = false
+    @State private var editing = false
+    @State private var failedEdit: Edit?
+
+    private enum Edit: String {
+        case rename = "Couldn’t rename this workout."
+        case delete = "Couldn’t delete this workout."
+        case clear = "Couldn’t remove your saved exercises."
+    }
 
     init(item: WorkoutFeedItem, userId: UUID, onContextSaved: @escaping () -> Void) {
         self.item = item
@@ -941,147 +579,83 @@ struct WorkoutDetailView: View {
         _renameDraft = State(initialValue: item.title)
     }
 
-    private var accentColor: Color {
-        switch item.workoutType {
-        case "lift":    return Theme.accentLifting
-        case "run":     return Theme.accentRunning
-        case "swim":    return Color(hex: "4EA8C4")
-        case "cycle":   return Color(hex: "6EBA7A")
-        case "climb":   return Color(hex: "C8A97E")
-        case "stretch": return Theme.accentStretching
-        case "yoga":    return Color(hex: "A988C9")
-        case "hike":    return Color(hex: "7CA36B")
-        default:        return Theme.accent
-        }
-    }
-
-    private var typeIcon: String {
-        switch item.workoutType {
-        case "lift":    return "dumbbell.fill"
-        case "run":     return "figure.run"
-        case "swim":    return "figure.pool.swim"
-        case "cycle":   return "figure.outdoor.cycle"
-        case "climb":   return "figure.climbing"
-        case "stretch": return "figure.flexibility"
-        case "yoga":    return "figure.mind.and.body"
-        case "hike":    return "figure.hiking"
-        case "walk":    return "figure.walk"
-        default:        return "figure.mixed.cardio"
-        }
-    }
-
-    private var formattedDate: String {
-        let f = DateFormatter.cached("EEEE, MMMM d, yyyy")
-        return f.string(from: item.startedAt)
-    }
-
-    private var formattedTime: String {
-        let f = DateFormatter.cached("h:mm a")
-        var result = f.string(from: item.startedAt)
-        if let end = item.endedAt {
-            result += " · " + f.string(from: end)
-        }
-        return result
-    }
-
-    private var durationText: String {
-        guard let secs = item.durationSeconds, secs > 0 else { return "--" }
-        let mins = secs / 60
-        if mins < 60 { return "\(mins) min" }
-        let h = mins / 60; let m = mins % 60
-        return m == 0 ? "\(h) hr" : "\(h) hr \(m) min"
-    }
+    private var durationText: String { WorkoutLook.length(item.durationSeconds) ?? "--" }
 
     private var resolvedRunStats: RunStats? {
         runStatsOverride ?? item.runStats
     }
 
     var body: some View {
-        ZStack {
-        ScrollView {
-            VStack(spacing: Theme.Spacing.md) {
-                Spacer().frame(height: Theme.Spacing.sm)
-
-                if item.source == .atlas {
-                    atlasDetailContent
-                } else {
-                    hkDetailContent
+        AtlasPage {
+            if missing {
+                EmptyPicture(picture: .minutes(0, palette: Look.shared.palette), sentence: "This workout was deleted.", action: "Back to history") { dismiss() }
+            } else {
+                if isWaiting { Label("Saved on this phone. Atlas sends it when it reaches the server.", systemImage: "arrow.triangle.2.circlepath").font(.subheadline) }
+                if loadFailed { LoadRetry("Couldn’t load workout details.") { await loadDetails(autoPrompt: false) } }
+                if goalsFailed { LoadRetry("Couldn’t load goal progress.") { await loadGoals() } }
+                if loadedDetails || !loadFailed {
+                    lead
+                    if item.source == .atlas {
+                        atlasDetailContent
+                        if !isWaiting, let stores = AthleteSession.shared.stores, stores.account == userId {
+                            if stores.sharing.scope.canEdit { SessionHighlights(stores: stores, workout: item.id) }
+                            ThreadButton(stores: stores, owner: userId, anchor: .workout(item.id))
+                        }
+                    } else {
+                        hkDetailContent
+                    }
+                    if let stores = AthleteSession.shared.stores, stores.account == userId { StrapRecordLink(stores: stores, start: item.startedAt, seconds: Double(item.durationSeconds ?? 0)) }
+                    ending
                 }
-
-                Spacer().frame(height: Theme.Spacing.xxl)
             }
-            .padding(.horizontal, Theme.Spacing.md)
         }
-        .atlasBackground()
-
-        // Copied toast
-        if showCopiedToast {
-            VStack {
-                Spacer()
-                Text("Copied to clipboard!")
-                    .font(Theme.Font.callout)
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, Theme.Spacing.md)
-                    .padding(.vertical, Theme.Spacing.sm)
-                    .background(Color(hex: "2C2C2E"), in: Capsule())
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-                    .padding(.bottom, 100)
+        .overlay(alignment: .bottom) {
+            if showCopiedToast {
+                Text("Copied").font(.subheadline.weight(.medium)).foregroundStyle(AtlasDesign.Ink.onPrimary)
+                    .padding(.horizontal, 18).padding(.vertical, 10).background(AtlasDesign.Ink.primary, in: Capsule())
+                    .padding(.bottom, 24).transition(.move(edge: .bottom).combined(with: .opacity)).allowsHitTesting(false)
             }
-            .allowsHitTesting(false)
         }
-        } // ZStack
+        .disabled(editing)
+        .safeAreaInset(edge: .bottom) {
+            if let failedEdit {
+                LoadRetry(failedEdit.rawValue) { await apply(failedEdit) }.padding(.horizontal, AtlasDesign.Space.gutter)
+            }
+        }
         .navigationTitle(displayTitle)
+        .pageSubtitle(WorkoutLook.when(item.startedAt))
         .appEntityIdentifier(EntityIdentifier(for: WorkoutEntity.self, identifier: item.id))
-        .navigationBarTitleDisplayMode(.large)
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if item.source == .atlas {
-                ToolbarItem(placement: .topBarTrailing) {
-                    HStack(spacing: Theme.Spacing.sm) {
-                        if item.workoutType == "lift" && !atlasSetRows.isEmpty {
-                            Button { copyForStrava() } label: { Image(systemName: "doc.on.doc") }
-                                .tint(accentColor)
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    if !isWaiting { Button("Share workout", systemImage: "square.and.arrow.up") { showShareSheet = true } }
+                    Menu {
+                        // Both change the server's copy, and it has none yet.
+                        if item.workoutType != "run", !isWaiting { Button("Edit workout", systemImage: "square.and.pencil") { showAddContext = true } }
+                        if !isWaiting {
+                            Button("Rename", systemImage: "pencil") {
+                                renameDraft = displayTitle
+                                showRenameAlert = true
+                            }
                         }
-                        Button {
-                            showShareSheet = true
-                        } label: {
-                            Image(systemName: "square.and.arrow.up")
-                        }
-                        .tint(accentColor)
-
-                        Button {
-                            renameDraft = displayTitle
-                            showRenameAlert = true
-                        } label: {
-                            Image(systemName: "pencil")
-                        }
-                        .tint(accentColor)
-                    }
+                        if !atlasSetRows.isEmpty { Button("Copy as text", systemImage: "doc.on.doc") { copyForStrava() } }
+                        if !climbLogs.isEmpty { Button("Copy as text", systemImage: "doc.on.doc") { copyClimbs() } }
+                        if item.workoutType == "lift", !atlasSetRows.isEmpty { Button("Print workout", systemImage: "printer") { showPaper = true } }
+                        Button("Delete workout", systemImage: "trash", role: .destructive) { showAtlasDeleteAlert = true }
+                    } label: { Label("Workout options", systemImage: "ellipsis") }
                 }
             }
+        }
+        .navigationDestination(isPresented: $showPaper) {
+            if let stores = AthleteSession.shared.stores, stores.account == userId { WorkoutPaper(stores: stores, workout: item.id, title: displayTitle) }
         }
         .sheet(isPresented: $showShareSheet) {
             ShareWorkoutSheet(workoutId: item.id.uuidString.lowercased())
-                .presentationBackground(Theme.background)
+                .presentationBackground { AtlasRoom() }
         }
         .task {
-            if item.workoutType == "run" {
-                await loadRunDetailsContext(autoPrompt: item.source == .healthKit)
-                await loadRunGoals()
-                await loadRunStatsIfNeeded()
-            } else if item.source == .atlas {
-                if item.workoutType == "climb" {
-                    await loadClimbLogs()
-                } else {
-                    await loadAtlasSets()
-                    if item.workoutType == "lift" {
-                        storedScorecard = await WorkoutScorecardService().fetch(workoutId: item.id)
-                    }
-                }
-            } else if item.canAddContext {
-                isLoadingContext = true
-                atlasContext = await WorkoutParserService.shared.fetchContext(forHKId: item.id, userId: userId)
-                isLoadingContext = false
-            }
+            await loadDetails(autoPrompt: item.source == .healthKit)
             // Surface HR for HealthKit / merged workouts.
             let hkId = item.source == .healthKit ? item.id.uuidString : item.appleHealthId
             if let hkId, item.runStats?.avgHeartRate == nil {
@@ -1095,11 +669,12 @@ struct WorkoutDetailView: View {
                 existingContext: atlasContext
             ) {
                 Task {
-                    atlasContext = await WorkoutParserService.shared.fetchContext(forHKId: item.id, userId: userId)
+                    await loadDetails(autoPrompt: false)
+                    await AthleteSession.shared.stores?.history.load(force: true)
                     onContextSaved()
                 }
             }
-            .presentationBackground(Theme.background)
+            .presentationBackground { AtlasRoom() }
         }
         .sheet(isPresented: $showRunDetailsSheet) {
             RunDetailsSheet(
@@ -1107,463 +682,235 @@ struct WorkoutDetailView: View {
                 initialSubtype: runDetailsContext?.workoutSubtype,
                 initialNotes: runDetailsContext?.notes ?? "",
                 onSave: { subtype, notes in
-                    Task {
-                        do {
-                            try await feedService.saveRunDetails(
-                                for: item,
-                                userId: userId,
-                                workoutSubtype: subtype,
-                                notes: notes
-                            )
-                            await loadRunDetailsContext(autoPrompt: false)
-                            onContextSaved()
-                        } catch {
-                            AppLogger.data.error("[RunDetails] save failed: \(error)")
-                        }
-                    }
+                    try await feedService.saveRunDetails(for: item, userId: userId,
+                                                         workoutSubtype: subtype, notes: notes)
+                    await loadDetails(autoPrompt: false)
+                    onContextSaved()
                 }
             )
-            .presentationBackground(Theme.background)
+            .presentationBackground { AtlasRoom() }
         }
         .sheet(item: $selectedLiftGoalComparison) { comparison in
             LiftGoalDetailSheet(
                 comparison: comparison,
                 workoutSets: atlasSetRows.filter { $0.exercise_id == comparison.exerciseId }
             )
-            .presentationBackground(Theme.background)
+            .presentationBackground { AtlasRoom() }
         }
         .sheet(isPresented: $showWeightProgressSheet) {
             WeightTrainingDetailView(vm: progressVM)
-                .presentationBackground(Theme.background)
+                .presentationBackground { AtlasRoom() }
         }
         .sheet(item: $selectedExerciseProgressItem) { exercise in
             NavigationStack {
                 ExerciseDetailView(
                     vm: progressVM,
                     item: exercise,
-                    accent: Theme.accentLifting,
                     userId: userId
                 )
             }
-            .presentationBackground(Theme.background)
+            .presentationBackground { AtlasRoom() }
         }
+        .onChange(of: AthleteSession.shared.stores?.sync.waiting) { _, _ in if isWaiting { Task { await loadDetails(autoPrompt: false) } } }
         .onReceive(NotificationCenter.default.publisher(for: .runGoalsDidUpdate)) { notification in
             guard let changedUserId = notification.object as? UUID, changedUserId == userId else { return }
             guard item.workoutType == "run" else { return }
-            Task { await loadRunGoals() }
+            Task { await loadGoals() }
         }
-        .alert("Delete exercise context?", isPresented: $showDeleteContextAlert) {
+        .alert("Delete the saved exercises?", isPresented: $showDeleteContextAlert) {
             Button("Delete", role: .destructive) {
-                guard let ctx = atlasContext else { return }
-                Task {
-                    isDeletingContext = true
-                    try? await WorkoutParserService.shared.deleteContext(workoutId: ctx.workoutId, userId: userId)
-                    atlasContext = nil
-                    isDeletingContext = false
-                    onContextSaved()
-                }
+                Task { await apply(.clear) }
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("This will remove all saved exercises and sets for this workout.")
+            Text("All exercises and sets you saved for this workout are removed. The workout itself stays.")
         }
         .alert("Delete this workout?", isPresented: $showAtlasDeleteAlert) {
             Button("Delete", role: .destructive) {
-                Task {
-                    do {
-                        try await feedService.deleteWorkout(workoutId: item.id, userId: userId)
-                        onContextSaved()
-                        dismiss()
-                    } catch {
-                        AppLogger.data.error("[WorkoutDetail] delete failed: \(error)")
-                    }
-                }
+                Task { await apply(.delete) }
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("This will permanently delete the workout and all its sets. This cannot be undone.")
+            Text("The workout and all its sets are deleted for good.")
         }
-        .alert("Rename Workout", isPresented: $showRenameAlert) {
+        .alert("Rename workout", isPresented: $showRenameAlert) {
             TextField("Workout name", text: $renameDraft)
             Button("Save") {
-                Task { await renameWorkoutTitle() }
+                Task { await apply(.rename) }
             }
             Button("Cancel", role: .cancel) {
                 renameDraft = displayTitle
             }
-        } message: {
-            Text("Choose a clearer title for this workout.")
         }
     }
 
-    // MARK: - Atlas Detail Content
+    // MARK: - What the page shows
 
-    @ViewBuilder
-    private var atlasDetailContent: some View {
-        heroHeader
+    private var sets: [ExerciseBlock] { ExerciseBlock.all(atlasSetRows) }
 
-        if item.workoutType == "run" {
-            if let run = resolvedRunStats {
-                runStatsSection(run)
-            }
-            runDetailsSection
-            runGoalComparisonSection
-        } else if item.workoutType == "climb" {
-            if isLoadingAtlasSets {
-                loadingRow
-            } else {
-                ClimbingBreakdown(item: item, climbs: climbLogs, durationText: durationText, accent: accentColor, avgHROverride: linkedAvgHR)
-                if !climbLogs.isEmpty {
-                    copyButton(label: "Copy Session") { copyClimbs() }
-                }
-            }
+    /// The whole session as one picture, with its most important number.
+    @ViewBuilder private var lead: some View {
+        let palette = Look.shared.palette, minutes = (item.durationSeconds ?? 0) / 60
+        if item.workoutType == "run", let run = resolvedRunStats, run.distanceKm > 0 {
+            let distance = prefs.displayDistance(run.distanceKm), units = prefs.distanceUnit == "mi" ? Units.miles(km: run.distanceKm) : run.distanceKm
+            PageLead(picture: .distance(units, palette: palette), meaning: "Ten dots for each \(prefs.distanceUnit == "mi" ? "mile" : "kilometer"), \(distance) in all", figure: distance, note: WorkoutLook.length(item.durationSeconds).map { "in \($0)" })
+        } else if !atlasSetRows.isEmpty {
+            PageLead(picture: .lift(sets.map { $0.sets.map { (reps: $0.reps ?? 1, isWarmup: $0.is_warmup ?? false) } }, palette: palette), meaning: "One column for each set, one dot for each rep",
+                     figure: "\(atlasSetRows.count)", note: "\(atlasSetRows.count == 1 ? "set" : "sets") in \(sets.count) \(sets.count == 1 ? "exercise" : "exercises")")
+        } else if !climbLogs.isEmpty {
+            let sent = climbLogs.filter(\.isSent).count
+            PageLead(picture: .climbs(climbLogs.map { ($0.attempts, $0.isSent) }, palette: palette), meaning: "One column for each climb, one dot for each try. Sends are full", figure: "\(sent)", note: "of \(climbLogs.count) climbs sent", tallest: 120)
+        } else if minutes > 0 {
+            PageLead(picture: .minutes(minutes, palette: palette), meaning: "One dot for each minute", figure: Words.minutes(minutes), note: WorkoutLook.group(item.workoutType) == "Other" ? nil : WorkoutLook.group(item.workoutType).lowercased(), tallest: 110)
         } else {
-            if isLoadingAtlasSets {
-                loadingRow
-            } else {
-                AtlasWorkoutBreakdown(
-                    item: item,
-                    setRows: atlasSetRows,
-                    durationText: durationText,
-                    accent: accentColor,
-                    avgHROverride: linkedAvgHR,
-                    liftGoalsByExercise: liftGoalsByExercise,
-                    onTapExerciseProgress: { exerciseId in
-                        Task { await openExerciseProgress(for: exerciseId) }
-                    }
-                )
-                if let storedScorecard { WorkoutScorecardCard(card: storedScorecard) }
-                if (item.workoutType == "stretch") && !atlasSetRows.isEmpty {
-                    copyButton(label: "Copy Session") { copyForStrava() }
-                }
-            }
+            DotView(picture: .minutes(0, palette: palette)).frame(maxHeight: 110).accessibilityHidden(true)
+        }
+    }
+
+    private var heartRate: String? { (resolvedRunStats?.avgHeartRate ?? linkedAvgHR).map { "\($0) bpm" } }
+    private var energy: String? { item.caloriesBurned.flatMap { $0 > 0 ? "\(Int($0)) kcal" : nil } }
+
+    @ViewBuilder private var atlasDetailContent: some View {
+        if item.workoutType == "run" {
+            Facts([.init("Average pace", resolvedRunStats?.avgPaceSecPerKm.map(prefs.displayPace)), .init("Time", WorkoutLook.length(item.durationSeconds)), .init("Average pulse", heartRate), .init("Energy", energy)])
+            if !isWaiting { runDetailsSection }
+            if !goalsFailed || !runGoals.isEmpty { runGoalComparisonSection }
+        } else if isLoadingAtlasSets {
+            Text("Loading your sets").font(.subheadline).foregroundStyle(AtlasDesign.Ink.secondary)
+        } else if item.workoutType == "climb" {
+            ClimbingBreakdown(climbs: climbLogs, facts: [.init("Time", WorkoutLook.length(item.durationSeconds)), .init("Average pulse", heartRate), .init("Energy", energy)])
+        } else {
+            AtlasWorkoutBreakdown(blocks: sets, facts: [.init("Time", WorkoutLook.length(item.durationSeconds)), .init("Average pulse", heartRate), .init("Energy", energy)],
+                                  goals: liftGoalsByExercise.mapValues(\.targetWeightLb)) { id in Task { await openExerciseProgress(for: id) } }
+            if let storedScorecard { WorkoutScorecardCard(card: storedScorecard) }
             liftGoalComparisonSection
             weightProgressShortcutSection
         }
-
-        if let notes = item.notes, !notes.isEmpty {
-            notesSection(notes)
-        }
-
-        sourceBadgeRow
-
-        if item.workoutType != "run" {
-            // Edit Workout button
-            Button {
-                showAddContext = true
-            } label: {
-                HStack(spacing: Theme.Spacing.xs) {
-                    Image(systemName: "pencil")
-                        .font(.system(size: 14, weight: .semibold))
-                    Text("Edit Workout")
-                        .font(Theme.Font.rounded(15, weight: .semibold))
-                }
-                .foregroundStyle(Theme.accent)
-                .frame(maxWidth: .infinity)
-                .frame(height: 50)
-                .background(
-                    RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous)
-                        .fill(Theme.accent.opacity(0.12))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous)
-                                .stroke(Theme.accent.opacity(0.3), lineWidth: 0.5)
-                        )
-                )
-            }
-            .buttonStyle(.plain)
-
-        }
-
-        // Delete button
-        Button {
-            showAtlasDeleteAlert = true
-        } label: {
-            HStack(spacing: Theme.Spacing.xs) {
-                Image(systemName: "trash")
-                    .font(.system(size: 14, weight: .semibold))
-                Text("Delete Workout")
-                    .font(Theme.Font.rounded(15, weight: .semibold))
-            }
-            .foregroundStyle(Color(hex: "FF3B30"))
-            .frame(maxWidth: .infinity)
-            .frame(height: 50)
-            .background(
-                RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous)
-                    .fill(Color(hex: "FF3B30").opacity(0.12))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous)
-                            .stroke(Color(hex: "FF3B30").opacity(0.3), lineWidth: 0.5)
-                    )
-            )
-        }
-        .buttonStyle(.plain)
-        .padding(.top, Theme.Spacing.xs)
     }
 
-    // MARK: - HealthKit Detail Content
-
-    @ViewBuilder
-    private var hkDetailContent: some View {
-        heroHeader
-
-        if let run = resolvedRunStats {
-            runStatsSection(run)
-        }
-
-        if let lift = item.liftStats {
-            liftStatsSection(lift)
-        }
-
+    @ViewBuilder private var hkDetailContent: some View {
+        Facts([.init("Average pace", resolvedRunStats?.avgPaceSecPerKm.map(prefs.displayPace)), .init("Time", WorkoutLook.length(item.durationSeconds)), .init("Average pulse", heartRate), .init("Energy", energy),
+               .init("Exercises", item.liftStats.flatMap { $0.exerciseCount > 0 ? "\($0.exerciseCount)" : nil }), .init("Sets", item.liftStats.flatMap { $0.totalSets > 0 ? "\($0.totalSets)" : nil })])
         if item.workoutType == "run" {
-            runDetailsSection
-            runGoalComparisonSection
+            if !isWaiting { runDetailsSection }
+            if !goalsFailed || !runGoals.isEmpty { runGoalComparisonSection }
         } else if item.canAddContext {
             atlasContextSection
         }
-
-        if let notes = item.notes, !notes.isEmpty {
-            notesSection(notes)
-        }
-
-        sourceBadgeRow
     }
 
-    // MARK: - Load Atlas Sets
+    /// The person's own words, and where the numbers come from.
+    @ViewBuilder private var ending: some View {
+        if let notes = item.notes, !notes.isEmpty { AtlasSection("Notes") { Text(notes).fixedSize(horizontal: false, vertical: true).textSelection(.enabled) } }
+        Text(item.isMerged ? "Logged in Atlas and linked with Apple Health." : item.source == .healthKit ? "From Apple Health." : "Logged in Atlas.").font(.footnote).foregroundStyle(AtlasDesign.Ink.secondary)
+    }
 
-    private func loadAtlasSets() async {
-        isLoadingAtlasSets = true
-        defer { isLoadingAtlasSets = false }
+    private func isUnsent() async -> Bool { await AthleteSession.shared.stores?.sync.waitingIDs(Tables.workouts.name).contains("\(item.id)") ?? false }
+
+    private func loadDetails(autoPrompt: Bool) async {
+        isLoadingAtlasSets = !loadedDetails
+        isLoadingContext = !loadedDetails
+        isLoadingRunDetails = !loadedDetails
+        defer {
+            isLoadingAtlasSets = false
+            isLoadingContext = false
+            isLoadingRunDetails = false
+        }
         do {
-            let rows: [AtlasSetRow] = try await SupabaseService.shared.client
-                .from("workout_sets")
-                .select("exercise_id, set_number, weight_lb, weight_kg, reps, is_warmup, is_each_hand, created_at, exercises(name, muscle_group, category)")
-                .eq("workout_id", value: item.id.uuidString)
-                .order("created_at", ascending: true)
-                .order("set_number", ascending: true)
-                .execute()
-                .value
-            // Filter out rows where both weight and reps are null
-            atlasSetRows = rows.filter { $0.weight_lb != nil || $0.weight_kg != nil || $0.reps != nil }
-            await loadLiftGoalComparisons()
-        } catch {
-            AppLogger.data.error("[WorkoutDetail] loadAtlasSets failed: \(error)")
-            atlasSetRows = []
-            liftGoalsByExercise = [:]
-        }
-    }
-
-    private func loadClimbLogs() async {
-        isLoadingAtlasSets = true
-        defer { isLoadingAtlasSets = false }
-        do {
-            let rows: [ClimbLogRow] = try await SupabaseService.shared.client
-                .from("climbing_logs")
-                .select("id, grade, grade_system, attempts, result, logged_at")
-                .eq("workout_id", value: item.id.uuidString)
-                .order("logged_at", ascending: true)
-                .execute()
-                .value
-            climbLogs = rows
-        } catch {
-            AppLogger.data.error("[WorkoutDetail] loadClimbLogs failed: \(error)")
-            climbLogs = []
-        }
-    }
-
-    private var loadingRow: some View {
-        HStack { Spacer(); ProgressView().tint(accentColor); Spacer() }
-            .padding(.vertical, Theme.Spacing.lg)
-    }
-
-    @ViewBuilder
-    private func copyButton(label: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: Theme.Spacing.xs) {
-                Image(systemName: "doc.on.doc").font(.system(size: 14, weight: .semibold))
-                Text(label).font(Theme.Font.rounded(15, weight: .semibold))
+            let saved = item.source == .atlas
+                ? try await details.workout(item.id)
+                : try await details.workout(health: item.id)
+            if saved == nil && item.source == .atlas {
+                isWaiting = await isUnsent()
+                missing = !isWaiting
+                return
             }
-            .foregroundStyle(accentColor)
-            .frame(maxWidth: .infinity)
-            .frame(height: 50)
-            .background(
-                RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous)
-                    .fill(accentColor.opacity(0.12))
-                    .overlay(RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous)
-                        .stroke(accentColor.opacity(0.3), lineWidth: 0.5))
-            )
+            if item.workoutType == "run" {
+                runStatsOverride = saved?.run
+                if let saved {
+                    // The service records which optional fields were seen before it allows clearing them.
+                    guard let context = await feedService.fetchRunDetailsContext(for: item, userId: userId),
+                          context.workoutId == saved.id else { throw WorkoutDetails.Failure.notFound }
+                    runDetailsContext = context
+                } else {
+                    runDetailsContext = nil
+                }
+                if autoPrompt && !didAutoPromptRunDetails {
+                    didAutoPromptRunDetails = true
+                    if (saved?.workout_subtype ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                       (saved?.notes ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        showRunDetailsSheet = true
+                    }
+                }
+            } else if item.source == .atlas, let saved {
+                climbLogs = saved.climbs.map {
+                    ClimbLogRow(id: $0.id, grade: $0.grade, grade_system: $0.grade_system, attempts: $0.attempts, result: $0.result)
+                }
+                atlasSetRows = saved.exercises.flatMap { block in
+                    let category = ExerciseService.shared.exercises.first { $0.id == block.id }?.category
+                    return block.sets.map { row in
+                        AtlasSetRow(id: row.id, exercise_id: block.id, set_number: row.set_number, weight_lb: row.weight_lb,
+                                    weight_kg: row.weight_kg, reps: row.reps, is_warmup: row.is_warmup,
+                                    is_each_hand: row.is_each_hand, created_at: row.created_at,
+                                    exercises: .init(name: block.name, muscle_group: block.muscle, category: category))
+                    }
+                }
+            } else {
+                atlasContext = saved.map(AtlasWorkoutContext.init(saved:))
+            }
+            loadFailed = false
+            isWaiting = false
+            loadedDetails = true
+        } catch {
+            if !error.isCancellation {
+                isWaiting = await isUnsent()
+                loadFailed = !isWaiting
+            }
+            return
         }
-        .buttonStyle(.plain)
+        isLoadingAtlasSets = false
+        isLoadingContext = false
+        isLoadingRunDetails = false
+        await loadGoals()
+        if item.workoutType == "lift" && item.source == .atlas {
+            storedScorecard = await WorkoutScorecardService().fetch(workoutId: item.id)
+        }
+    }
+
+    private func loadGoals() async {
+        do {
+            if item.workoutType == "run" {
+                let targets = try await goals.running()
+                if !targets.isEmpty {
+                    await progressVM.loadIfNeeded(userId: userId)
+                    guard !progressVM.loadFailed else { goalsFailed = true; return }
+                    await progressVM.loadHKRunStats()
+                }
+                runGoals = targets
+            } else if item.workoutType == "lift", !atlasSetRows.isEmpty {
+                liftGoalsByExercise = try await goals.lifting().mapValues {
+                    LiftGoalSnapshot(exerciseId: $0.exercise_id, targetWeightLb: $0.target_weight_lb,
+                                     targetReps: $0.target_reps)
+                }
+            }
+            goalsFailed = false
+        } catch {
+            if !error.isCancellation { goalsFailed = true }
+        }
     }
 
     private func copyClimbs() {
-        var lines = [displayTitle, formattedDate, ""]
+        var lines = [displayTitle, WorkoutLook.when(item.startedAt), ""]
         for c in climbLogs {
             let color = c.routeColor.map { " (\($0))" } ?? ""
             let plural = c.attempts == 1 ? "" : "s"
-            lines.append("\(c.rawGrade)\(color) · \(c.attempts) attempt\(plural) · \(c.result.capitalized)")
+            lines.append("\(c.rawGrade)\(color), \(c.attempts) attempt\(plural), \(c.result)")
         }
         UIPasteboard.general.string = lines.joined(separator: "\n")
         withAnimation { showCopiedToast = true }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+        Task {
+            try? await Task.sleep(for: .seconds(1.5))
             withAnimation { showCopiedToast = false }
-        }
-    }
-
-    private func loadRunDetailsContext(autoPrompt: Bool) async {
-        isLoadingRunDetails = true
-        defer { isLoadingRunDetails = false }
-
-        let context = await feedService.fetchRunDetailsContext(for: item, userId: userId)
-        runDetailsContext = context
-
-        guard autoPrompt, !didAutoPromptRunDetails else { return }
-        didAutoPromptRunDetails = true
-
-        let savedSubtype = context?.workoutSubtype?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let hasSavedTag = !(savedSubtype?.isEmpty ?? true)
-        let hasSavedNotes = !(context?.notes?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
-
-        if !hasSavedTag && !hasSavedNotes {
-            showRunDetailsSheet = true
-        }
-    }
-
-    private func loadRunGoals() async {
-        guard item.workoutType == "run" else {
-            runGoals = [:]
-            return
-        }
-
-        func mapModernRows(_ rows: [RunGoalRow]) -> [RunGoalType: RunGoal] {
-            var mapped: [RunGoalType: RunGoal] = [:]
-            for row in rows {
-                guard let type = RunGoalType(dbValue: row.goal_type) else { continue }
-                if mapped[type] != nil { continue }
-                let basis = row.pace_basis.flatMap(RunPaceBasis.init(dbValue:))
-                mapped[type] = RunGoal(
-                    id: row.id,
-                    type: type,
-                    targetDistanceKm: row.target_distance_km,
-                    targetDurationSeconds: row.target_duration_seconds,
-                    targetPaceSecPerKm: row.target_pace_sec_per_km,
-                    paceBasis: basis,
-                    paceBasisValue: row.pace_basis_value
-                )
-            }
-            return mapped
-        }
-
-        func mapLegacyRows(_ rows: [RunGoalLegacyRow]) -> [RunGoalType: RunGoal] {
-            var mapped: [RunGoalType: RunGoal] = [:]
-            for row in rows {
-                guard let type = RunGoalType(dbValue: row.goal_type) else { continue }
-                if mapped[type] != nil { continue }
-                mapped[type] = RunGoal(
-                    id: row.id,
-                    type: type,
-                    targetDistanceKm: row.target_distance_km,
-                    targetDurationSeconds: row.target_duration_seconds,
-                    targetPaceSecPerKm: row.target_pace_sec_per_km,
-                    paceBasis: nil,
-                    paceBasisValue: nil
-                )
-            }
-            return mapped
-        }
-
-        do {
-            let userIdValue = userId.atlasId
-            SupabaseService.shared.logUserScopedQuery(table: "run_goals", userId: userIdValue)
-            let rows: [RunGoalRow] = try await SupabaseService.shared.client
-                .from("run_goals")
-                .select("id, goal_type, target_distance_km, target_duration_seconds, target_pace_sec_per_km, pace_basis, pace_basis_value")
-                .eq("user_id", value: userIdValue)
-                .order("updated_at", ascending: false)
-                .execute()
-                .value
-            runGoals = mapModernRows(rows)
-        } catch {
-            AppLogger.data.error("[WorkoutDetail] loadRunGoals modern fetch failed, trying legacy fallback: \(error)")
-            do {
-                let userIdValue = userId.atlasId
-                let rows: [RunGoalLegacyRow] = try await SupabaseService.shared.client
-                    .from("run_goals")
-                    .select("id, goal_type, target_distance_km, target_duration_seconds, target_pace_sec_per_km")
-                    .eq("user_id", value: userIdValue)
-                    .execute()
-                    .value
-                runGoals = mapLegacyRows(rows)
-            } catch {
-                AppLogger.data.error("[WorkoutDetail] loadRunGoals failed (legacy fallback): \(error)")
-                runGoals = [:]
-            }
-        }
-    }
-
-    private func loadRunStatsIfNeeded() async {
-        guard item.workoutType == "run", resolvedRunStats == nil else { return }
-
-        struct RunRow: Decodable {
-            let distance_km: Double
-            let avg_pace_sec_per_km: Int?
-            let avg_heart_rate: Int?
-            let elevation_gain_m: Double?
-        }
-
-        do {
-            let rows: [RunRow] = try await SupabaseService.shared.client
-                .from("run_details")
-                .select("distance_km, avg_pace_sec_per_km, avg_heart_rate, elevation_gain_m")
-                .eq("workout_id", value: item.id.atlasId)
-                .limit(1)
-                .execute()
-                .value
-            if let row = rows.first {
-                runStatsOverride = RunStats(
-                    distanceKm: row.distance_km,
-                    avgPaceSecPerKm: row.avg_pace_sec_per_km,
-                    avgHeartRate: row.avg_heart_rate,
-                    elevationGainM: row.elevation_gain_m
-                )
-            }
-        } catch {
-            AppLogger.data.error("[WorkoutDetail] loadRunStatsIfNeeded failed: \(error)")
-        }
-    }
-
-    private func loadLiftGoalComparisons() async {
-        guard item.workoutType == "lift", !atlasSetRows.isEmpty else {
-            liftGoalsByExercise = [:]
-            return
-        }
-
-        let exerciseIds = Array(Set(atlasSetRows.map(\.exercise_id)))
-        let idValues = exerciseIds.map { $0.uuidString.lowercased() }
-
-        do {
-            let userIdValue = userId.atlasId
-            SupabaseService.shared.logUserScopedQuery(table: "pr_goals", userId: userIdValue)
-            let rows: [LiftGoalRow] = try await SupabaseService.shared.client
-                .from("pr_goals")
-                .select("exercise_id, target_weight_lb, target_reps, started_at")
-                .eq("user_id", value: userIdValue)
-                .in("exercise_id", values: idValues)
-                .order("started_at", ascending: false)
-                .execute()
-                .value
-
-            var latest: [UUID: LiftGoalSnapshot] = [:]
-            for row in rows where latest[row.exercise_id] == nil {
-                latest[row.exercise_id] = LiftGoalSnapshot(
-                    exerciseId: row.exercise_id,
-                    targetWeightLb: row.target_weight_lb,
-                    targetReps: row.target_reps
-                )
-            }
-            liftGoalsByExercise = latest
-        } catch {
-            AppLogger.data.error("[WorkoutDetail] loadLiftGoalComparisons failed: \(error)")
-            liftGoalsByExercise = [:]
         }
     }
 
@@ -1621,63 +968,28 @@ struct WorkoutDetailView: View {
     }
 
     private var runGoalComparisons: [WorkoutGoalComparison] {
-        guard item.workoutType == "run", let run = resolvedRunStats else { return [] }
-        var comparisons: [WorkoutGoalComparison] = []
-
-        if let distanceGoal = runGoals[.distance]?.targetDistanceKm, distanceGoal > 0 {
-            let achieved = run.distanceKm >= distanceGoal
-            let remainingKm = max(0, distanceGoal - run.distanceKm)
-            let fraction = min(max(run.distanceKm / distanceGoal, 0), 1)
-            let status = achieved
-                ? "Distance target met in this run."
-                : "\(prefs.displayDistance(remainingKm)) left to hit this target."
-            comparisons.append(WorkoutGoalComparison(
-                title: "Distance",
-                goalText: prefs.displayDistance(distanceGoal),
-                actualText: prefs.displayDistance(run.distanceKm),
-                statusText: status,
-                achieved: achieved,
-                progressFraction: fraction
-            ))
+        let log = progressVM.runLog
+        return RunGoalType.allCases.compactMap { type in
+            guard let goal = runGoals[type], let progress = log.progress(toward: goal) else { return nil }
+            let title: String = switch type {
+            case .distance: "Weekly distance"
+            case .monthlyDistance: "Monthly distance"
+            case .yearlyDistance: "Yearly distance"
+            case .duration: "Weekly time"
+            case .pace: "Pace over 28 days"
+            }
+            @MainActor func format(_ amount: Double) -> String {
+                switch type {
+                case .distance, .monthlyDistance, .yearlyDistance: prefs.displayDistance(amount)
+                case .duration: durationLabel(seconds: Int(amount))
+                case .pace: prefs.displayPace(Int(amount))
+                }
+            }
+            return WorkoutGoalComparison(title: title, goalText: format(progress.target),
+                                         actualText: format(progress.current),
+                                         statusText: progress.isMet ? "Goal met" : "In progress",
+                                         achieved: progress.isMet, progressFraction: progress.fraction)
         }
-
-        if let durationGoal = runGoals[.duration]?.targetDurationSeconds, durationGoal > 0,
-           let actualDuration = item.durationSeconds, actualDuration > 0 {
-            let achieved = actualDuration >= durationGoal
-            let remaining = max(0, durationGoal - actualDuration)
-            let fraction = min(max(Double(actualDuration) / Double(durationGoal), 0), 1)
-            let status = achieved
-                ? "Duration target met in this run."
-                : "\(durationLabel(seconds: remaining)) left to hit this target."
-            comparisons.append(WorkoutGoalComparison(
-                title: "Time",
-                goalText: durationLabel(seconds: durationGoal),
-                actualText: durationLabel(seconds: actualDuration),
-                statusText: status,
-                achieved: achieved,
-                progressFraction: fraction
-            ))
-        }
-
-        if let paceGoal = runGoals[.pace]?.targetPaceSecPerKm, paceGoal > 0,
-           let actualPace = run.avgPaceSecPerKm, actualPace > 0 {
-            let achieved = actualPace <= paceGoal
-            let gap = max(0, actualPace - paceGoal)
-            let fraction = min(max(Double(paceGoal) / Double(actualPace), 0), 1)
-            let status = achieved
-                ? "Pace target met in this run."
-                : "\(paceGapText(seconds: gap)) faster needed."
-            comparisons.append(WorkoutGoalComparison(
-                title: "Speed",
-                goalText: prefs.displayPace(paceGoal),
-                actualText: prefs.displayPace(actualPace),
-                statusText: status,
-                achieved: achieved,
-                progressFraction: fraction
-            ))
-        }
-
-        return comparisons
     }
 
     private var liftGoalComparisons: [LiftGoalComparison] {
@@ -1695,9 +1007,7 @@ struct WorkoutDetailView: View {
 
             let achieved = bestLb >= goal.targetWeightLb
             let remainingLb = max(0, goal.targetWeightLb - bestLb)
-            let status = achieved
-                ? "Goal hit in this workout."
-                : "\(prefs.displayWeight(remainingLb)) to go."
+            let status = achieved ? "Reached in this workout" : "\(prefs.displayWeight(remainingLb)) to go"
             let name = rows.first?.exercises.name ?? "Exercise"
 
             return LiftGoalComparison(
@@ -1730,37 +1040,34 @@ struct WorkoutDetailView: View {
         return mins == 0 ? "\(hours) hr" : "\(hours) hr \(mins) min"
     }
 
-    private func paceGapText(seconds: Int) -> String {
-        let mins = seconds / 60
-        let secs = seconds % 60
-        return String(format: "%d:%02d", mins, secs)
-    }
-
-    private func renameWorkoutTitle() async {
-        guard item.source == .atlas else { return }
-        let trimmed = renameDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else {
-            renameDraft = displayTitle
-            return
-        }
-
-        struct RenamePatch: Encodable { let title: String }
+    private func apply(_ edit: Edit) async {
+        guard !editing else { return }
+        editing = true
+        defer { editing = false; isDeletingContext = false }
         do {
-            let userIdValue = userId.atlasId
-            SupabaseService.shared.logUserScopedQuery(table: "workouts", userId: userIdValue)
-            _ = try await SupabaseService.shared.client
-                .from("workouts")
-                .update(RenamePatch(title: trimmed))
-                .eq("id", value: item.id.atlasId)
-                .eq("user_id", value: userIdValue)
-                .execute()
-
-            displayTitle = trimmed
-            renameDraft = trimmed
+            switch edit {
+            case .rename:
+                let title = renameDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !title.isEmpty else { return }
+                try await details.rename(item.id, to: title)
+                displayTitle = title
+            case .delete:
+                try await feedService.deleteWorkout(workoutId: item.id, userId: userId)
+            case .clear:
+                guard let ctx = atlasContext else { return }
+                isDeletingContext = true
+                try await WorkoutParserService.shared.deleteContext(workoutId: ctx.workoutId, userId: userId)
+                atlasContext = nil
+            }
+            failedEdit = nil
             onContextSaved()
+            if edit == .delete { dismiss() }
+            await AthleteSession.shared.stores?.history.load(force: true)
+        } catch WorkoutDetails.Failure.notFound {
+            missing = true
+            failedEdit = nil
         } catch {
-            AppLogger.data.error("[WorkoutDetail] rename failed: \(error)")
-            renameDraft = displayTitle
+            if !error.isCancellation { failedEdit = edit }
         }
     }
 
@@ -1784,618 +1091,95 @@ struct WorkoutDetailView: View {
         }
     }
 
-    // MARK: - Run Details Section
+    // MARK: - Runs
 
-    @ViewBuilder
     private var runDetailsSection: some View {
-        GlassEffectContainer {
-            Button { showRunDetailsSheet = true } label: {
-                HStack(spacing: Theme.Spacing.sm) {
-                    ZStack {
-                        Circle().fill(Theme.accentRunning.opacity(0.15)).frame(width: 34, height: 34)
-                        Image(systemName: "figure.run")
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(Theme.accentRunning)
-                    }
-                    VStack(alignment: .leading, spacing: 2) {
-                        HStack(spacing: 6) {
-                            Text("Run Details")
-                                .font(Theme.Font.rounded(14, weight: .semibold))
-                                .foregroundStyle(Theme.textPrimary)
-                            if isLoadingRunDetails {
-                                ProgressView().scaleEffect(0.6).tint(Theme.accentRunning)
-                            } else if let subtype = runDetailsContext?.workoutSubtype,
-                                      let tag = RunWorkoutTag.fromSubtype(subtype) {
-                                Text(tag.title)
-                                    .font(.system(size: 11, weight: .semibold))
-                                    .foregroundStyle(Theme.accentRunning)
-                                    .padding(.horizontal, 6).padding(.vertical, 2)
-                                    .background(Capsule().fill(Theme.accentRunning.opacity(0.18)))
-                            }
-                        }
-                        if let notes = runDetailsContext?.notes,
-                           !notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                            Text(notes)
-                                .font(Theme.Font.micro)
-                                .foregroundStyle(Theme.textSecondary)
-                                .lineLimit(1)
-                        } else {
-                            Text("Tap to tag this run")
-                                .font(Theme.Font.micro)
-                                .foregroundStyle(Theme.textSecondary)
-                        }
-                    }
-                    Spacer()
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(Theme.textSecondary.opacity(0.5))
-                }
-                .padding(Theme.Spacing.md)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(
-                    RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous)
-                        .fill(Color(hex: "1C1C1E"))
-                )
-            }
-            .buttonStyle(.plain)
+        let tag = runDetailsContext?.workoutSubtype.flatMap(RunWorkoutTag.fromSubtype), notes = runDetailsContext?.notes?.trimmed ?? ""
+        return Button { showRunDetailsSheet = true } label: {
+            AtlasRow("Kind of run", detail: notes.isEmpty ? "Add a tag and how it felt" : notes, value: isLoadingRunDetails ? "Loading" : tag?.title, opens: true)
         }
+        .buttonStyle(PressStyle())
     }
 
-    @ViewBuilder
     private var runGoalComparisonSection: some View {
-        GlassEffectContainer {
-            VStack(alignment: .leading, spacing: 0) {
-                HStack {
-                    Text("GOAL CHECK")
-                        .font(Theme.Font.micro)
-                        .foregroundStyle(Theme.textSecondary)
-                    Spacer()
-                    if let subtype = runDetailsContext?.workoutSubtype,
-                       let tag = RunWorkoutTag.fromSubtype(subtype), tag != .none {
-                        Text(tag.title.uppercased())
-                            .font(.system(size: 9, weight: .bold))
-                            .foregroundStyle(Theme.accentRunning.opacity(0.8))
-                    }
-                }
-                .padding(.bottom, Theme.Spacing.sm)
-
-                if runGoalComparisons.isEmpty {
-                    HStack(spacing: Theme.Spacing.sm) {
-                        Image(systemName: "target")
-                            .font(.system(size: 14))
-                            .foregroundStyle(Theme.textSecondary)
-                        Text("No goals set. Tap Goals in Run Tracking to add targets.")
-                            .font(Theme.Font.micro)
-                            .foregroundStyle(Theme.textSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    .padding(.vertical, Theme.Spacing.xs)
-                } else {
-                    VStack(spacing: 0) {
-                        ForEach(Array(runGoalComparisons.enumerated()), id: \.element.id) { idx, comparison in
-                            runGoalCompactRow(comparison)
-                            if idx < runGoalComparisons.count - 1 {
-                                Divider().background(Color.white.opacity(0.07))
-                            }
-                        }
-                    }
-                }
-            }
-            .padding(Theme.Spacing.md)
-            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous))
-        }
-    }
-
-    @ViewBuilder
-    private func runGoalCompactRow(_ comparison: WorkoutGoalComparison) -> some View {
-        let fraction = min(max(comparison.progressFraction, 0), 1)
-        let accent: Color = comparison.achieved ? Color(hex: "30D158") : Theme.accentRunning
-        let icon: String = {
-            switch comparison.title {
-            case "Distance": return "map"
-            case "Time":     return "clock"
-            case "Speed":    return "speedometer"
-            default:         return "circle"
-            }
-        }()
-
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 10) {
-                Image(systemName: icon)
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(accent)
-                    .frame(width: 16)
-
-                Text(comparison.title)
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Theme.textPrimary)
-
-                Spacer()
-
-                HStack(spacing: 4) {
-                    Text(comparison.actualText)
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundStyle(accent)
-                    Text("/ \(comparison.goalText)")
-                        .font(.system(size: 12))
-                        .foregroundStyle(Theme.textSecondary)
-                }
-
-                if comparison.achieved {
-                    Image(systemName: "checkmark.circle.fill")
-                        .font(.system(size: 14))
-                        .foregroundStyle(Color(hex: "30D158"))
-                }
-            }
-
-            GeometryReader { geo in
-                ZStack(alignment: .leading) {
-                    RoundedRectangle(cornerRadius: 3).fill(Color.white.opacity(0.08)).frame(height: 4)
-                    RoundedRectangle(cornerRadius: 3).fill(accent)
-                        .frame(width: max(4, geo.size.width * fraction), height: 4)
-                }
-            }
-            .frame(height: 4)
-
-            Text(comparison.statusText)
-                .font(.system(size: 10))
-                .foregroundStyle(comparison.achieved ? Color(hex: "30D158") : Theme.textSecondary)
-        }
-        .padding(.vertical, 10)
-    }
-
-    @ViewBuilder
-    private func runGoalProgressCard(_ comparison: WorkoutGoalComparison) -> some View {
-        runGoalCompactRow(comparison)
-    }
-
-    @ViewBuilder
-    private var liftGoalComparisonSection: some View {
-        if !liftGoalComparisons.isEmpty {
-            GlassEffectContainer {
-                VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                    Text("LIFT GOAL CHECK")
-                        .font(Theme.Font.micro)
-                        .foregroundStyle(Theme.textSecondary)
-
-                    ForEach(liftGoalComparisons) { comparison in
-                        liftGoalProgressCard(comparison)
-                    }
-                }
-                .padding(Theme.Spacing.md)
-                .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous))
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var weightProgressShortcutSection: some View {
-        if item.workoutType == "lift" {
-            GlassEffectContainer {
-                Button {
-                    Task { await openWeightProgress() }
-                } label: {
-                    HStack(spacing: Theme.Spacing.sm) {
-                        ZStack {
-                            Circle()
-                                .fill(Theme.accentLifting.opacity(0.18))
-                                .frame(width: 38, height: 38)
-                            Image(systemName: "chart.line.uptrend.xyaxis")
-                                .font(.system(size: 15, weight: .semibold))
-                                .foregroundStyle(Theme.accentLifting)
-                        }
-
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Progress Tracking")
-                                .font(Theme.Font.rounded(15, weight: .semibold))
-                                .foregroundStyle(Theme.textPrimary)
-                            Text("Open the same Weight Training progress UI from Stats.")
-                                .font(Theme.Font.micro)
-                                .foregroundStyle(Theme.textSecondary)
-                                .lineLimit(2)
-                        }
-
-                        Spacer(minLength: Theme.Spacing.xs)
-
-                        if isOpeningWeightProgress {
-                            ProgressView()
-                                .scaleEffect(0.8)
-                                .tint(Theme.accentLifting)
-                        } else {
-                            Image(systemName: "chevron.right")
-                                .font(.system(size: 13, weight: .semibold))
-                                .foregroundStyle(Theme.textSecondary.opacity(0.8))
-                        }
-                    }
-                    .padding(Theme.Spacing.md)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(
-                        RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous)
-                            .fill(Color(hex: "2C2C2E"))
-                    )
-                }
-                .buttonStyle(.plain)
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func liftGoalProgressCard(_ comparison: LiftGoalComparison) -> some View {
-        let fraction = max(0, min(1, comparison.currentWeightLb / max(comparison.goalWeightLb, 1)))
-        let badgeColor: Color = comparison.achieved ? Color(hex: "30D158") : Theme.textSecondary
-
-        Button {
-            selectedLiftGoalComparison = comparison
-        } label: {
-            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                HStack(spacing: Theme.Spacing.sm) {
-                    Text(comparison.exerciseName)
-                        .font(Theme.Font.rounded(16, weight: .semibold))
-                        .foregroundStyle(Theme.textPrimary)
-                        .lineLimit(1)
-                    Spacer(minLength: Theme.Spacing.xs)
-                    HStack(spacing: 4) {
-                        Image(systemName: comparison.achieved ? "checkmark.circle.fill" : "arrow.right")
-                            .font(.system(size: 10, weight: .bold))
-                        Text(comparison.achieved ? "goal hit" : "in progress")
-                            .font(Theme.Font.micro)
-                    }
-                    .foregroundStyle(badgeColor)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(badgeColor.opacity(0.15), in: Capsule())
-                }
-
-                HStack(spacing: Theme.Spacing.lg) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Current")
-                            .font(Theme.Font.micro)
-                            .foregroundStyle(Theme.textSecondary)
-                        Text(comparison.actualText)
-                            .font(Theme.Font.rounded(18, weight: .bold))
-                            .foregroundStyle(comparison.achieved ? Color(hex: "30D158") : Theme.accentLifting)
-                    }
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Goal")
-                            .font(Theme.Font.micro)
-                            .foregroundStyle(Theme.textSecondary)
-                        Text(comparison.goalText)
-                            .font(Theme.Font.rounded(18, weight: .bold))
-                            .foregroundStyle(Theme.textSecondary)
-                    }
-                    Spacer()
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(Theme.textSecondary.opacity(0.5))
-                }
-
-                GeometryReader { geo in
-                    ZStack(alignment: .leading) {
-                        RoundedRectangle(cornerRadius: 4, style: .continuous)
-                            .fill(Color.white.opacity(0.08))
-                            .frame(height: 6)
-                        RoundedRectangle(cornerRadius: 4, style: .continuous)
-                            .fill(comparison.achieved ? Color(hex: "30D158") : Theme.accentLifting)
-                            .frame(width: max(6, geo.size.width * fraction), height: 6)
-                    }
-                }
-                .frame(height: 6)
-
-                Text(comparison.statusText)
-                    .font(Theme.Font.micro)
-                    .foregroundStyle(badgeColor)
-            }
-            .padding(Theme.Spacing.md)
-            .background(
-                RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous)
-                    .fill(Color(hex: "2C2C2E"))
-            )
-        }
-        .buttonStyle(.plain)
-    }
-
-    @ViewBuilder
-    private func goalCheckRow(
-        title: String,
-        goal: String,
-        actual: String,
-        status: String,
-        achieved: Bool
-    ) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.xs) {
-                Text(title)
-                    .font(Theme.Font.callout)
-                    .foregroundStyle(Theme.textPrimary)
-                Spacer()
-                Text(achieved ? "Hit" : "In Progress")
-                    .font(Theme.Font.micro)
-                    .foregroundStyle(achieved ? Color(hex: "30D158") : Theme.textSecondary)
-            }
-
-            HStack(spacing: Theme.Spacing.xs) {
-                Text("Goal \(goal)")
-                    .font(Theme.Font.micro)
-                    .foregroundStyle(Theme.textSecondary)
-                Text("·")
-                    .font(Theme.Font.micro)
-                    .foregroundStyle(Theme.textSecondary.opacity(0.6))
-                Text("This workout \(actual)")
-                    .font(Theme.Font.micro)
-                    .foregroundStyle(Theme.textSecondary)
-            }
-
-            Text(status)
-                .font(Theme.Font.micro)
-                .foregroundStyle(achieved ? Color(hex: "30D158") : Theme.textSecondary)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, Theme.Spacing.sm)
-        .padding(.vertical, Theme.Spacing.xs)
-        .background(
-            RoundedRectangle(cornerRadius: Theme.Radius.sm, style: .continuous)
-                .fill(Theme.cardBackgroundElevated)
-        )
-    }
-
-    // MARK: - Atlas Context Section (for HK workouts)
-
-    @ViewBuilder
-    private var atlasContextSection: some View {
-        GlassEffectContainer {
-            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                HStack {
-                    Text("EXERCISE CONTEXT")
-                        .font(Theme.Font.micro)
-                        .foregroundStyle(Theme.textSecondary)
-                    Spacer()
-                    if isLoadingContext || isDeletingContext {
-                        ProgressView().scaleEffect(0.75).tint(Theme.accent)
-                    } else if atlasContext != nil {
-                        Menu {
-                            Button {
-                                showAddContext = true
-                            } label: {
-                                Label("Edit Context", systemImage: "pencil")
-                            }
-                            Button(role: .destructive) {
-                                showDeleteContextAlert = true
-                            } label: {
-                                Label("Delete Context", systemImage: "trash")
-                            }
-                        } label: {
-                            Image(systemName: "ellipsis.circle")
-                                .font(.system(size: 18))
-                                .foregroundStyle(Theme.accent)
-                        }
-                    }
-                }
-
-                if let ctx = atlasContext {
-                    ForEach(ctx.exercises, id: \.id) { ex in
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(ex.name)
-                                .font(Theme.Font.callout)
-                                .foregroundStyle(Theme.textPrimary)
-                            ForEach(ex.sets, id: \.id) { s in
-                                HStack(spacing: Theme.Spacing.xs) {
-                                    Text("S\(s.setNumber)")
-                                        .font(Theme.Font.micro)
-                                        .foregroundStyle(Theme.textSecondary)
-                                        .frame(width: 22, alignment: .leading)
-                                    Text(contextSetWeightText(s))
-                                        .font(Theme.Font.micro)
-                                        .foregroundStyle(Theme.accentLifting)
-                                    if let reps = s.reps {
-                                        Text("× \(reps) reps")
-                                            .font(Theme.Font.micro)
-                                            .foregroundStyle(Theme.textSecondary)
-                                    }
-                                }
-                            }
-                        }
-                        if ex.id != ctx.exercises.last?.id {
-                            Divider().background(Theme.textSecondary.opacity(0.1))
-                        }
-                    }
-                } else if !isLoadingContext {
-                    Button {
-                        showAddContext = true
-                    } label: {
-                        Label(item.workoutType == "run" ? "Run Details" : "Add Exercise Details", systemImage: item.workoutType == "run" ? "figure.run" : "plus.circle")
-                            .font(Theme.Font.callout)
-                            .foregroundStyle(Theme.accentSecondary)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, Theme.Spacing.xs)
-                    }
-                    .buttonStyle(.glass)
-                    .tint(Theme.accent)
-                }
-            }
-            .padding(Theme.Spacing.md)
-            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous))
-        }
-    }
-
-    // MARK: - Hero Header
-
-    private var heroHeader: some View {
-        GlassEffectContainer {
-            HStack(alignment: .center, spacing: Theme.Spacing.md) {
-                ZStack {
-                    Circle()
-                        .fill(accentColor.opacity(0.18))
-                        .frame(width: 52, height: 52)
-                    Image(systemName: typeIcon)
-                        .font(.system(size: 24, weight: .semibold))
-                        .foregroundStyle(accentColor)
-                }
-
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(formattedDate)
-                        .font(Theme.Font.headline)
-                        .foregroundStyle(Theme.textPrimary)
-                    Text(formattedTime)
-                        .font(Theme.Font.callout)
-                        .foregroundStyle(Theme.textSecondary)
-                }
-                Spacer()
-            }
-            .padding(Theme.Spacing.md)
-            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous))
-        }
-    }
-
-    // MARK: - Run Stats
-
-    @ViewBuilder
-    private func runStatsSection(_ run: RunStats) -> some View {
-        GlassEffectContainer {
-            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                Text("RUN STATS")
-                    .font(Theme.Font.micro)
-                    .foregroundStyle(Theme.textSecondary)
-
-                let grid: [(String, String, String)] = [
-                    ("map", "Distance", prefs.displayDistance(run.distanceKm)),
-                    ("clock", "Duration", durationText),
-                    run.avgPaceSecPerKm.map { ("speedometer", "Avg Pace", prefs.displayPace($0)) } ?? ("speedometer", "Avg Pace", "--"),
-                    run.avgHeartRate.map { ("heart.fill", "Avg HR", "\($0) bpm") } ?? ("heart.fill", "Avg HR", "--"),
-                ]
-
-                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: Theme.Spacing.sm) {
-                    ForEach(grid, id: \.1) { icon, label, value in
-                        statTile(icon: icon, label: label, value: value)
-                    }
-                }
-            }
-            .padding(Theme.Spacing.md)
-            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous))
-        }
-    }
-
-    // MARK: - Lift Stats
-
-    @ViewBuilder
-    private func liftStatsSection(_ lift: LiftStats) -> some View {
-        GlassEffectContainer {
-            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                Text("WORKOUT STATS")
-                    .font(Theme.Font.micro)
-                    .foregroundStyle(Theme.textSecondary)
-
-                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: Theme.Spacing.sm) {
-                    statTile(icon: "clock", label: "Duration", value: durationText)
-                    statTile(icon: "list.bullet", label: "Exercises", value: "\(lift.exerciseCount)")
-                    statTile(icon: "repeat", label: "Total Sets", value: "\(lift.totalSets)")
-                    if let cal = item.caloriesBurned, cal > 0 {
-                        statTile(icon: "flame.fill", label: "Calories", value: "\(Int(cal))")
-                    }
-                }
-            }
-            .padding(Theme.Spacing.md)
-            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous))
-        }
-    }
-
-    // MARK: - Notes
-
-    @ViewBuilder
-    private func notesSection(_ notes: String) -> some View {
-        GlassEffectContainer {
-            VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                Text("NOTES")
-                    .font(Theme.Font.micro)
-                    .foregroundStyle(Theme.textSecondary)
-                Text(notes)
-                    .font(Theme.Font.callout)
-                    .foregroundStyle(Theme.textPrimary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(Theme.Spacing.md)
-            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous))
-        }
-    }
-
-    // MARK: - Source Badge Row
-
-    private var sourceBadgeRow: some View {
-        HStack {
-            Spacer()
-            if item.isMerged {
-                HStack(spacing: Theme.Spacing.xs) {
-                    Image(systemName: "link").font(.system(size: 12))
-                    Text("Atlas + Health")
-                        .font(Theme.Font.caption)
-                }
-                .foregroundStyle(Theme.accent)
-                .padding(.horizontal, Theme.Spacing.md)
-                .padding(.vertical, Theme.Spacing.xs)
-                .background(Capsule().fill(Theme.accent.opacity(0.12)))
+        AtlasSection("Your running goals") {
+            if runGoalComparisons.isEmpty {
+                Text(runGoals.isEmpty ? "You have no running goal yet. You can set one under Goals." : "Log a run with pace to compare it with your goal.").font(.subheadline).foregroundStyle(AtlasDesign.Ink.secondary)
             } else {
-                switch item.source {
-                case .healthKit:
-                    HStack(spacing: Theme.Spacing.xs) {
-                        Image(systemName: "heart.fill").font(.system(size: 12))
-                        Text("From Apple Health")
-                            .font(Theme.Font.caption)
+                VStack(spacing: 0) {
+                    ForEach(runGoalComparisons) { goal in
+                        AtlasRow(goal.title, detail: "\(goal.actualText) of \(goal.goalText)", value: goal.achieved ? "Reached" : nil) { GoalBar(share: goal.progressFraction) }
                     }
-                    .foregroundStyle(Color(hex: "FF3B30"))
-                    .padding(.horizontal, Theme.Spacing.md)
-                    .padding(.vertical, Theme.Spacing.xs)
-                    .background(Capsule().fill(Color(hex: "FF3B30").opacity(0.12)))
-
-                case .atlas:
-                    HStack(spacing: Theme.Spacing.xs) {
-                        Image(systemName: "a.circle.fill").font(.system(size: 12))
-                        Text("Logged in Atlas")
-                            .font(Theme.Font.caption)
-                    }
-                    .foregroundStyle(Color.white)
-                    .padding(.horizontal, Theme.Spacing.md)
-                    .padding(.vertical, Theme.Spacing.xs)
-                    .background(
-                        Capsule()
-                            .fill(Theme.cardBackgroundElevated)
-                            .overlay(Capsule().stroke(Color.white.opacity(0.2), lineWidth: 0.5))
-                    )
                 }
             }
-            Spacer()
         }
     }
 
-    // MARK: - Stat Tile
+    // MARK: - Lifts
 
-    @ViewBuilder
-    private func statTile(icon: String, label: String, value: String) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 4) {
-                Image(systemName: icon)
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(Theme.textSecondary)
-                Text(label)
-                    .font(Theme.Font.micro)
-                    .foregroundStyle(Theme.textSecondary)
+    @ViewBuilder private var liftGoalComparisonSection: some View {
+        if !liftGoalComparisons.isEmpty {
+            AtlasSection("Your lift goals") {
+                VStack(spacing: 0) {
+                    ForEach(liftGoalComparisons) { goal in
+                        Button { selectedLiftGoalComparison = goal } label: {
+                            AtlasRow(goal.exerciseName, detail: "\(goal.actualText) of \(goal.goalText), \(goal.statusText.lowercased())", opens: true) { GoalBar(share: goal.currentWeightLb / max(goal.goalWeightLb, 1)) }
+                        }
+                        .buttonStyle(PressStyle())
+                    }
+                }
             }
-            Text(value)
-                .font(Theme.Font.headline)
-                .foregroundStyle(Theme.textPrimary)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(Theme.Spacing.sm)
-        .background(
-            RoundedRectangle(cornerRadius: Theme.Radius.sm, style: .continuous)
-                .fill(Theme.textSecondary.opacity(0.06))
-        )
     }
 
+    @ViewBuilder private var weightProgressShortcutSection: some View {
+        if item.workoutType == "lift" {
+            Button { Task { await openWeightProgress() } } label: { AtlasRow("All lifts over time", value: isOpeningWeightProgress ? "Opening" : nil, opens: true) }.buttonStyle(PressStyle())
+        }
+    }
+
+    // MARK: - Exercises added to a workout from Apple Health
+
+    private var atlasContextSection: some View {
+        AtlasSection("Exercises") {
+            if let context = atlasContext {
+                ForEach(context.exercises, id: \.id) { exercise in
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(exercise.name).font(.headline)
+                        ForEach(exercise.sets, id: \.id) { set in
+                            HStack(alignment: .firstTextBaseline) {
+                                Text("Set \(set.setNumber)").font(.subheadline).foregroundStyle(AtlasDesign.Ink.secondary)
+                                Spacer()
+                                Text([contextSetWeightText(set), set.reps.map { "\($0) reps" }].compactMap(\.self).joined(separator: " × ")).font(.body.monospacedDigit())
+                            }
+                        }
+                    }
+                }
+                HStack {
+                    Button("Edit") { showAddContext = true }.buttonStyle(ChipStyle())
+                    Button("Delete", role: .destructive) { showDeleteContextAlert = true }.buttonStyle(ChipStyle()).disabled(isDeletingContext)
+                }
+            } else if isLoadingContext {
+                Text("Loading your exercises").font(.subheadline).foregroundStyle(AtlasDesign.Ink.secondary)
+            } else {
+                Text("Your watch knows the time and your pulse. Add the exercises, and this workout counts for your lifts too.").font(.subheadline).foregroundStyle(AtlasDesign.Ink.secondary)
+                Button("Add exercises") { showAddContext = true }.buttonStyle(ChipStyle())
+            }
+        }
+    }
+}
+
+/// Ten dots that fill toward a goal.
+struct GoalBar: View {
+    let share: Double
+    var role = DotRole.training
+    var body: some View { DotPicture.Still(picture: .bar(min(max(share, 0), 1), role, dots: 10, rows: 2, palette: Look.shared.palette), use: DisplayUse.now(false)).frame(width: 74, height: 16).accessibilityHidden(true) }
 }
 
 // MARK: - AtlasSetRow (Supabase decode)
 
 private struct AtlasSetRow: Decodable {
+    let id: UUID
     let exercise_id: UUID
     let set_number: Int
     let weight_lb: Double?
@@ -2405,6 +1189,7 @@ private struct AtlasSetRow: Decodable {
     let is_each_hand: Bool?
     let created_at: String?
     let exercises: ExerciseInfo
+    var pounds: Double? { weight_lb ?? weight_kg.map { $0 * WeightConversion.lbPerKg } }
 
     struct ExerciseInfo: Decodable {
         let name: String
@@ -2413,29 +1198,25 @@ private struct AtlasSetRow: Decodable {
     }
 }
 
-private struct RunGoalRow: Decodable {
-    let id: UUID
-    let goal_type: String
-    let target_distance_km: Double?
-    let target_duration_seconds: Int?
-    let target_pace_sec_per_km: Int?
-    let pace_basis: String?
-    let pace_basis_value: Double?
-}
+/// The sets of one exercise, in the order they were done.
+private struct ExerciseBlock: Identifiable {
+    let id: UUID, name: String, muscle: String?
+    let sets: [AtlasSetRow]
 
-private struct RunGoalLegacyRow: Decodable {
-    let id: UUID
-    let goal_type: String
-    let target_distance_km: Double?
-    let target_duration_seconds: Int?
-    let target_pace_sec_per_km: Int?
-}
+    static func all(_ rows: [AtlasSetRow]) -> [ExerciseBlock] {
+        var order: [UUID] = [], map: [UUID: [AtlasSetRow]] = [:]
+        for row in rows {
+            if map[row.exercise_id] == nil { order.append(row.exercise_id) }
+            map[row.exercise_id, default: []].append(row)
+        }
+        return order.compactMap { id in
+            guard let sets = map[id], let first = sets.first else { return nil }
+            return ExerciseBlock(id: id, name: first.exercises.name, muscle: first.exercises.muscle_group, sets: sets.sorted { $0.set_number < $1.set_number })
+        }
+    }
 
-private struct LiftGoalRow: Decodable {
-    let exercise_id: UUID
-    let target_weight_lb: Double
-    let target_reps: Int
-    let started_at: String
+    var bestLb: Double { sets.compactMap(\.pounds).max() ?? 0 }
+    var volumeLb: Double { sets.map { ($0.pounds ?? 0) * Double($0.reps ?? 0) * ($0.is_each_hand == true ? 2 : 1) }.reduce(0, +) }
 }
 
 private struct LiftGoalSnapshot {
@@ -2552,93 +1333,48 @@ struct HKWorkoutManualEntrySheet: View {
                     onSaved()
                     dismiss()
                 }
+            } else if isResolving {
+                ProgressView("Opening workout")
             } else {
-                ZStack {
-                    Theme.background.ignoresSafeArea()
-                    ProgressView()
-                        .tint(Theme.accent)
-                }
+                VStack {
+                    LoadRetry("Couldn’t open this workout for editing.") { await resolve() }
+                    Button("Cancel") { dismiss() }
+                }.padding()
             }
         }
-        .task {
-            await resolveAtlasWorkoutId()
-        }
+        .task { await resolve() }
     }
 
-    // Find existing Atlas workout linked to this HK id, or create one.
-    private func resolveAtlasWorkoutId() async {
-        let hkIdStr = hkWorkout.id.uuidString
-        AppLogger.data.debug("[ManualContext] Resolving Atlas workout for HK id=\(hkIdStr)")
-
-        struct WorkoutIdRow: Decodable { let id: UUID }
-        struct WorkoutInsert: Encodable {
-            let id: UUID
-            let user_id: String
-            let workout_type: String
-            let workout_subtype: String?
-            let title: String?
-            let started_at: Date
-            let ended_at: Date
-            let duration_seconds: Int
-            let apple_health_id: String
-            let calories_burned: Double?
-        }
-
-        let client = SupabaseService.shared.client
-        let userIdStr = userId.atlasId
-
-        // 1. Check for existing Atlas workout with this apple_health_id
-        if let existing = try? await client
-            .from("workouts")
-            .select("id")
-            .eq("apple_health_id", value: hkIdStr)
-            .eq("user_id", value: userIdStr)
-            .limit(1)
-            .execute()
-            .value as [WorkoutIdRow],
-           let first = existing.first {
-            AppLogger.data.debug("[ManualContext] Found existing Atlas workout id=\(first.id)")
-            let l = WorkoutLoggerService(
-                name: hkWorkout.title,
-                workoutType: hkWorkout.workoutType,
-                workoutSubtype: hkWorkout.workoutSubtype,
-                templateId: nil,
-                attachToWorkoutId: first.id
-            )
-            logger = l
-            return
-        }
-
-        // 2. Create a new Atlas workout linked to this HK workout
-        let newId = UUID()
-        let endedAt = hkWorkout.endedAt ?? hkWorkout.startedAt.addingTimeInterval(Double(hkWorkout.durationSeconds ?? 0))
-        let row = WorkoutInsert(
-            id: newId,
-            user_id: userIdStr,
-            workout_type: hkWorkout.workoutType,
-            workout_subtype: hkWorkout.workoutSubtype,
-            title: hkWorkout.title as String?,
-            started_at: hkWorkout.startedAt,
-            ended_at: endedAt,
-            duration_seconds: hkWorkout.durationSeconds ?? 0,
-            apple_health_id: hkIdStr,
-            calories_burned: hkWorkout.caloriesBurned
-        )
+    private func resolve() async {
+        isResolving = true
+        defer { isResolving = false }
         do {
-            try await client.from("workouts").insert(row).execute()
-            AppLogger.data.info("[ManualContext] Created Atlas workout id=\(newId) linked to HK id=\(hkIdStr)")
+            let details = WorkoutDetails(account: userId, client: SupabaseService.shared.client)
+            let savedID = try await details.saved(for: hkWorkout)
+            logger = WorkoutLoggerService(name: hkWorkout.title, workoutType: hkWorkout.workoutType,
+                                          workoutSubtype: hkWorkout.workoutSubtype, templateId: nil,
+                                          attachToWorkoutId: savedID)
         } catch {
-            AppLogger.data.error("[ManualContext] Failed to create linked workout: \(error). Will create fresh.")
+            logger = nil
         }
+    }
+}
 
-        let l = WorkoutLoggerService(
-            name: hkWorkout.title,
-            workoutType: hkWorkout.workoutType,
-            workoutSubtype: hkWorkout.workoutSubtype,
-            templateId: nil,
-            attachToWorkoutId: newId
-        )
-        logger = l
+private extension AtlasWorkoutContext {
+    init(saved workout: WorkoutDetails.Workout) {
+        let exercises = workout.exercises.map { block in
+            ParsedExercise(id: block.id, name: block.name, muscleGroup: block.muscle ?? MuscleGroup.fullBody.rawValue,
+                           sets: block.sets.map { row in
+                var set = ParsedSet(id: row.id, setNumber: row.set_number,
+                                    weightKg: row.weight_kg ?? row.weight_lb.map(WeightConversion.kg(fromLb:)),
+                                    weightLb: row.pounds, reps: row.reps, isBodyweight: row.pounds == nil)
+                set.isWarmup = row.is_warmup
+                set.isEachHand = row.is_each_hand
+                return set
+            })
+        }
+        self.init(workoutId: workout.id, title: workout.title ?? "Workout", workoutType: workout.workout_type,
+                  workoutSubtype: workout.workout_subtype, exercises: exercises)
     }
 }
 
@@ -2649,116 +1385,28 @@ private struct LiftGoalDetailSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(UserPreferences.self) private var prefs
 
+    private func text(_ row: AtlasSetRow) -> String {
+        [row.pounds.flatMap { $0 > 0 ? prefs.displayWeight($0) + (row.is_each_hand == true ? " each" : "") : nil } ?? "Body weight", row.reps.map(String.init)].compactMap(\.self).joined(separator: " × ")
+    }
+
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(spacing: Theme.Spacing.md) {
-                    GlassEffectContainer {
-                        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                            Text(comparison.exerciseName)
-                                .font(Theme.Font.title2)
-                                .foregroundStyle(Theme.textPrimary)
-
-                            HStack(spacing: Theme.Spacing.lg) {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text("Current")
-                                        .font(Theme.Font.micro)
-                                        .foregroundStyle(Theme.textSecondary)
-                                    Text(comparison.actualText)
-                                        .font(Theme.Font.rounded(22, weight: .bold))
-                                        .foregroundStyle(comparison.achieved ? Color(hex: "30D158") : Theme.accentLifting)
-                                }
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text("Goal")
-                                        .font(Theme.Font.micro)
-                                        .foregroundStyle(Theme.textSecondary)
-                                    Text(comparison.goalText)
-                                        .font(Theme.Font.rounded(22, weight: .bold))
-                                        .foregroundStyle(Theme.textSecondary)
-                                }
-                            }
-
-                            Text(comparison.statusText)
-                                .font(Theme.Font.callout)
-                                .foregroundStyle(comparison.achieved ? Color(hex: "30D158") : Theme.textSecondary)
+            AtlasPage {
+                PageLead(picture: .bar(comparison.currentWeightLb / max(comparison.goalWeightLb, 1), .training, dots: 28, rows: 5, palette: Look.shared.palette), meaning: comparison.statusText,
+                         figure: comparison.actualText, note: "of \(comparison.goalText)", sentence: comparison.statusText + ".", tallest: 90)
+                AtlasSection("Sets in this workout") {
+                    if workoutSets.isEmpty { Text("No sets of this exercise were logged in this workout.").foregroundStyle(AtlasDesign.Ink.secondary) }
+                    VStack(spacing: 0) {
+                        ForEach(Array(workoutSets.sorted { $0.set_number < $1.set_number }.enumerated()), id: \.offset) { _, row in
+                            AtlasRow(row.is_warmup == true ? "Warm-up" : "Set \(row.set_number)", value: text(row))
                         }
-                        .padding(Theme.Spacing.md)
-                        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous))
-                    }
-
-                    GlassEffectContainer {
-                        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                            Text("SETS IN THIS WORKOUT")
-                                .font(Theme.Font.micro)
-                                .foregroundStyle(Theme.textSecondary)
-
-                            if workoutSets.isEmpty {
-                                Text("No set details found for this exercise in this workout.")
-                                    .font(Theme.Font.callout)
-                                    .foregroundStyle(Theme.textSecondary)
-                            } else {
-                                ForEach(Array(workoutSets.sorted(by: { $0.set_number < $1.set_number }).enumerated()), id: \.offset) { _, row in
-                                    HStack(spacing: Theme.Spacing.xs) {
-                                        Text("S\(row.set_number)")
-                                            .font(Theme.Font.callout)
-                                            .foregroundStyle(Theme.textSecondary)
-                                            .frame(width: 28, alignment: .leading)
-
-                                        if row.is_warmup == true {
-                                            Text("Warmup")
-                                                .font(Theme.Font.micro)
-                                                .foregroundStyle(Theme.textSecondary)
-                                                .padding(.horizontal, 6)
-                                                .padding(.vertical, 3)
-                                                .background(
-                                                    Capsule().fill(Color.white.opacity(0.08))
-                                                )
-                                        }
-
-                                        Spacer()
-
-                                        if let lb = row.weight_lb {
-                                            Text("\(prefs.displayWeight(lb))\(row.is_each_hand == true ? " each" : "")")
-                                                .font(Theme.Font.callout)
-                                                .foregroundStyle(Theme.textPrimary)
-                                        } else if let kg = row.weight_kg {
-                                            Text("\(prefs.displayWeight(kg * WeightConversion.lbPerKg))\(row.is_each_hand == true ? " each" : "")")
-                                                .font(Theme.Font.callout)
-                                                .foregroundStyle(Theme.textPrimary)
-                                        } else {
-                                            Text("BW")
-                                                .font(Theme.Font.callout)
-                                                .foregroundStyle(Theme.textPrimary)
-                                        }
-
-                                        if let reps = row.reps {
-                                            Text("× \(reps)")
-                                                .font(Theme.Font.callout)
-                                                .foregroundStyle(Theme.textSecondary)
-                                        }
-                                    }
-                                    .padding(.vertical, 2)
-                                }
-                            }
-                        }
-                        .padding(Theme.Spacing.md)
-                        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous))
                     }
                 }
-                .padding(.horizontal, Theme.Spacing.md)
-                .padding(.top, Theme.Spacing.md)
-                .padding(.bottom, Theme.Spacing.xxl)
             }
-            .atlasBackground()
-            .navigationTitle("Goal Check")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Done") { dismiss() }
-                        .tint(Theme.accent)
-                }
-            }
+            .navigationTitle(comparison.exerciseName).navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
+        .tint(AtlasDesign.Ink.primary)
     }
 }
 
@@ -2777,7 +1425,7 @@ private enum RunWorkoutTag: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .none: return "No Tag"
+        case .none: return "No tag"
         case .longRun: return "Long"
         case .speedRun: return "Speed"
         case .easyRun: return "Easy"
@@ -2798,9 +1446,11 @@ private struct RunDetailsSheet: View {
     let item: WorkoutFeedItem
     let initialSubtype: String?
     let initialNotes: String
-    let onSave: (String?, String?) -> Void
+    let onSave: (String?, String?) async throws -> Void
 
     @Environment(\.dismiss) private var dismiss
+    @State private var isSaving = false
+    @State private var saveFailed = false
     @State private var selectedTag: RunWorkoutTag = .none
     @State private var notes: String = ""
 
@@ -2808,7 +1458,7 @@ private struct RunDetailsSheet: View {
         item: WorkoutFeedItem,
         initialSubtype: String?,
         initialNotes: String,
-        onSave: @escaping (String?, String?) -> Void
+        onSave: @escaping (String?, String?) async throws -> Void
     ) {
         self.item = item
         self.initialSubtype = initialSubtype
@@ -2818,114 +1468,40 @@ private struct RunDetailsSheet: View {
         self._notes = State(initialValue: initialNotes)
     }
 
-    private var runDateText: String {
-        let f = DateFormatter.cached("EEEE, MMM d")
-        return f.string(from: item.startedAt)
-    }
-
-    private var runTimeText: String {
-        let f = DateFormatter.cached("h:mm a")
-        return f.string(from: item.startedAt)
-    }
-
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-                    GlassEffectContainer {
-                        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                            Text("Run completed")
-                                .font(Theme.Font.rounded(22, weight: .bold))
-                                .foregroundStyle(Theme.textPrimary)
-                            Text("\(runDateText) · \(runTimeText)")
-                                .font(Theme.Font.callout)
-                                .foregroundStyle(Theme.textSecondary)
+            AtlasForm {
+                Section {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 96), spacing: 8)], alignment: .leading, spacing: 4) {
+                        ForEach(RunWorkoutTag.allCases) { tag in
+                            Button { selectedTag = tag } label: { Text(tag.title).frame(maxWidth: .infinity) }.buttonStyle(ChipStyle(isOn: selectedTag == tag))
                         }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(Theme.Spacing.md)
-                        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous))
                     }
-
-                    GlassEffectContainer {
-                        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                            Text("Tag this run")
-                                .font(Theme.Font.rounded(16, weight: .semibold))
-                                .foregroundStyle(Theme.textPrimary)
-
-                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 90), spacing: 8)], spacing: 8) {
-                                ForEach(RunWorkoutTag.allCases) { tag in
-                                    Button {
-                                        selectedTag = tag
-                                    } label: {
-                                        Text(tag.title)
-                                            .font(Theme.Font.caption)
-                                            .foregroundStyle(selectedTag == tag ? Theme.textPrimary : Theme.textSecondary)
-                                            .frame(maxWidth: .infinity)
-                                            .padding(.vertical, 8)
-                                            .background(
-                                                RoundedRectangle(cornerRadius: Theme.Radius.sm, style: .continuous)
-                                                    .fill(selectedTag == tag ? Theme.accentRunning.opacity(0.25) : Theme.cardBackgroundElevated)
-                                            )
-                                    }
-                                    .buttonStyle(.plain)
-                                }
-                            }
-                        }
-                        .padding(Theme.Spacing.md)
-                        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous))
-                    }
-
-                    GlassEffectContainer {
-                        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                            Text("Notes (optional)")
-                                .font(Theme.Font.rounded(16, weight: .semibold))
-                                .foregroundStyle(Theme.textPrimary)
-
-                            TextField("How did this run feel?", text: $notes, axis: .vertical)
-                                .lineLimit(4, reservesSpace: true)
-                                .font(Theme.Font.callout)
-                                .foregroundStyle(Theme.textPrimary)
-                                .padding(Theme.Spacing.sm)
-                                .background(
-                                    RoundedRectangle(cornerRadius: Theme.Radius.sm, style: .continuous)
-                                        .fill(Theme.cardBackgroundElevated)
-                                )
-                        }
-                        .padding(Theme.Spacing.md)
-                        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous))
-                    }
-
-                    Button {
-                        let subtype = selectedTag.rawValue
-                        onSave(subtype, notes)
-                        dismiss()
-                    } label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: "checkmark.circle.fill")
-                                .font(.system(size: 14, weight: .semibold))
-                            Text("Save Run Details")
-                                .font(Theme.Font.rounded(16, weight: .bold))
-                        }
-                        .foregroundStyle(.white)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 50)
-                    }
-                    .buttonStyle(.glass)
-                    .tint(Theme.accentRunning)
-                }
-                .padding(.horizontal, Theme.Spacing.md)
-                .padding(.top, Theme.Spacing.md)
-                .padding(.bottom, Theme.Spacing.xxl)
-            }
-            .atlasBackground()
-            .navigationTitle("Run Details")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button("Cancel") { dismiss() }
-                        .tint(Theme.accentRunning)
+                } header: { Text("Kind of run") }
+                Section("How it felt") { TextField("Legs, breathing, weather", text: $notes, axis: .vertical).lineLimit(3...8) }
+                Section {
+                    if saveFailed { Text("Couldn’t save your run details. Your notes are still here.") }
+                    Button(isSaving ? "Saving" : saveFailed ? "Try again" : "Save") { save() }.fontWeight(.semibold)
                 }
             }
+            .disabled(isSaving)
+            .interactiveDismissDisabled(isSaving)
+            .navigationTitle("Your run").pageSubtitle(WorkoutLook.when(item.startedAt)).navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+        }
+        .tint(AtlasDesign.Ink.primary)
+    }
+
+    private func save() {
+        guard !isSaving else { return }
+        isSaving = true
+        Task {
+            defer { isSaving = false }
+            do {
+                try await onSave(selectedTag.rawValue, notes)
+                await AthleteSession.shared.stores?.history.load(force: true)
+                dismiss()
+            } catch { saveFailed = true }
         }
     }
 }
@@ -2933,275 +1509,44 @@ private struct RunDetailsSheet: View {
 // MARK: - AtlasWorkoutBreakdown
 
 private struct AtlasWorkoutBreakdown: View {
-    let item: WorkoutFeedItem
-    let setRows: [AtlasSetRow]
-    let durationText: String
-    var accent: Color = Theme.accent
-    var avgHROverride: Int? = nil
-    var liftGoalsByExercise: [UUID: LiftGoalSnapshot] = [:]
-    var onTapExerciseProgress: ((UUID) -> Void)? = nil
+    let blocks: [ExerciseBlock]
+    let facts: [Facts.Fact?]
+    /// Target weights in pounds.
+    let goals: [UUID: Double]
+    let openProgress: (UUID) -> Void
     @Environment(UserPreferences.self) private var prefs
 
-    private var groupedByExercise: [(id: UUID, name: String, muscle: String?, category: String?, sets: [AtlasSetRow])] {
-        var order: [UUID] = []
-        var map: [UUID: [AtlasSetRow]] = [:]
-        for row in setRows {
-            if map[row.exercise_id] == nil {
-                order.append(row.exercise_id)
-            }
-            map[row.exercise_id, default: []].append(row)
-        }
-        return order.compactMap { id in
-            guard let sets = map[id], let first = sets.first else { return nil }
-            return (
-                id: id,
-                name: first.exercises.name,
-                muscle: first.exercises.muscle_group,
-                category: first.exercises.category,
-                sets: sets.sorted { $0.set_number < $1.set_number }
-            )
-        }
+    private func volume(_ pounds: Double) -> String? {
+        pounds > 0 ? "\(Words.whole(prefs.weightUnit == "kg" ? pounds * WeightConversion.kgPerLb : pounds)) \(prefs.weightUnit)" : nil
     }
 
-    private var totalVolumeLb: Double {
-        setRows.reduce(0.0) { acc, row in
-            guard let r = row.reps else { return acc }
-            let base: Double
-            if let lb = row.weight_lb {
-                base = lb
-            } else if let kg = row.weight_kg {
-                base = kg * WeightConversion.lbPerKg
-            } else {
-                return acc
-            }
-            let effective = (row.is_each_hand ?? false) ? (base * 2.0) : base
-            return acc + effective * Double(r)
-        }
-    }
-
-    private var totalSets: Int { setRows.count }
-    private var totalExercises: Int { groupedByExercise.count }
-
-    private var formattedVolume: String {
-        let formatter = NumberFormatter()
-        formatter.numberStyle = .decimal
-        formatter.maximumFractionDigits = 0
-        let converted = prefs.weightUnit == "kg" ? totalVolumeLb * WeightConversion.kgPerLb : totalVolumeLb
-        return (formatter.string(from: NSNumber(value: converted)) ?? "\(Int(converted))") + " \(prefs.weightUnit)"
+    private func text(_ row: AtlasSetRow) -> String {
+        let reps = row.reps.map { "\($0) \($0 == 1 ? "rep" : "reps")" }
+        guard let pounds = row.pounds, pounds > 0 else { return reps.map { "Body weight × \($0)" } ?? "Not filled in" }
+        return [prefs.displayWeight(pounds) + (row.is_each_hand == true ? " each" : ""), reps].compactMap(\.self).joined(separator: " × ")
     }
 
     var body: some View {
-        VStack(spacing: Theme.Spacing.md) {
-            // Stats row
-            statsRow
-
-            // Exercise cards
-            if groupedByExercise.isEmpty {
-                GlassEffectContainer {
-                    VStack(spacing: Theme.Spacing.xs) {
-                        Image(systemName: "dumbbell")
-                            .font(.system(size: 28, weight: .light))
-                            .foregroundStyle(Theme.textSecondary)
-                        Text("No sets logged")
-                            .font(Theme.Font.callout)
-                            .foregroundStyle(Theme.textSecondary)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(Theme.Spacing.lg)
-                    .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous))
-                }
-            } else {
-                ForEach(groupedByExercise, id: \.id) { group in
-                    exerciseCard(group: group)
-                }
-            }
-        }
-    }
-
-    // Only show tiles that actually have data — no broken "--" placeholders.
-    private var statTiles: [(icon: String, label: String, value: String)] {
-        let out: [(String, String, String?)] = [
-            ("clock", "Duration", durationText == "--" ? nil : durationText),
-            ("scalemass.fill", "Volume", totalVolumeLb > 0 ? formattedVolume : nil),
-            ("repeat", "Sets", totalSets > 0 ? "\(totalSets)" : nil),
-            ("list.bullet", "Exercises", totalExercises > 0 ? "\(totalExercises)" : nil),
-            ("flame.fill", "Calories", item.caloriesBurned.flatMap { $0 > 0 ? "\(Int($0)) cal" : nil }),
-            ("heart.fill", "Avg HR", (item.runStats?.avgHeartRate ?? avgHROverride).map { "\($0) bpm" })
-        ]
-        return out.compactMap { t in t.2.map { (t.0, t.1, $0) } }
-    }
-
-    @ViewBuilder
-    private var statsRow: some View {
-        GlassEffectContainer {
-            LazyVGrid(
-                columns: [GridItem(.flexible()), GridItem(.flexible())],
-                spacing: 10
-            ) {
-                ForEach(Array(statTiles.enumerated()), id: \.offset) { _, t in
-                    miniStatTile(icon: t.icon, label: t.label, value: t.value)
-                }
-            }
-            .padding(Theme.Spacing.md)
-            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous))
-        }
-    }
-
-    @ViewBuilder
-    private func miniStatTile(icon: String, label: String, value: String) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(label)
-                .font(Theme.Font.micro)
-                .foregroundStyle(Theme.textSecondary)
-                .lineLimit(1)
-            HStack(spacing: 4) {
-                Image(systemName: icon)
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(accent)
-                Text(value)
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(Theme.textPrimary)
-                    .lineLimit(1)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
-        .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(accent.opacity(0.10))
-                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(accent.opacity(0.18), lineWidth: 0.5))
-        )
-    }
-
-    @ViewBuilder
-    private func exerciseCard(
-        group: (id: UUID, name: String, muscle: String?, category: String?, sets: [AtlasSetRow])
-    ) -> some View {
-        let exerciseVolume = group.sets.reduce(0.0) { acc, row in
-            guard let r = row.reps else { return acc }
-            let base: Double
-            if let lb = row.weight_lb {
-                base = lb
-            } else if let kg = row.weight_kg {
-                base = kg * WeightConversion.lbPerKg
-            } else {
-                return acc
-            }
-            let effective = (row.is_each_hand ?? false) ? (base * 2.0) : base
-            return acc + effective * Double(r)
-        }
-        let bestWorkoutWeightLb = group.sets.compactMap { row -> Double? in
-            if let lb = row.weight_lb { return lb }
-            if let kg = row.weight_kg { return kg * WeightConversion.lbPerKg }
-            return nil
-        }.max() ?? 0
-        let goalSnapshot = liftGoalsByExercise[group.id]
-        let progressFraction: Double? = {
-            guard let goal = goalSnapshot?.targetWeightLb, goal > 0, bestWorkoutWeightLb > 0 else { return nil }
-            return min(max(bestWorkoutWeightLb / goal, 0), 1)
-        }()
-
-        GlassEffectContainer {
-            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                // Exercise header
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(group.name)
-                        .font(Theme.Font.headline)
-                        .foregroundStyle(Theme.textPrimary)
-
-                    let subtitleParts = [group.muscle, group.category].compactMap { $0 }.filter { !$0.isEmpty }
-                    if !subtitleParts.isEmpty {
-                        Text(subtitleParts.joined(separator: " · "))
-                            .font(Theme.Font.caption)
-                            .foregroundStyle(Theme.textSecondary)
+        Facts(facts + [.init("Lifted in all", volume(blocks.map(\.volumeLb).reduce(0, +)))])
+        if blocks.isEmpty { Text("No sets were logged.").foregroundStyle(AtlasDesign.Ink.secondary) }
+        ForEach(blocks) { block in
+            AtlasSection(block.name) {
+                VStack(spacing: 0) {
+                    ForEach(Array(block.sets.enumerated()), id: \.offset) { _, row in
+                        AtlasRow(row.is_warmup == true ? "Warm-up" : "Set \(row.set_number)", value: text(row)).modifier(SetDiscussion(id: row.id))
                     }
                 }
-
-                Divider()
-                    .background(Theme.textSecondary.opacity(0.12))
-
-                // Sets
-                ForEach(Array(group.sets.enumerated()), id: \.offset) { _, row in
-                    let isWarmup = row.is_warmup ?? false
-                    HStack(spacing: Theme.Spacing.xs) {
-                        Text(isWarmup ? "(W)" : "S\(row.set_number)")
-                            .font(Theme.Font.micro)
-                            .foregroundStyle(isWarmup ? Theme.textSecondary.opacity(0.6) : Theme.textSecondary)
-                            .frame(width: 28, alignment: .leading)
-
-                        if let weightLb = row.weight_lb, let reps = row.reps {
-                            Text("\(prefs.displayWeight(weightLb))\(row.is_each_hand == true ? " each" : "") × \(reps) reps")
-                                .font(Theme.Font.callout)
-                                .foregroundStyle(isWarmup ? Theme.textSecondary.opacity(0.7) : Theme.textPrimary)
-                        } else if let reps = row.reps {
-                            Text("BW × \(reps) reps")
-                                .font(Theme.Font.callout)
-                                .foregroundStyle(isWarmup ? Theme.textSecondary.opacity(0.7) : Theme.textPrimary)
-                        } else {
-                            Text("—")
-                                .font(Theme.Font.callout)
-                                .foregroundStyle(Theme.textSecondary)
-                        }
-
-                        Spacer()
+                if let lifted = volume(block.volumeLb) { Text("\(lifted) in all").font(.footnote).foregroundStyle(AtlasDesign.Ink.secondary) }
+            } more: {
+                Button { openProgress(block.id) } label: {
+                    HStack(spacing: 8) {
+                        if let goal = goals[block.id], goal > 0 { GoalBar(share: block.bestLb / goal) }
+                        Text("Progress")
                     }
+                    .frame(minHeight: 44)
                 }
-
-                // Volume subtotal
-                if exerciseVolume > 0 {
-                    Divider()
-                        .background(Theme.textSecondary.opacity(0.08))
-
-                    let volFormatter: NumberFormatter = {
-                        let f = NumberFormatter()
-                        f.numberStyle = .decimal
-                        f.maximumFractionDigits = 0
-                        return f
-                    }()
-                    let converted = prefs.weightUnit == "kg" ? exerciseVolume * WeightConversion.kgPerLb : exerciseVolume
-                    let volStr = (volFormatter.string(from: NSNumber(value: converted)) ?? "\(Int(converted))") + " \(prefs.weightUnit)"
-
-                    HStack(spacing: Theme.Spacing.xs) {
-                        Spacer()
-                        Text("Vol: \(volStr)")
-                            .font(Theme.Font.caption)
-                            .foregroundStyle(Theme.accentLifting)
-                        let hasGoal = progressFraction != nil
-                        let displayFraction = max(0.04, progressFraction ?? 0.04)
-
-                        Button {
-                            onTapExerciseProgress?(group.id)
-                        } label: {
-                            HStack(spacing: 6) {
-                                ZStack(alignment: .leading) {
-                                    Capsule()
-                                        .fill(Color.white.opacity(0.12))
-                                        .frame(width: 68, height: 6)
-                                    Capsule()
-                                        .fill(hasGoal ? (displayFraction >= 1 ? Color(hex: "30D158") : Theme.accentLifting) : Theme.textSecondary.opacity(0.45))
-                                        .frame(width: max(8, 68 * displayFraction), height: 6)
-                                }
-                                Image(systemName: "chevron.right")
-                                    .font(.system(size: 10, weight: .bold))
-                                    .foregroundStyle(Theme.textSecondary.opacity(0.8))
-                            }
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 6)
-                            .background(
-                                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                    .fill(Color(hex: "2C2C2E"))
-                            )
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Open \(group.name) progress")
-                    }
-                }
+                .buttonStyle(PressStyle()).accessibilityLabel("Open \(block.name) progress")
             }
-            .padding(Theme.Spacing.md)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous))
         }
     }
 }
@@ -3215,6 +1560,8 @@ private struct ClimbLogRow: Decodable, Identifiable {
     let attempts: Int
     let result: String
 
+    var isSent: Bool { result != "project" }
+    var outcome: String { switch result { case "flash": "Flash"; case "project": "Project"; default: "Send" } }
     var rawGrade: String { grade.components(separatedBy: " · ").first ?? grade }
     var routeColor: String? {
         let parts = grade.components(separatedBy: " · ")
@@ -3225,142 +1572,27 @@ private struct ClimbLogRow: Decodable, Identifiable {
 // MARK: - ClimbingBreakdown (History detail for rock climbing sessions)
 
 private struct ClimbingBreakdown: View {
-    let item: WorkoutFeedItem
     let climbs: [ClimbLogRow]
-    let durationText: String
-    var accent: Color = Theme.accent
-    var avgHROverride: Int? = nil
-
-    private var sends: Int { climbs.filter { $0.result != "project" }.count }
+    let facts: [Facts.Fact?]
 
     private var topGrade: String? {
-        let done = climbs.filter { $0.result != "project" }
+        let done = climbs.filter(\.isSent)
         guard let first = done.first else { return nil }
-        let system = ClimbingGradeSystem(rawValue: first.grade_system) ?? .vScale
-        let grades = system.grades
-        return done.sorted {
-            (grades.firstIndex(of: $0.rawGrade) ?? -1) > (grades.firstIndex(of: $1.rawGrade) ?? -1)
-        }.first?.rawGrade
-    }
-
-    private var statTiles: [(icon: String, label: String, value: String)] {
-        let out: [(String, String, String?)] = [
-            ("clock", "Duration", durationText == "--" ? nil : durationText),
-            ("figure.climbing", "Climbs", climbs.isEmpty ? nil : "\(climbs.count)"),
-            ("checkmark.circle.fill", "Sends", climbs.isEmpty ? nil : "\(sends)"),
-            ("crown.fill", "Top Grade", topGrade),
-            ("flame.fill", "Calories", item.caloriesBurned.flatMap { $0 > 0 ? "\(Int($0)) cal" : nil }),
-            ("heart.fill", "Avg HR", (item.runStats?.avgHeartRate ?? avgHROverride).map { "\($0) bpm" })
-        ]
-        return out.compactMap { t in t.2.map { (t.0, t.1, $0) } }
+        let grades = (ClimbingGradeSystem(rawValue: first.grade_system) ?? .vScale).grades
+        return done.max { (grades.firstIndex(of: $0.rawGrade) ?? -1) < (grades.firstIndex(of: $1.rawGrade) ?? -1) }?.rawGrade
     }
 
     var body: some View {
-        VStack(spacing: Theme.Spacing.md) {
-            // Stats
-            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
-                ForEach(Array(statTiles.enumerated()), id: \.offset) { _, t in
-                    statTile(icon: t.icon, label: t.label, value: t.value)
-                }
-            }
-            .padding(Theme.Spacing.md)
-            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous))
-
-            // Climbs list
-            if climbs.isEmpty {
-                VStack(spacing: Theme.Spacing.xs) {
-                    Image(systemName: "figure.climbing")
-                        .font(.system(size: 28, weight: .light))
-                        .foregroundStyle(Theme.textSecondary)
-                    Text("No climbs logged")
-                        .font(Theme.Font.callout)
-                        .foregroundStyle(Theme.textSecondary)
-                }
-                .frame(maxWidth: .infinity)
-                .padding(Theme.Spacing.lg)
-                .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous))
-            } else {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("ALL CLIMBS (\(climbs.count))")
-                        .font(Theme.Font.rounded(12, weight: .bold))
-                        .foregroundStyle(Theme.textSecondary)
-                        .padding(.horizontal, 4)
-                    VStack(spacing: 6) {
-                        ForEach(climbs) { climb in climbRow(climb) }
+        Facts([.init("Hardest send", topGrade)] + facts)
+        AtlasSection("Climbs") {
+            if climbs.isEmpty { Text("No climbs were logged.").foregroundStyle(AtlasDesign.Ink.secondary) }
+            VStack(spacing: 0) {
+                ForEach(climbs) { climb in
+                    AtlasRow(climb.rawGrade, detail: climb.routeColor.map { "\($0) route" }, value: "\(climb.outcome), \(climb.attempts) \(climb.attempts == 1 ? "try" : "tries")") {
+                        Image(systemName: climb.isSent ? "checkmark.circle.fill" : "circle.dotted").font(.title3).frame(width: 28).accessibilityHidden(true)
                     }
                 }
             }
-        }
-    }
-
-    private func statTile(icon: String, label: String, value: String) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(label).font(Theme.Font.micro).foregroundStyle(Theme.textSecondary).lineLimit(1)
-            HStack(spacing: 4) {
-                Image(systemName: icon).font(.system(size: 11, weight: .semibold)).foregroundStyle(accent)
-                Text(value).font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.textPrimary).lineLimit(1)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 12).padding(.vertical, 10)
-        .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(accent.opacity(0.10))
-                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(accent.opacity(0.18), lineWidth: 0.5))
-        )
-    }
-
-    private func climbRow(_ climb: ClimbLogRow) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: resultIcon(climb.result))
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(resultColor(climb.result))
-                .frame(width: 24)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(climb.rawGrade)
-                    .font(Theme.Font.rounded(16, weight: .bold))
-                    .foregroundStyle(climb.routeColor.map(climbColor) ?? Theme.textPrimary)
-                Text("\(climb.attempts) attempt\(climb.attempts == 1 ? "" : "s") · \(climb.result.capitalized)")
-                    .font(Theme.Font.micro)
-                    .foregroundStyle(Theme.textSecondary)
-            }
-            Spacer()
-            if let rc = climb.routeColor {
-                Circle().fill(climbColor(rc)).frame(width: 14, height: 14)
-                    .overlay(Circle().stroke(.white.opacity(0.3), lineWidth: 1))
-            }
-        }
-        .padding(.horizontal, 14).padding(.vertical, 11)
-        .background(accent.opacity(0.07), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-    }
-
-    private func resultIcon(_ r: String) -> String {
-        switch r {
-        case "project": return "xmark.circle"
-        case "flash":   return "bolt.circle.fill"
-        default:        return "checkmark.circle.fill"
-        }
-    }
-    private func resultColor(_ r: String) -> Color {
-        switch r {
-        case "project": return Theme.readinessRed
-        case "flash":   return accent
-        default:        return Theme.readinessGreen
-        }
-    }
-    private func climbColor(_ name: String) -> Color {
-        switch name.lowercased() {
-        case "white":  return .white
-        case "yellow": return .yellow
-        case "orange": return .orange
-        case "green":  return .green
-        case "blue":   return Color(red: 0.2, green: 0.5, blue: 1.0)
-        case "red":    return .red
-        case "purple": return .purple
-        case "brown":  return Color(red: 0.6, green: 0.35, blue: 0.15)
-        case "black":  return Color(white: 0.5)
-        case "pink":   return .pink
-        default:       return Color(white: 0.6)   // neutral, never brown
         }
     }
 }

@@ -20,6 +20,8 @@ struct FinishedSession: Equatable, Sendable {
     var climbs: [ClimbEntry] = []
     var meters: Double?
     var extras: Tables.ExtrasRow?
+    /// The entry in Apple Health that shows the same workout.
+    var healthID: UUID?
 }
 
 extension FinishedSession {
@@ -29,7 +31,7 @@ extension FinishedSession {
     /// The same rows as the server will send back.
     fileprivate func apply(to rows: inout History.Rows) {
         rows.workouts.removeAll { $0.id == id }
-        rows.workouts.append(.init(id: id, workoutType: type, workoutSubtype: subtype, title: title, startedAt: start, endedAt: end, durationSeconds: max(0, seconds)))
+        rows.workouts.append(.init(id: id, workoutType: type, workoutSubtype: subtype, title: title, startedAt: start, endedAt: end, durationSeconds: max(0, seconds), appleHealthId: healthID?.uuidString.lowercased()))
         rows.sets.removeAll { $0.workoutId == id }
         rows.sets += sets.enumerated().map { index, logged in
             let set = logged.set
@@ -54,7 +56,7 @@ extension HistoryStore {
     func save(_ session: FinishedSession) throws {
         let id = session.id, account = context.account, parent = "workouts/\(id)"
         let workout = Tables.WorkoutWrite(id: id, userId: account, workoutType: session.type, workoutSubtype: session.subtype, title: session.title,
-                                          startedAt: session.start, endedAt: session.end, durationSeconds: max(0, session.seconds))
+                                          startedAt: session.start, endedAt: session.end, durationSeconds: max(0, session.seconds), appleHealthId: session.healthID?.uuidString.lowercased())
         // Everything is encoded before the first row is queued, so a session is never saved in part.
         var writes: [(write: RowWrite, key: String)] = [(try .saving(workout, in: Tables.workoutWrites), parent)]
         if !session.sets.isEmpty {

@@ -100,15 +100,15 @@ struct TemplatesView: View {
                 CreateTemplateView(userId: userId) { template in
                     navigateToTemplate = template
                 }
-                .presentationBackground(Theme.background)
+                .presentationBackground { AtlasRoom() }
             }
             .sheet(item: $templateToShare) { t in
                 ShareTemplateSheet(templateId: t.id.uuidString.lowercased(), templateName: t.name)
-                    .presentationBackground(Theme.background)
+                    .presentationBackground { AtlasRoom() }
             }
             .sheet(item: $groupToEdit) { group in
                 TemplateGroupEditorSheet(group: group, userId: userId)
-                    .presentationBackground(Theme.background)
+                    .presentationBackground { AtlasRoom() }
             }
             .task { await service.loadTemplates(userId: userId) }
             .alert("New Template Group", isPresented: $showCreateGroup) {
@@ -176,7 +176,7 @@ struct TemplatesView: View {
                 } label: {
                     HStack(spacing: Theme.Spacing.md) {
                         Image(systemName: isDropTarget ? "folder.fill.badge.plus" : "folder.fill")
-                            .font(.system(size: 28, weight: .semibold))
+                            .font(Theme.Font.rounded(28, weight: .semibold))
                             .foregroundStyle(Theme.textPrimary)
                             .symbolEffect(.bounce, value: isDropTarget)
                         VStack(alignment: .leading, spacing: 3) {
@@ -190,7 +190,7 @@ struct TemplatesView: View {
                         }
                         Spacer()
                         Image(systemName: isCollapsed ? "chevron.right" : "chevron.down")
-                            .font(.system(size: 11, weight: .bold))
+                            .font(Theme.Font.rounded(11, weight: .bold))
                             .foregroundStyle(Theme.textSecondary)
                     }
                     .contentShape(Rectangle())
@@ -269,7 +269,7 @@ struct TemplatesView: View {
             } label: {
                 HStack(spacing: 8) {
                     Image(systemName: config.icon)
-                        .font(.system(size: 12, weight: .semibold))
+                        .font(Theme.Font.rounded(12, weight: .semibold))
                         .foregroundStyle(config.accent)
                     Text(config.title.uppercased())
                         .font(Theme.Font.micro)
@@ -279,7 +279,7 @@ struct TemplatesView: View {
                         .foregroundStyle(Theme.textSecondary.opacity(0.5))
                     Spacer()
                     Image(systemName: isCollapsed ? "chevron.right" : "chevron.down")
-                        .font(.system(size: 11, weight: .semibold))
+                        .font(Theme.Font.rounded(11, weight: .semibold))
                         .foregroundStyle(Theme.textSecondary.opacity(0.5))
                 }
                 .padding(.horizontal, Theme.Spacing.xs)
@@ -386,7 +386,7 @@ struct TemplatesView: View {
                 .padding(.vertical, Theme.Spacing.xl)
         }
         .frame(maxWidth: .infinity)
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous))
+        .atlasCard()
         .padding(.top, Theme.Spacing.xl)
     }
 }

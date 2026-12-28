@@ -27,13 +27,16 @@ struct SleepBalance: Equatable, Sendable {
         let recent = nights.filter { $0.day >= start && $0.day <= end && $0.hours > 0 }.sorted { $0.day < $1.day }
         guard !recent.isEmpty else { return .empty }
         guard recent.count >= required else { return .insufficientData(daysCollected: recent.count, required: required) }
+        // A strap or a typed night can have hours without a time.
+        let timed = recent.filter { $0.asleep.duration > 0 }
         let debt = recent.reduce(0) { max(0, $0 + need - $1.hours) }
         return .ready(SleepBalance(debtHours: debt, nights: recent.count, missingNights: window - recent.count,
-                                   bedtimeSpread: spread(recent.map(\.asleep.start), calendar: calendar)))
+                                   bedtimeSpread: spread(timed.map(\.asleep.start), calendar: calendar)))
     }
 
     /// Times around midnight are close together, so they are compared on a circle.
     static func spread(_ times: [Date], calendar: Calendar) -> Int? {
+        guard times.count >= required else { return nil }
         let angles = times.map { time in
             Double(calendar.component(.hour, from: time) * 60 + calendar.component(.minute, from: time)) / 1_440 * 2 * .pi
         }

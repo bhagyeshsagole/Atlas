@@ -10,9 +10,11 @@ struct AthleteContext {
     let records: AthleteRecords
     let directory: URL
     var defaults = UserDefaults.standard
-    var calendar = Calendar.current
+    /// Asked each time, because the person can land in another time zone while the app stays open.
+    var readCalendar: @Sendable () -> Calendar = { .current }
     var now: @Sendable () -> Date = { .now }
 
+    var calendar: Calendar { readCalendar() }
     var mine: RowFilter { .equals("user_id", account) }
     func day(_ date: Date) -> DayStamp { DayStamp(date, calendar: calendar) }
     func daysAgo(_ days: Int) -> Date { calendar.date(byAdding: .day, value: -days, to: calendar.startOfDay(for: now())) ?? now() }
@@ -40,6 +42,11 @@ struct DiskCache<Value: Codable & Sendable>: Sendable {
         return await Task.detached { (try? RowCoder.decoder.decode(Saved.self, from: Data(contentsOf: file))).map { ($0.value, $0.date) } }.value
     }
 
+    /// Reads on the calling thread. Only for a file of a few kilobytes that the first frame needs.
+    func readNow() -> (value: Value, date: Date)? {
+        (try? RowCoder.decoder.decode(Saved.self, from: Data(contentsOf: file))).map { ($0.value, $0.date) }
+    }
+
     func write(_ value: Value, at date: Date) async {
         let file = file
         await Task.detached {
@@ -65,7 +72,22 @@ protocol HealthSource: Sendable {
     /// Steps during a workout, each counted once. Nil when Health has none.
     func steps(during workout: DateInterval) async -> Double?
     /// Writes a meal to Health when the athlete allowed it. The same ID never gives a second entry.
-    func save(_ meal: MealMemory.Item) async
+    func save(_ meal: Tables.MealWrite) async
     /// The highest heart rate of the last year and the age, when Health has them.
     func heartLimits() async -> (maximum: Int?, age: Int?)
+    /// The sex, the year of birth and the height that Health knows.
+    func person() async -> PersonFacts
+    /// The pulse while asleep, one value for each night. Only read for people without a resting pulse, because it reads many samples.
+    func sleepingPulse(during nights: [Night]) async -> [Reading]
+    /// What Health calls the devices and apps that wrote sleep or heart data, by bundle ID.
+    func names() async -> [String: String]
+    /// Workouts that other apps and devices recorded. Atlas's own are left out.
+    func workouts(in period: DateInterval) async -> [RecordedSession]
+}
+
+extension HealthSource {
+    func sleepingPulse(during nights: [Night]) async -> [Reading] { [] }
+    func names() async -> [String: String] { [:] }
+    func person() async -> PersonFacts { PersonFacts() }
+    func workouts(in period: DateInterval) async -> [RecordedSession] { [] }
 }

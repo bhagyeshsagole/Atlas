@@ -15,7 +15,7 @@ struct TemplateCard: View {
         case "lift":    return Theme.accentLifting
         case "run":     return Theme.accentRunning
         case "stretch": return Theme.accentStretching
-        case "climb":   return Color(hex: "C8A97E")
+        case "climb":   return Theme.accentClimbing
         default:        return Theme.accent
         }
     }
@@ -70,7 +70,7 @@ struct TemplateCard: View {
             // ── Play button ───────────────────────────────────────
             Button(action: onStart) {
                 Image(systemName: "play.fill")
-                    .font(.system(size: 18, weight: .semibold))
+                    .font(Theme.Font.rounded(18, weight: .semibold))
                     .foregroundStyle(accentColor)
             }
             .buttonStyle(.glassProminent)
@@ -84,7 +84,7 @@ struct TemplateCard: View {
             RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous)
                 .fill(accentColor.opacity(0.08))
         )
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous))
+        .atlasCard()
         .contentShape(RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous))
         .onTapGesture { onTap() }
     }

@@ -38,26 +38,6 @@ enum MediaPlatform: String, Codable, CaseIterable {
         case .applePodcast: return "mic.fill"
         }
     }
-
-    var accentColor: Color {
-        switch self {
-        case .youtube:      return Color(hex: "FF4444")
-        case .spotify:      return Color(hex: "1DB954")
-        case .soundcloud:   return Color(hex: "FF5500")
-        case .appleMusic:   return Color(hex: "FC3C44")
-        case .applePodcast: return Color(hex: "B455F5")
-        }
-    }
-
-    var cardGradient: [Color] {
-        switch self {
-        case .youtube:      return [Color(hex: "2C1010"), Color(hex: "141010")]
-        case .spotify:      return [Color(hex: "0D2A14"), Color(hex: "081510")]
-        case .soundcloud:   return [Color(hex: "2C1800"), Color(hex: "141008")]
-        case .appleMusic:   return [Color(hex: "2C0A12"), Color(hex: "14060A")]
-        case .applePodcast: return [Color(hex: "1E0A2C"), Color(hex: "100518")]
-        }
-    }
 }
 
 // MARK: - MediaItem

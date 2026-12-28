@@ -40,27 +40,34 @@ struct MealScoreDetailView: View {
                 VStack(spacing: Theme.Spacing.lg) {
                     Spacer().frame(height: Theme.Spacing.xs)
 
-                    scoreHeroSection
+                    if summary.logs.isEmpty {
+                        Text("No meals logged.")
+                    } else if goals == nil {
+                        LoggedNutrients(logs: summary.logs)
+                        Text("Set your nutrition goals in Settings to compare them with these meals.")
+                    } else {
+                        scoreHeroSection
 
-                    daySummarySection
+                        daySummarySection
 
-                    macrosSection
+                        macrosSection
 
-                    if summary.totalSodiumMg > 0 || summary.totalSaturatedFatG > 0 {
-                        extraNutrientsSection
+                        if summary.totalSodiumMg > 0 || summary.totalSaturatedFatG > 0 {
+                            extraNutrientsSection
+                        }
+
+                        dailyGoalsSection
+
+                        nutritionChecksSection
+
+                        nextMealSection
+
+                        if !offenders.isEmpty {
+                            topContributorsSection
+                        }
+
                     }
-
-                    dailyGoalsSection
-
-                    nutritionChecksSection
-
-                    nextMealSection
-
-                    if !offenders.isEmpty {
-                        topContributorsSection
-                    }
-
-                    dailyLogEndingSection
+                    if !summary.logs.isEmpty { dailyLogEndingSection }
 
                     Spacer().frame(height: 40)
                 }
@@ -104,7 +111,7 @@ struct MealScoreDetailView: View {
                             .foregroundStyle(score.color)
                             .monospacedDigit()
                         Text("/ 100")
-                            .font(.system(size: 9, weight: .medium))
+                            .font(Theme.Font.rounded(9, weight: .medium))
                             .foregroundStyle(Theme.textSecondary)
                     }
                 }
@@ -125,7 +132,7 @@ struct MealScoreDetailView: View {
                 Spacer()
             }
             .padding(Theme.Spacing.md)
-            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous))
+            .atlasCard()
         }
     }
 
@@ -142,7 +149,7 @@ struct MealScoreDetailView: View {
                         ForEach(daySummary.wins, id: \.self) { win in
                             HStack(alignment: .top, spacing: 10) {
                                 Image(systemName: "checkmark")
-                                    .font(.system(size: 11, weight: .bold))
+                                    .font(Theme.Font.rounded(11, weight: .bold))
                                     .foregroundStyle(Theme.readinessGreen)
                                     .frame(width: 16)
                                     .padding(.top, 1)
@@ -162,7 +169,7 @@ struct MealScoreDetailView: View {
                         ForEach(daySummary.misses, id: \.self) { miss in
                             HStack(alignment: .top, spacing: 10) {
                                 Image(systemName: "xmark")
-                                    .font(.system(size: 11, weight: .bold))
+                                    .font(Theme.Font.rounded(11, weight: .bold))
                                     .foregroundStyle(Theme.readinessRed)
                                     .frame(width: 16)
                                     .padding(.top, 1)
@@ -340,7 +347,7 @@ struct MealScoreDetailView: View {
                         } label: {
                             HStack(spacing: 4) {
                                 Image(systemName: showCopiedTomorrow ? "checkmark" : "doc.on.doc")
-                                    .font(.system(size: 11, weight: .medium))
+                                    .font(Theme.Font.rounded(11, weight: .medium))
                                 Text(showCopiedTomorrow ? "Copied" : "\(tomorrowKcal) kcal")
                                     .font(Theme.Font.rounded(13, weight: .semibold))
                                     .monospacedDigit()
@@ -434,7 +441,7 @@ struct MealScoreDetailView: View {
     private func statusBadge(_ status: NutritionScoring.CheckStatus) -> some View {
         let (text, color) = statusTextColor(status)
         return Text(text)
-            .font(.system(size: 10, weight: .semibold))
+            .font(Theme.Font.rounded(10, weight: .semibold))
             .foregroundStyle(color)
             .padding(.horizontal, 6).padding(.vertical, 3)
             .background(color.opacity(0.12), in: Capsule())
@@ -464,7 +471,7 @@ struct MealScoreDetailView: View {
         analysisSectionCard(title: "NEXT MEAL") {
             HStack(alignment: .top, spacing: Theme.Spacing.sm) {
                 Image(systemName: "fork.knife")
-                    .font(.system(size: 13, weight: .medium))
+                    .font(Theme.Font.rounded(13, weight: .medium))
                     .foregroundStyle(Theme.accent)
                     .padding(.top, 1)
                 Text(NutritionScoring.nextMealIdea(summary: summary, goals: goals))
@@ -520,7 +527,7 @@ struct MealScoreDetailView: View {
                     } label: {
                         HStack(spacing: 4) {
                             Image(systemName: showCopiedTotals ? "checkmark" : "doc.on.doc")
-                                .font(.system(size: 11, weight: .medium))
+                                .font(Theme.Font.rounded(11, weight: .medium))
                             Text(showCopiedTotals ? "Copied!" : "Copy")
                                 .font(Theme.Font.caption)
                         }
@@ -535,7 +542,7 @@ struct MealScoreDetailView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(Theme.Spacing.md)
-            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous))
+            .atlasCard()
         }
     }
 
@@ -550,7 +557,7 @@ struct MealScoreDetailView: View {
                 content()
             }
             .padding(Theme.Spacing.md)
-            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous))
+            .atlasCard()
         }
     }
 

@@ -135,7 +135,7 @@ final class AppDeepLinkRouter {
         if case .workout(let start) = route.destination { pendingWorkoutStart = start }
     }
 
-    private func go(to route: Route) {
+    func go(to route: Route) {
         switch route {
         case .open(let action):
             switch action {

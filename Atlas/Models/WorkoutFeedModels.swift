@@ -42,6 +42,18 @@ struct WorkoutFeedItem: Identifiable, Equatable, Hashable {
     }
 }
 
+extension WorkoutFeedItem {
+    /// A session as this phone saved it.
+    @MainActor init(_ row: Tables.WorkoutRow, in history: History) {
+        let meters = history.facts.first { $0.id == row.id }?.meters ?? 0, sets = history.sets.filter { $0.workout == row.id }
+        let pace = meters > 0 ? row.seconds.map { Int(($0 / (meters / 1_000)).rounded()) } : nil
+        self.init(id: row.id, workoutType: row.workoutType, workoutSubtype: row.workoutSubtype, title: row.title ?? WorkoutFeedService.defaultTitle(type: row.workoutType, subtype: row.workoutSubtype),
+                  startedAt: row.startedAt, endedAt: row.endedAt, durationSeconds: row.durationSeconds, caloriesBurned: row.caloriesBurned, source: .atlas,
+                  runStats: row.workoutType == "run" && meters > 0 ? RunStats(distanceKm: meters / 1_000, avgPaceSecPerKm: pace, avgHeartRate: nil, elevationGainM: nil) : nil,
+                  liftStats: sets.isEmpty ? nil : LiftStats(exerciseCount: Set(sets.map(\.exercise)).count, totalSets: sets.count), notes: nil, appleHealthId: row.appleHealthId)
+    }
+}
+
 struct RunStats: Hashable {
     let distanceKm: Double
     let avgPaceSecPerKm: Int?

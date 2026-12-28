@@ -1,6 +1,4 @@
-import OSLog
 import SwiftUI
-import Supabase
 
 // MARK: - DayNutritionSheet
 // Shows all food logs for a specific past day, with delete support.
@@ -14,6 +12,8 @@ struct DayNutritionSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.atlasPreviewMode) private var previewMode
 
+    @State private var failed = false
+    @State private var failedDelete: FoodLog?
     @State private var logs: [FoodLog] = []
     @State private var isLoading = true
     @State private var mealToDelete: FoodLog? = nil
@@ -55,13 +55,19 @@ struct DayNutritionSheet: View {
                 VStack(spacing: Theme.Spacing.lg) {
                     Spacer().frame(height: Theme.Spacing.xs)
 
-                    if isLoading {
-                        ProgressView().tint(Theme.accent)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, Theme.Spacing.xl)
+                    if failed {
+                        LoadRetry("Couldn’t load meals.") { await loadLogs() }
+                    }
+                    if let failedDelete {
+                        LoadRetry("Couldn’t delete this meal.") { await deleteMeal(failedDelete) }
+                    }
+                    if logs.isEmpty {
+                        if isLoading { ProgressView("Loading meals") }
+                        else if !failed { emptyState }
                     } else {
-                        summarySection
-                        if logs.isEmpty { emptyState } else { mealListSection }
+                        if goals != nil { summarySection }
+                        else { LoggedNutrients(logs: logs) }
+                        mealListSection
                     }
 
                     Spacer().frame(height: Theme.Spacing.xxl)
@@ -101,14 +107,14 @@ struct DayNutritionSheet: View {
                 MealLogSheet(userId: userId, targetDate: date) {
                     Task { await loadLogs() }
                 }
-                .presentationBackground(Theme.background)
+                .presentationBackground { AtlasRoom() }
             }
             .task {
                 guard !previewMode else { return }
                 await loadLogs()
             }
         }
-        .presentationBackground(Theme.background)
+        .presentationBackground { AtlasRoom() }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
     }
@@ -158,7 +164,7 @@ struct DayNutritionSheet: View {
             }
         }
         .padding(Theme.Spacing.md)
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous))
+        .atlasCard()
     }
 
     private func calorieColor(_ cal: Int) -> Color {
@@ -213,7 +219,7 @@ struct DayNutritionSheet: View {
                 showDeleteAlert = true
             } label: {
                 Image(systemName: "trash")
-                    .font(.system(size: 14))
+                    .font(Theme.Font.rounded(14))
                     .foregroundStyle(.red.opacity(0.7))
             }
             .buttonStyle(.plain)
@@ -221,7 +227,7 @@ struct DayNutritionSheet: View {
         .padding(Theme.Spacing.md)
         .background(Theme.textSecondary.opacity(0.06),
                     in: RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous))
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous))
+        .atlasCard(Theme.Radius.md)
     }
 
     @ViewBuilder
@@ -246,7 +252,7 @@ struct DayNutritionSheet: View {
     private var emptyState: some View {
         VStack(spacing: Theme.Spacing.sm) {
             Image(systemName: "fork.knife")
-                .font(.system(size: 32, weight: .light))
+                .font(Theme.Font.rounded(32, weight: .light))
                 .foregroundStyle(Theme.textSecondary)
             Text("No meals logged")
                 .font(Theme.Font.headline)
@@ -254,7 +260,7 @@ struct DayNutritionSheet: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, Theme.Spacing.xl)
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous))
+        .atlasCard()
     }
 
     // MARK: - Data
@@ -263,43 +269,21 @@ struct DayNutritionSheet: View {
         isLoading = true
         defer { isLoading = false }
 
-        let cal = Calendar.current
-        let startOfDay = cal.startOfDay(for: date)
-        let endOfDay   = cal.date(byAdding: .day, value: 1, to: startOfDay) ?? startOfDay
-
-        let f = ISO8601DateFormatter()
-        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-
         do {
-            let rows: [FoodLog] = try await SupabaseService.shared.client
-                .from("food_logs")
-                .select()
-                .eq("user_id", value: userId.atlasId)
-                .gte("logged_at", value: f.string(from: startOfDay))
-                .lt("logged_at", value: f.string(from: endOfDay))
-                .order("logged_at", ascending: true)
-                .execute()
-                .value
-            logs = rows
+            logs = try await NutritionService.shared.logs(on: date, userId: userId)
+            failed = false
         } catch {
-            AppLogger.nutrition.error("[DayNutrition] load error: \(error)")
+            failed = true
         }
     }
 
     private func deleteMeal(_ log: FoodLog) async {
         do {
-            try await SupabaseService.shared.client
-                .from("food_logs")
-                .delete()
-                .eq("id", value: log.id.uuidString.lowercased())
-                .execute()
+            try await NutritionService.shared.removeMeal(log.id, userId: userId)
             logs.removeAll { $0.id == log.id }
-            // Also refresh shared service if viewing today
-            if isToday {
-                await NutritionService.shared.loadToday(userId: userId)
-            }
+            failedDelete = nil
         } catch {
-            AppLogger.nutrition.error("[DayNutrition] delete error: \(error)")
+            failedDelete = log
         }
     }
 }

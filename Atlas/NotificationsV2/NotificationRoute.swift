@@ -93,6 +93,8 @@ struct NotificationRoute: Equatable, Sendable {
             case .retest: .feature(.swimTest)
             case .weeklyDigest: .feature(.digest)
             case .friend, .nudge: .feature(.challenges)
+            // The ID of the event starts with the goal's.
+            case .goalStep, .goalMark: .feature((eventID?.prefix(36)).flatMap { UUID(uuidString: String($0)) }.map(Route.Feature.goal) ?? .goals)
             }
         case "social_share":
             required = nil

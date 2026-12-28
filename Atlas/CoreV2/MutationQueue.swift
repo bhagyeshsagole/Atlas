@@ -119,6 +119,12 @@ actor MutationQueue {
         return true
     }
 
+    /// Takes out a row that wasn't sent together with every row that waits for it, so none of them arrives without it.
+    func withdrawAll(_ key: String) throws {
+        let next = items.filter { $0.id == inProgress || ($0.key != key && $0.needs != key) }
+        if next.count != items.count { try persist(next) }
+    }
+
     /// Gives up on a row that the server turned down. A row that can still arrive stays.
     func discard(_ id: UUID) throws {
         guard let item = items.first(where: { $0.id == id }), item.requiresReview, id != inProgress else { throw Failure.invalidReceipt }

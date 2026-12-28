@@ -1,5 +1,6 @@
 import SwiftUI
 
+/// One pinned group of workouts on Today.
 struct HomeTemplateGroupSection: View {
     let group: TemplateGroup
     let templates: [WorkoutTemplate]
@@ -9,84 +10,25 @@ struct HomeTemplateGroupSection: View {
     let onEdit: (WorkoutTemplate) -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Image(systemName: "folder.fill")
-                    .foregroundStyle(Theme.textPrimary)
-                Text(group.name)
-                    .font(Theme.Font.title2)
-                    .foregroundStyle(Theme.textPrimary)
-                Spacer()
-                Menu {
-                    Button("Change Group", systemImage: "arrow.triangle.2.circlepath", action: onChange)
-                    Button("Remove Section", systemImage: "minus.circle", role: .destructive, action: onRemove)
-                } label: {
-                    Image(systemName: "ellipsis.circle")
-                        .font(.system(size: 18, weight: .medium))
-                        .foregroundStyle(Theme.textSecondary)
-                }
-            }
-
+        AtlasSection(group.name) {
             if templates.isEmpty {
-                Button("Choose templates for this group", action: onChange)
-                    .font(Theme.Font.callout)
-                    .foregroundStyle(Theme.textSecondary)
-                    .padding(.vertical, Theme.Spacing.md)
+                Button(action: onChange) { AtlasRow("Choose workouts for this group", opens: true) }.buttonStyle(PressStyle())
             } else {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 12) {
-                        ForEach(templates) { template in
-                            ZStack(alignment: .topTrailing) {
-                                Button { onStart(template) } label: {
-                                    templateCard(template)
-                                }
-                                .buttonStyle(.plain)
-
-                                Button { onEdit(template) } label: {
-                                    Image(systemName: "pencil")
-                                        .font(.system(size: 12, weight: .semibold))
-                                        .foregroundStyle(Theme.textPrimary)
-                                        .frame(width: 32, height: 32)
-                                        .background(.ultraThinMaterial, in: Circle())
-                                        .contentShape(Circle())
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityLabel("Edit \(template.name)")
-                                .padding(8)
-                            }
+                VStack(spacing: 0) {
+                    ForEach(templates) { template in
+                        HStack(spacing: 0) {
+                            Button { onStart(template) } label: { AtlasRow(template.name, detail: "Start") { PartBadge(role: .training, symbol: WorkoutLook.symbol(template.workout_type)) } }
+                                .buttonStyle(PressStyle()).accessibilityLabel("Start \(template.name)")
+                            Button("Edit \(template.name)", systemImage: "pencil") { onEdit(template) }.labelStyle(TapIcon()).buttonStyle(PressStyle())
                         }
                     }
                 }
             }
-        }
-    }
-
-    private func templateCard(_ template: WorkoutTemplate) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Image(systemName: icon(for: template.workout_type))
-                .font(.system(size: 20, weight: .semibold))
-            Spacer()
-            Text(template.name)
-                .font(Theme.Font.headline)
-                .lineLimit(2)
-            Label("Start", systemImage: "play.fill")
-                .font(Theme.Font.micro)
-                .foregroundStyle(Theme.textSecondary)
-        }
-        .foregroundStyle(Theme.textPrimary)
-        .padding(14)
-        .frame(width: 174, height: 136, alignment: .leading)
-        .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 18).stroke(Color.white.opacity(0.12), lineWidth: 1))
-    }
-
-    private func icon(for type: String) -> String {
-        switch type {
-        case "lift": "dumbbell.fill"
-        case "stretch": "figure.flexibility"
-        case "climb": "figure.climbing"
-        case "run": "figure.run"
-        default: "figure.mixed.cardio"
+        } more: {
+            OptionsMenu("Options for \(group.name)") {
+                Button("Change group", systemImage: "arrow.triangle.2.circlepath", action: onChange)
+                Button("Remove from Today", systemImage: "minus.circle", role: .destructive, action: onRemove)
+            }
         }
     }
 }
@@ -121,84 +63,55 @@ struct HomeTemplateGroupPickerSheet: View {
 
     var body: some View {
         NavigationStack {
-            List(displayedGroups) { group in
-                Button {
-                    toggle(group)
-                } label: {
-                    HStack {
-                        Image(systemName: "folder.fill")
-                        VStack(alignment: .leading) {
-                            Text(group.name)
-                            Text("\(previewTemplateCounts[group.id] ?? service.templates(in: group).count) templates")
-                                .font(Theme.Font.micro).foregroundStyle(Theme.textSecondary)
-                        }
-                        Spacer()
-                        if selectedGroupIds.contains(group.id.uuidString.lowercased()) {
-                            Image(systemName: "checkmark.circle.fill")
-                        }
-                    }
-                    .foregroundStyle(Theme.textPrimary)
-                }
-            }
-            .scrollContentBackground(.hidden)
-            .atlasBackground()
-            .navigationTitle("Workout Group")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
-                ToolbarItem(placement: .primaryAction) {
-                    Button { newGroupName = ""; showCreateGroup = true } label: {
-                        Image(systemName: "folder.badge.plus")
-                    }
-                }
-            }
-            .overlay {
+            AtlasPage {
                 if displayedGroups.isEmpty {
-                    ContentUnavailableView {
-                        Label("No Groups", systemImage: "folder.badge.plus")
-                    } description: {
-                        Text("Create a workout group, then add your templates.")
-                    } actions: {
-                        Button("Create Workout Group") {
-                            newGroupName = ""
-                            showCreateGroup = true
+                    EmptyPicture(picture: .weeks(Array(repeating: 0, count: 6), palette: Look.shared.palette), sentence: "Put workouts that belong together in a group, such as upper and lower body.", action: "Create a group") { create() }
+                } else {
+                    VStack(spacing: 0) {
+                        ForEach(displayedGroups) { group in
+                            let isOn = selectedGroupIds.contains(group.id.atlasId)
+                            Button { toggle(group) } label: {
+                                AtlasRow(group.name, detail: TrendWords.count(previewTemplateCounts[group.id] ?? service.templates(in: group).count, "workout", "workouts"), value: isOn ? "On Today" : nil) {
+                                    Image(systemName: isOn ? "checkmark.circle.fill" : "circle").font(.title3).accessibilityHidden(true)
+                                }
+                            }
+                            .buttonStyle(PressStyle()).accessibilityAddTraits(isOn ? .isSelected : [])
                         }
-                        .buttonStyle(.glassProminent)
-                        .tint(.white)
-                        .foregroundStyle(.black)
                     }
                 }
+            }
+            .navigationTitle("Groups on Today").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .primaryAction) { Button("New group", systemImage: "folder.badge.plus") { create() } }
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
             .task {
                 guard !previewMode else { return }
                 await service.loadTemplates(userId: userId)
             }
-            .alert("New Workout Group", isPresented: $showCreateGroup) {
-                TextField("e.g. Upper / Lower", text: $newGroupName)
+            .alert("New group", isPresented: $showCreateGroup) {
+                TextField("Upper and lower", text: $newGroupName)
                 Button("Create") {
-                    let name = newGroupName.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let name = newGroupName.trimmed
                     guard !name.isEmpty else { return }
                     Task {
                         if let group = await service.createTemplateGroup(name: name, userId: userId) {
-                            let id = group.id.uuidString.lowercased()
-                            if !selectedGroupIds.contains(id) { selectedGroupIds.append(id) }
+                            if !selectedGroupIds.contains(group.id.atlasId) { selectedGroupIds.append(group.id.atlasId) }
                             groupToEdit = group
                         }
                     }
                 }
                 Button("Cancel", role: .cancel) {}
-            } message: {
-                Text("You can choose the templates immediately after creating it.")
-            }
-            .sheet(item: $groupToEdit) { group in
-                TemplateGroupEditorSheet(group: group, userId: userId)
-                    .presentationBackground(Theme.background)
-            }
+            } message: { Text("You choose its workouts next.") }
+            .sheet(item: $groupToEdit) { TemplateGroupEditorSheet(group: $0, userId: userId) }
         }
+        .tint(AtlasDesign.Ink.primary)
     }
 
+    private func create() { (newGroupName, showCreateGroup) = ("", true) }
+
     private func toggle(_ group: TemplateGroup) {
-        let id = group.id.uuidString.lowercased()
+        let id = group.id.atlasId
         if selectedGroupIds.contains(id) {
             selectedGroupIds.removeAll { $0 == id }
         } else {

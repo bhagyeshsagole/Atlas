@@ -21,11 +21,11 @@ struct CoachingInsight: Identifiable {
 
     var icon: String {
         switch trend {
-        case .pr:          return "trophy.fill"
-        case .progressing: return "arrow.up.right.circle.fill"
-        case .stagnant:    return "minus.circle.fill"
-        case .regressing:  return "arrow.down.right.circle.fill"
-        case .baseline:    return "flag.fill"
+        case .pr:          return "trophy"
+        case .progressing: return "chart.line.uptrend.xyaxis"
+        case .stagnant:    return "equal"
+        case .regressing:  return "chart.line.downtrend.xyaxis"
+        case .baseline:    return "flag"
         }
     }
 
@@ -185,11 +185,11 @@ final class WorkoutScorecardService {
 
         // PR hit?
         if prHits[loggedEx.exercise.id] != nil {
-            return ExerciseResult(score: 10, note: "Personal record — new best weight or reps")
+            return ExerciseResult(score: 10, note: "A new best in weight or reps")
         }
 
         guard let prev = previous else {
-            return ExerciseResult(score: 7, note: "First session — baseline established")
+            return ExerciseResult(score: 7, note: "First session, so this is your starting point")
         }
 
         let sessionBestWeight = workingSets.compactMap(\.weightLb).max() ?? 0
@@ -200,15 +200,15 @@ final class WorkoutScorecardService {
 
         switch (weightDiff, repsDiff) {
         case let (w, r) where w >= 0 && r >= 0:
-            return ExerciseResult(score: 9, note: "Matched or exceeded all previous weights and reps")
+            return ExerciseResult(score: 9, note: "At or above last time in every set")
         case let (w, r) where w >= 0 && r >= -1:
-            return ExerciseResult(score: 8, note: "Matched weight, similar reps")
+            return ExerciseResult(score: 8, note: "Same weight, about the same reps")
         case let (w, r) where w >= 0 && r < -1:
-            return ExerciseResult(score: 7, note: "Matched weight but lost \(Int(-r.rounded())) reps on average")
+            return ExerciseResult(score: 7, note: "Same weight, \(Int(-r.rounded())) fewer reps on average")
         case let (w, _) where w < 0 && w >= -5:
-            return ExerciseResult(score: 6, note: "Slightly below previous weight")
+            return ExerciseResult(score: 6, note: "A little lighter than last time")
         default:
-            return ExerciseResult(score: 5, note: "Weight or reps dropped significantly")
+            return ExerciseResult(score: 5, note: "Clearly less weight or fewer reps than last time")
         }
     }
 
@@ -281,7 +281,7 @@ final class WorkoutScorecardService {
             return CoachingInsight(
                 exerciseName: name,
                 trend: .pr,
-                message: "New PR at \(Int(prWeight)) lb! Nail the technique at this weight across 2–3 sessions before going heavier.",
+                message: "A new record at \(UserPreferences.shared.displayWeight(prWeight)). Stay at this weight for 2 or 3 sessions before you add more.",
                 priority: 5
             )
         }
@@ -297,7 +297,7 @@ final class WorkoutScorecardService {
             return CoachingInsight(
                 exerciseName: name,
                 trend: .baseline,
-                message: "First log — baseline at \(Int(bestLb)) lb × \(Int(avgReps.rounded())). Focus on form before adding weight.",
+                message: "Your starting point is \(UserPreferences.shared.displayWeight(bestLb)) × \(Int(avgReps.rounded())). Get the movement right before you add weight.",
                 priority: 0
             )
         }
@@ -311,14 +311,14 @@ final class WorkoutScorecardService {
                 return CoachingInsight(
                     exerciseName: name,
                     trend: .stagnant(sessions: stagnantStreak, weightLb: stuck),
-                    message: "Stuck at \(Int(stuck)) lb for \(stagnantStreak) sessions. Run a deload: drop to ~\(deload) lb and build back up with 10–12 reps. This resets your adaptation.",
+                    message: "\(UserPreferences.shared.displayWeight(stuck)) for \(stagnantStreak) sessions in a row. Go down to about \(UserPreferences.shared.displayWeight(Double(deload))) for 10 to 12 reps and build up again.",
                     priority: 10
                 )
             } else {
                 return CoachingInsight(
                     exerciseName: name,
                     trend: .stagnant(sessions: stagnantStreak, weightLb: stuck),
-                    message: "\(stagnantStreak) sessions at \(Int(stuck)) lb — progress stalling. Try adding 1–2 reps per set before bumping weight, or drop 10% and rebuild.",
+                    message: "\(stagnantStreak) sessions at \(UserPreferences.shared.displayWeight(stuck)). Add 1 or 2 reps to each set before you add weight, or take 10% off and build up again.",
                     priority: 8
                 )
             }
@@ -333,7 +333,7 @@ final class WorkoutScorecardService {
                 return CoachingInsight(
                     exerciseName: name,
                     trend: .regressing(deltaLb: drop, sessions: min(3, weights.count)),
-                    message: "\(name) dropped \(Int(drop)) lb over the last \(min(3, weights.count)) sessions. Signs of accumulated fatigue — prioritise sleep, protein, and consider a light session next time.",
+                    message: "\(name) is down \(UserPreferences.shared.displayWeight(drop)) over the last \(min(3, weights.count)) sessions. A lighter session, sleep and enough protein usually help.",
                     priority: 9
                 )
             }
@@ -346,7 +346,7 @@ final class WorkoutScorecardService {
                 return CoachingInsight(
                     exerciseName: name,
                     trend: .progressing(deltaLb: gain, sessions: weights.count),
-                    message: "\(name) is up \(Int(gain)) lb over \(weights.count) sessions — solid progression. Keep the same structure.",
+                    message: "\(name) is up \(UserPreferences.shared.displayWeight(gain)) over \(weights.count) sessions. Keep doing what you do.",
                     priority: 2
                 )
             }
@@ -464,7 +464,7 @@ final class WorkoutScorecardService {
         let userIdStr = userId.atlasId
 
         // Find the most recent workout containing this exercise (excluding today)
-        let todayStr = ISO8601DateFormatter().string(from: Calendar.current.startOfDay(for: Date()))
+        let todayStr = Calendar.current.startOfDay(for: Date()).formatted(.iso8601)
 
         do {
             let workouts: [WorkoutRow] = try await supabase

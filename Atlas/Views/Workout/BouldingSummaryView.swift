@@ -1,233 +1,50 @@
 import SwiftUI
 
-// MARK: - BouldingSummaryView
-// End screen shown after a bouldering session is saved.
-
+/// A climbing session right after it was saved: the wall of tries, what was sent, and the way to the three questions.
 struct BouldingSummaryView: View {
-
     let logger: ClimbingLoggerService
+    let fields: [UUID: ClimbFields]
     let onDone: () -> Void
 
     @State private var showCopiedToast = false
-
-    private let accent = Theme.accentClimbing
+    @State private var asking: AfterSession?
+    private var stores: AthleteStores? { AthleteSession.shared.stores.flatMap { $0.sharing.scope.canEdit ? $0 : nil } }
 
     var body: some View {
         NavigationStack {
-            ZStack {
-                ScrollView {
-                    VStack(spacing: 16) {
-                        Spacer().frame(height: 4)
-
-                        heroCard
-
-                        if !logger.climbs.isEmpty {
-                            climbsCard
-                        }
-
-                        doneButton
-
-                        if !logger.climbs.isEmpty {
-                            copyButton
-                        }
-
-                        Spacer().frame(height: 40)
-                    }
-                    .padding(.horizontal, 16)
-                }
-
-                if showCopiedToast {
-                    VStack {
-                        Spacer()
-                        Text("Copied to clipboard!")
-                            .font(Theme.Font.callout)
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, Theme.Spacing.md)
-                            .padding(.vertical, Theme.Spacing.sm)
-                            .background(Color(hex: "2C2C2E"), in: Capsule())
-                            .transition(.move(edge: .bottom).combined(with: .opacity))
-                            .padding(.bottom, 100)
-                    }
-                    .allowsHitTesting(false)
+            AtlasPage {
+                PageLead(picture: .climbs(logger.climbs.map { ($0.attempts, $0.result != .project) }, palette: Look.shared.palette), meaning: ClimbWords.total(logger),
+                         figure: "\(logger.totalSends)", note: logger.totalSends == 1 ? "send" : "sends", sentence: "\(ClimbWords.total(logger)) It took \(Words.minutes(max(logger.elapsedSeconds / 60, 1))).")
+                if !logger.climbs.isEmpty {
+                    AtlasSection("Climbs") { VStack(spacing: 0) { ForEach(logger.climbs) { ClimbLine(climb: $0, fields: fields[$0.id]) } } }
+                    Button("Copy as text", systemImage: "doc.on.doc", action: copyNotes).buttonStyle(ChipStyle())
                 }
             }
-            .atlasBackground()
-            .navigationTitle("Session Done")
-            .navigationBarTitleDisplayMode(.inline)
-        }
-    }
-
-    // MARK: - Hero Card
-
-    private var heroCard: some View {
-        VStack(spacing: 10) {
-            Text(logger.sessionName)
-                .font(Theme.Font.title2)
-                .foregroundStyle(Theme.textPrimary)
-                .multilineTextAlignment(.center)
-
-            Text(logger.elapsedFormatted)
-                .font(Theme.Font.rounded(44, weight: .bold))
-                .foregroundStyle(accent)
-                .monospacedDigit()
-
-            HStack(spacing: 0) {
-                statPill(value: "\(logger.totalSends)", label: "sends")
-                statDivider
-                statPill(value: "\(logger.totalAttempts)", label: "attempts")
-                if let top = logger.topGrade {
-                    statDivider
-                    statPill(value: top, label: "top send")
-                }
+            .safeAreaBar(edge: .bottom) { Button("Done", action: leave).buttonStyle(AtlasActionStyle(emphasis: .primary)).padding(.horizontal, 20).padding(.vertical, 8) }
+            .overlay(alignment: .bottom) {
+                if showCopiedToast { Text("Copied").font(.subheadline.weight(.medium)).padding(.horizontal, 16).frame(minHeight: 40).background(Color.white, in: Capsule()).padding(.bottom, 88).transition(.opacity).allowsHitTesting(false) }
             }
-            .padding(.top, 2)
+            .navigationTitle(logger.sessionName).pageSubtitle(WorkoutLook.when(logger.startedAt)).navigationBarTitleDisplayMode(.inline)
         }
-        .padding(.vertical, 20)
-        .padding(.horizontal, 16)
-        .frame(maxWidth: .infinity)
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous))
+        .tint(AtlasDesign.Ink.primary)
+        .sheet(item: $asking, onDismiss: onDone) { session in if let stores { AfterWorkoutSheet(store: stores.sessions, session: session) } }
     }
 
-    @ViewBuilder
-    private func statPill(value: String, label: String) -> some View {
-        VStack(spacing: 2) {
-            Text(value)
-                .font(Theme.Font.rounded(17, weight: .bold))
-                .foregroundStyle(Theme.textPrimary)
-                .monospacedDigit()
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-            Text(label)
-                .font(Theme.Font.micro)
-                .foregroundStyle(Theme.textSecondary)
-        }
-        .frame(maxWidth: .infinity)
-    }
-
-    private var statDivider: some View {
-        Rectangle()
-            .fill(Theme.textSecondary.opacity(0.2))
-            .frame(width: 1, height: 28)
-    }
-
-    // MARK: - Climbs Card
-
-    private var climbsCard: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text("CLIMBS (\(logger.climbs.count))")
-                .font(Theme.Font.micro)
-                .foregroundStyle(Theme.textSecondary)
-                .padding(Theme.Spacing.md)
-
-            Divider().opacity(0.2).padding(.horizontal, Theme.Spacing.md)
-
-            ForEach(logger.climbs) { climb in
-                HStack(spacing: 10) {
-                    Image(systemName: climb.result.icon)
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(resultColor(climb.result))
-                        .frame(width: 20)
-
-                    Text(climb.grade)
-                        .font(Theme.Font.callout)
-                        .foregroundStyle(climb.routeColor.map(routeColor) ?? Theme.textPrimary)
-
-                    Spacer()
-
-                    Text("\(climb.attempts) att · \(climb.result.displayName)")
-                        .font(Theme.Font.micro)
-                        .foregroundStyle(Theme.textSecondary)
-                }
-                .padding(.horizontal, Theme.Spacing.md)
-                .padding(.vertical, 10)
-
-                if climb.id != logger.climbs.last?.id {
-                    Divider().opacity(0.1).padding(.horizontal, Theme.Spacing.md)
-                }
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous))
-    }
-
-    // MARK: - Done Button
-
-    private var doneButton: some View {
-        Button(action: onDone) {
-            Text("Done")
-                .font(Theme.Font.headline)
-                .foregroundStyle(Theme.textPrimary)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, Theme.Spacing.md)
-        }
-        .buttonStyle(.glassProminent)
-        .tint(accent)
-    }
-
-    // MARK: - Copy Notes
-
-    private var copyButton: some View {
-        Button { copyNotes() } label: {
-            Label("Copy Notes", systemImage: "doc.on.doc")
-                .font(Theme.Font.rounded(15, weight: .semibold))
-                .foregroundStyle(Theme.textPrimary)
-                .frame(maxWidth: .infinity)
-                .frame(height: 50)
-                .background(
-                    RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous)
-                        .fill(Color(hex: "2C2C2E"))
-                )
-        }
-        .buttonStyle(.plain)
+    private func leave() {
+        if let session = stores?.sessions.questions(after: logger.workoutId, title: logger.sessionName) { asking = session } else { onDone() }
     }
 
     private func copyNotes() {
-        let dateStr = DateFormatter.cached("MMM dd, yyyy").string(from: logger.startedAt)
-
-        var lines: [String] = [logger.sessionName]
-        lines.append("")
-        if let top = logger.topGrade {
-            lines.append("Top: \(top)")
-        }
-        lines.append("\(logger.totalSends) sends · \(logger.totalAttempts) attempts")
-        lines.append("Date: \(dateStr)")
-        lines.append("")
-
+        var lines = [logger.sessionName, "", ClimbWords.total(logger), "Date: \(logger.startedAt.formatted(date: .abbreviated, time: .omitted))", ""]
         for climb in logger.climbs {
-            let resultIcon = climb.result == .flash ? "⚡" : (climb.result == .send ? "✓" : "✗")
-            lines.append("\(resultIcon) \(climb.grade) · \(climb.result.displayName) · \(climb.attempts) att")
+            lines.append("\(fields[climb.id]?.grade ?? climb.grade): \(fields[climb.id]?.outcome.rawValue ?? climb.result.displayName.lowercased()), \(climb.attempts == 1 ? "1 try" : "\(climb.attempts) tries")")
         }
-
-        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        Haptics.light()
         UIPasteboard.general.string = lines.joined(separator: "\n")
         withAnimation(.easeInOut(duration: 0.2)) { showCopiedToast = true }
         Task {
-            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            try? await Task.sleep(for: .seconds(2))
             withAnimation(.easeInOut(duration: 0.3)) { showCopiedToast = false }
-        }
-    }
-
-    private func resultColor(_ result: ClimbResult) -> Color {
-        switch result {
-        case .project: return Theme.readinessRed
-        case .send:    return Theme.readinessGreen
-        case .flash:   return Theme.accentClimbing
-        }
-    }
-
-    private func routeColor(_ name: String) -> Color {
-        switch name {
-        case "White":  return Color.white
-        case "Yellow": return Color.yellow
-        case "Orange": return Color.orange
-        case "Green":  return Color.green
-        case "Blue":   return Color(red: 0.2, green: 0.5, blue: 1.0)
-        case "Red":    return Color.red
-        case "Purple": return Color.purple
-        case "Brown":  return Color(red: 0.6, green: 0.35, blue: 0.15)
-        case "Black":  return Color(white: 0.45)
-        case "Pink":   return Color.pink
-        default:       return accent
         }
     }
 }

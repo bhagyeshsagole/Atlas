@@ -54,7 +54,7 @@ struct Last7DaysRowCard: View {
                             selectedNutritionDay = day
                         } label: {
                             NutritionDot(
-                                status: nutritionStatus[day] ?? .noData,
+                                status: goals == nil && (nutritionStatus[day] ?? .noData) != .noData ? .inProgress : nutritionStatus[day] ?? .noData,
                                 isToday: Calendar.current.isDateInToday(day)
                             )
                             .frame(maxWidth: .infinity)
@@ -64,10 +64,10 @@ struct Last7DaysRowCard: View {
                 }
 
                 // ── Legend ────────────────────────────────────────────────
-                legendRow
+                if goals != nil { legendRow }
             }
             .padding(Theme.Spacing.md)
-            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous))
+            .atlasCard()
         }
         // Nutrition day tap → DayNutritionSheet
         .sheet(item: Binding(
@@ -75,7 +75,7 @@ struct Last7DaysRowCard: View {
             set: { selectedNutritionDay = $0?.date }
         )) { item in
             DayNutritionSheet(date: item.date, userId: userId, goals: goals)
-                .presentationBackground(Color.black)
+                .presentationBackground { AtlasRoom() }
         }
         // Workout day tap → DayWorkoutSheet
         .sheet(item: Binding(
@@ -88,7 +88,7 @@ struct Last7DaysRowCard: View {
                 userId: userId,
                 onWorkoutSaved: onWorkoutSaved
             )
-            .presentationBackground(Color.black)
+            .presentationBackground { AtlasRoom() }
         }
     }
 
@@ -216,15 +216,15 @@ private struct DayIndicator: View {
                     .frame(width: 30, height: 30)
                 if hasWorkout {
                     Image(systemName: icon)
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(Theme.background)
+                        .font(Theme.Font.rounded(12, weight: .semibold))
+                        .foregroundStyle(Theme.onAccent)
                 }
             }
             .overlay(alignment: .topTrailing) {
                 if count > 1 {
                     Text("\(count)")
-                        .font(.system(size: 9, weight: .bold))
-                        .foregroundStyle(Theme.background)
+                        .font(Theme.Font.rounded(9, weight: .bold))
+                        .foregroundStyle(Theme.onAccent)
                         .frame(width: 14, height: 14)
                         .background(Theme.accent, in: Circle())
                         .offset(x: 4, y: -4)
@@ -287,7 +287,7 @@ private struct NutritionDot: View {
 
 #Preview {
     ZStack {
-        Theme.background.ignoresSafeArea()
+        AtlasRoom()
         let cal = Calendar.current
         let sampleWorkouts: [WorkoutRow] = [
             WorkoutRow(id: UUID(), user_id: UUID(), workout_type: "lift", workout_subtype: "push",

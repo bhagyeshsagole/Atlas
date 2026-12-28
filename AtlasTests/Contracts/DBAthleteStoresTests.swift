@@ -13,6 +13,27 @@ struct DBAthleteStoresTests {
 
     private func backend(_ person: LocalDatabase.Person) -> SupabaseBackend { SupabaseBackend(client: person.client) }
 
+    @Test("A key for an assistant is made, changed and removed by its owner only")
+    func assistants() async throws {
+        let athlete = try await LocalDatabase.person(), stranger = try await LocalDatabase.person()
+        let phone = stores(athlete).assistants, other = stores(stranger).assistants
+        await phone.load()
+        await phone.makeKey(for: "Claude", sharesHealth: false)
+        #expect(phone.problem == nil && phone.fresh != nil)
+        let key = try #require(phone.keys.value?.first)
+        #expect(key.name == "Claude" && !key.sharesHealth && key.lastUsedAt == nil && phone.keys.value?.count == 1)
+        await phone.share(health: true, with: key)
+        #expect(phone.problem == nil && phone.keys.value?.first?.sharesHealth == true)
+
+        await other.load()
+        #expect(other.keys.value == nil)
+        await other.remove(key)
+        await phone.load()
+        #expect(phone.keys.value?.count == 1)
+        await phone.remove(key)
+        #expect(phone.problem == nil && phone.keys.value == nil)
+    }
+
     @Test("Private logs are saved, corrected and read by another phone of the same person, and by nobody else")
     func logs() async throws {
         let athlete = try await LocalDatabase.person(), stranger = try await LocalDatabase.person()
@@ -178,6 +199,32 @@ struct DBAthleteStoresTests {
         await host.crew.load()
         #expect(host.crew.blocked == [circle.friend.id])
         await #expect(throws: (any Error).self) { try await stores(circle.stranger).crew.invite(circle.athlete.id, to: .running, at: .now.addingTimeInterval(9_000), place: nil, note: nil) }
+    }
+
+    @Test("Two people can each keep a goal for the same built-in exercise, and the new kinds of records are accepted")
+    func sharedExercise() async throws {
+        let one = try await LocalDatabase.person(), two = try await LocalDatabase.person()
+        let exercise = try #require(UUID(uuidString: try await one.client.defaultExercise()))
+        // The ID of a record is taken once for everybody, which is why a goal can't use the exercise's own.
+        let row = AthleteRecords.Row(id: exercise, kind: "progression_goal", payload: JSONText(data: Data("{}".utf8)), happenedAt: .now, editedAt: .now)
+        try await backend(one).save(row, in: AthleteRecords.table)
+        await #expect(throws: (any Error).self) { try await backend(two).save(row, in: AthleteRecords.table) }
+        for person in [one, two] {
+            let phone = stores(person)
+            phone.strength.save(ExerciseGoal(id: exercise, goal: .init(reps: 3...5)))
+            phone.preferences.change { $0.sex = .female }
+            await phone.sync.settle()
+            #expect(phone.sync.refused.isEmpty && phone.sync.waiting == 0)
+            let tablet = stores(person)
+            await tablet.records.refresh()
+            #expect(tablet.strength.plan(for: exercise).goal?.goal.reps == 3...5)
+            #expect(tablet.preferences.colors == .duskGold)
+        }
+        for kind in ["night", "food_target", "exercise_link", "after_session", "goal", "goal_day", "tape"] {
+            try await backend(one).save(AthleteRecords.Row(id: UUID(), kind: kind, payload: row.payload, happenedAt: .now, editedAt: .now), in: AthleteRecords.table)
+        }
+        // An older server refuses a new kind the same way, and then the row waits instead of asking the person.
+        await #expect(throws: Problem.notDeployed) { try await backend(one).save(AthleteRecords.Row(id: UUID(), kind: "from_the_future", payload: row.payload, happenedAt: .now, editedAt: .now), in: AthleteRecords.table) }
     }
 
     @Test("Server errors become problems the screens can explain")

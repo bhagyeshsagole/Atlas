@@ -68,6 +68,8 @@ struct SupabaseBackend: AthleteBackend {
             switch error.code {
             // The table, function or column isn't there yet.
             case "42P01", "42883", "42703", "PGRST202", "PGRST204", "PGRST205": return Problem.notDeployed
+            // A kind of record that this server doesn't know yet.
+            case "23514" where error.message.contains("athlete_records_kind_check"): return Problem.notDeployed
             case "42501": return Problem.notAllowed
             case "PGRST301", "PGRST302", "PGRST303": return Problem.signedOut
             // The server is busy, starting or out of connections.

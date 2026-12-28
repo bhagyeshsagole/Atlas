@@ -298,6 +298,7 @@ final class WorkoutSessionManager {
 
         let totalSets = log.reduce(0) { $0 + $1.sets }
         return WorkoutActivityAttributes.ContentState(
+            activityKind: logger.isPlainRun ? "run" : "workout",
             currentExercise: currentEx?.exercise.name ?? "",
             totalSets: totalSets,
             totalReps: log.reduce(0) { $0 + $1.reps },
@@ -305,7 +306,9 @@ final class WorkoutSessionManager {
             totalSetsPlanned: totalExercises,
             currentExerciseSets: currentSetRows,
             exerciseLog: log,
-            timer: logger.activeRest.map { SessionTimer(kind: .rest, startedAt: $0.startedAt, endsAt: $0.endsAt) }
+            timer: logger.activeRest.map { SessionTimer(kind: .rest, startedAt: $0.startedAt, endsAt: $0.endsAt) },
+            colors: Look.shared.colors.rawValue,
+            usesKilograms: AthleteSession.shared.stores?.strength.unit == .kg
         )
     }
 

@@ -3,10 +3,13 @@ import Foundation
 /// Decides which notifications go out. Every feature proposes, and this picks a few.
 struct AlertPlan: Equatable, Sendable {
     enum Topic: String, Codable, CaseIterable, Sendable {
-        case restOver, hangTimer, raceFuel, coachMessage, checkIn, morningBrief, trainingDay, bedtime, loadChange, projectReset, raceCountdown, retest, weeklyDigest, friend, nudge
+        case restOver, hangTimer, raceFuel, coachMessage, checkIn, morningBrief, trainingDay, bedtime, loadChange, projectReset, raceCountdown, retest, weeklyDigest, friend, nudge, goalStep, goalMark
 
         /// Timers the athlete started. They always arrive and use none of the daily budget.
         var isTimer: Bool { [.restOver, .hangTimer, .raceFuel].contains(self) }
+
+        /// All goals together get one alert on a day.
+        var isGoal: Bool { self == .goalStep || self == .goalMark }
 
         var priority: Int {
             switch self {
@@ -14,7 +17,8 @@ struct AlertPlan: Equatable, Sendable {
             case .coachMessage: 90
             case .checkIn, .raceCountdown: 70
             case .morningBrief: 65
-            case .bedtime, .trainingDay: 55
+            case .goalMark: 60
+            case .bedtime, .trainingDay, .goalStep: 55
             case .loadChange, .projectReset, .retest: 45
             case .weeklyDigest: 40
             case .friend: 30
@@ -68,6 +72,7 @@ struct AlertPlan: Equatable, Sendable {
                 if let expires = item.expiresAt, item.fireAt > expires { skip(.expired); continue }
                 if history.contains(where: { $0.0 == item.topic && abs(item.fireAt.timeIntervalSince($0.1)) < item.topic.cooldown }) { skip(.cooldown); continue }
                 let day = calendar.startOfDay(for: item.fireAt)
+                if item.topic.isGoal, history.contains(where: { $0.0.isGoal && calendar.startOfDay(for: $0.1) == day }) { skip(.cooldown); continue }
                 if perDay[day, default: 0] >= dailyBudget { skip(.budget); continue }
                 perDay[day, default: 0] += 1
             }

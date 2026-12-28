@@ -4,9 +4,32 @@ import SwiftUI
 /// the confirmed account and never animate its removal over another screen.
 struct LaunchGate<Content: View>: View {
     @Environment(AuthViewModel.self) private var auth
+    @State private var intro: IntroHistory
     @ViewBuilder let content: () -> Content
+    #if DEBUG
+    @State private var preview = IntroLaunch.preview
+    #endif
+
+    init(history: IntroHistory = .deviceHistory(), @ViewBuilder content: @escaping () -> Content) {
+        _intro = State(initialValue: history)
+        self.content = content
+    }
 
     var body: some View {
+        Group {
+            #if DEBUG
+            if let preview {
+                ShowcasePage(launch: preview) { self.preview = nil }
+            } else {
+                entry
+            }
+            #else
+            entry
+            #endif
+        }.atlasRoom()
+    }
+
+    private var entry: some View {
         Group {
             if auth.recoveryOwner != nil {
                 // The password sheet owns the session until dismissal.
@@ -20,11 +43,17 @@ struct LaunchGate<Content: View>: View {
                 case .permissions(let account):
                     PermissionFlow(account: account).id(account)
                 case .signedIn(let account):
-                    content().id(account)
+                    if intro.needsIntro(auth.entry) {
+                        ShowcasePage { intro.finish(account) }.id(account)
+                    } else {
+                        content().id(account)
+                    }
                 }
             }
         }
-        .background(AtlasDesign.Ink.background.ignoresSafeArea())
+        .onChange(of: auth.recoveryOwner == nil ? auth.entry : nil, initial: true) { _, entry in
+            if let entry { intro.settle(entry, recovering: auth.recoveryOwner != nil) }
+        }
     }
 }
 
@@ -142,7 +171,7 @@ struct LaunchStatus: View {
             }
             .scrollBounceBehavior(.basedOnSize)
         }
-        .background(AtlasDesign.Ink.background)
+        .atlasRoom()
         .onChange(of: stage, initial: true) { _, _ in
             confirming = false
             readingStatus = true

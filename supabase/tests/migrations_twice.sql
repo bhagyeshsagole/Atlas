@@ -8,6 +8,7 @@ begin;
 \ir ../migrations/20261223040000_wearables.sql
 \ir ../migrations/20261223045000_ai_usage_and_nudge_push.sql
 \ir ../migrations/20261223050000_coach_scoped_reads.sql
+\ir ../migrations/20261227000000_next_version_records.sql
 do $$ declare bad text; begin
     select string_agg(relname, ', ') into bad from pg_class where relnamespace = 'public'::regnamespace and relkind = 'r' and not relrowsecurity
         and relname in ('athlete_records', 'journal_entries', 'journal_days', 'intake_logs', 'body_weights', 'nutrition_days', 'workout_extras', 'sharing_grants', 'sharing_events',

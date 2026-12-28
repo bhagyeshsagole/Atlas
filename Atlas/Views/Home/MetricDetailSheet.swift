@@ -1,398 +1,231 @@
 import SwiftUI
 import HealthKit
 
-// MARK: - Design tokens (mirrors Stats / HealthDashboardSheet palette)
-private let detailCream     = Color(hex: "F5F0E8")
-private let detailWarmGray  = Color(hex: "A39888")
-
-// MARK: - MetricDetailSheet
-// Full detail view for a single health metric. Opened from HealthDashboardSheet tiles.
-
+/// One reading from Apple Health over a day, a week, a month or a year, as a sheet of its own.
 struct MetricDetailSheet: View {
-
     enum Metric: Identifiable {
-        case sleep
-        case rhr
-        case hrv
-        case steps
-        case activeCals
-        case bodyWeight
-        case vo2Max
-        case respiratoryRate
+        case sleep, rhr, hrv, steps, activeCals, bodyWeight, vo2Max, respiratoryRate
         case workoutLoad(count: Int)
+
+        /// The names that links and widgets use.
+        init?(link: String) {
+            switch link.lowercased() {
+            case "sleep": self = .sleep
+            case "rhr", "pulse": self = .rhr
+            case "hrv": self = .hrv
+            case "steps": self = .steps
+            default: return nil
+            }
+        }
 
         var id: String {
             switch self {
-            case .sleep:           return "sleep"
-            case .rhr:             return "rhr"
-            case .hrv:             return "hrv"
-            case .steps:           return "steps"
-            case .activeCals:      return "activeCals"
-            case .bodyWeight:      return "bodyWeight"
-            case .vo2Max:          return "vo2Max"
-            case .respiratoryRate: return "respiratoryRate"
-            case .workoutLoad:     return "workoutLoad"
+            case .sleep: "sleep"
+            case .rhr: "rhr"
+            case .hrv: "hrv"
+            case .steps: "steps"
+            case .activeCals: "activeCals"
+            case .bodyWeight: "bodyWeight"
+            case .vo2Max: "vo2Max"
+            case .respiratoryRate: "respiratoryRate"
+            case .workoutLoad: "workoutLoad"
             }
         }
 
         var title: String {
             switch self {
-            case .sleep:            return "Sleep"
-            case .rhr:              return "Resting Heart Rate"
-            case .hrv:              return "Heart Rate Variability"
-            case .steps:            return "Step Count"
-            case .activeCals:       return "Active Calories"
-            case .bodyWeight:       return "Body Weight"
-            case .vo2Max:           return "VO2 Max"
-            case .respiratoryRate:  return "Respiratory Rate"
-            case .workoutLoad:      return "Workout Load"
+            case .sleep: "Sleep"
+            case .rhr: "Resting pulse"
+            case .hrv: "Heart rate variability"
+            case .steps: "Steps"
+            case .activeCals: "Active energy"
+            case .bodyWeight: "Body weight"
+            case .vo2Max: "VO2 max"
+            case .respiratoryRate: "Breathing rate"
+            case .workoutLoad: "Workouts"
             }
         }
 
-        var color: Color {
+        var role: DotRole {
             switch self {
-            case .sleep:            return Theme.metricSleep
-            case .rhr:              return Theme.metricRHR
-            case .hrv:              return Theme.metricHRV
-            case .steps:            return Theme.metricHRV
-            case .activeCals:       return Theme.metricCalories
-            case .bodyWeight:       return Theme.textPrimary
-            case .vo2Max:           return Theme.accent
-            case .respiratoryRate:  return Theme.metricSleep
-            case .workoutLoad:      return Theme.metricActiveCals
+            case .sleep: .sleep
+            case .rhr: .pulse
+            case .hrv: .hrv
+            case .respiratoryRate: .breathing
+            case .activeCals: .energy
+            case .steps, .vo2Max, .workoutLoad: .training
+            case .bodyWeight: .goalStep
             }
         }
 
         var explanation: String {
             switch self {
-            case .sleep:
-                return "Sleep reflects how much recovery your body actually got overnight and is one of the strongest signals for training quality, energy, mood, and performance the next day."
-            case .rhr:
-                return "Resting heart rate shows how recovered or stressed your body is relative to your normal baseline, and a higher-than-usual number often means fatigue, stress, illness, or incomplete recovery."
-            case .hrv:
-                return "HRV is most useful as a consistent morning or overnight trend against your own baseline. Daytime values often drop from standing, movement, food, caffeine, heat, screens, and stress, so do not treat random daytime dips as recovery failures."
-            case .steps:
-                return "Steps show your baseline daily movement outside formal workouts, and this helps track general activity, recovery circulation, and how active you really are across the day."
-            case .activeCals:
-                return "Active calories show how much output your body produced through movement and training, which gives useful context for recovery, fueling, and overall workload."
-            case .bodyWeight:
-                return "Body weight trend helps show whether your body composition is moving in the direction you want, and the trend matters much more than any single day because hydration, carbs, sodium, and training can shift body weight quickly."
-            case .vo2Max:
-                return "VO2 max reflects your longer-term aerobic fitness and endurance capacity, and over time it helps show whether your engine is improving even if daily performance varies."
-            case .respiratoryRate:
-                return "Respiratory rate during sleep can act as a subtle recovery and wellness signal, and unusual increases can sometimes reflect stress, fatigue, poor recovery, or the early signs of getting sick."
-            case .workoutLoad:
-                return "Workout load gives context to how much training stress you have accumulated recently, which helps explain when your body feels fresh, flat, or overloaded."
+            case .sleep: "How long you slept each night. Nights below seven hours in a row usually show in training and mood before anywhere else."
+            case .rhr: "Your pulse at rest. A few beats above your usual range for several days often goes with fatigue, stress or an illness on its way."
+            case .hrv: "The variation between heartbeats. Compare it only with your own range, and read it as a trend. Movement, food, caffeine, heat and stress lower it during the day."
+            case .steps: "Your movement outside of training."
+            case .activeCals: "Energy spent on movement and training. Watches estimate it, so the direction says more than the number."
+            case .bodyWeight: "Water, salt, carbohydrate and training move it from one day to the next. The direction over weeks is what counts."
+            case .vo2Max: "An estimate of how much oxygen your body can use, from outdoor walks and runs with a watch. It changes over months."
+            case .respiratoryRate: "Breaths per minute while you sleep. It barely changes from night to night, so a jump of several breaths stands out."
+            case .workoutLoad: "How many workouts you finished in the last seven days. The dots show the energy spent on movement."
             }
         }
 
-        var defaultPeriod: TimePeriod {
-            switch self {
-            case .steps, .activeCals: return .day
-            default: return .week
-            }
-        }
+        var defaultPeriod: TimePeriod { isCumulative ? .day : .week }
 
+        /// Amounts that add up over a day. The others are readings with an average.
         var isCumulative: Bool {
             switch self {
-            case .steps, .activeCals: return true
-            default: return false
+            case .steps, .activeCals: true
+            default: false
             }
         }
 
-        var unit: String {
+        /// A value with its unit. Body weight arrives in kilograms.
+        @MainActor func amount(_ value: Double, isPounds: Bool = false) -> String {
             switch self {
-            case .sleep:            return "hrs"
-            case .rhr:              return "bpm"
-            case .hrv:              return "ms"
-            case .steps:            return "steps"
-            case .activeCals:       return "kcal"
-            case .bodyWeight:       return "kg"
-            case .vo2Max:           return "ml/kg/min"
-            case .respiratoryRate:  return "br/min"
-            case .workoutLoad:      return "workouts"
+            case .sleep: Words.hours(value)
+            case .rhr: "\(Words.whole(value)) bpm"
+            case .hrv: "\(Words.whole(value)) ms"
+            case .steps: "\(Words.whole(value)) steps"
+            case .activeCals: "\(Words.whole(value)) kcal"
+            case .bodyWeight: isPounds ? "\(Words.tenth(WeightConversion.lb(fromKg: value))) lb" : "\(Words.tenth(value)) kg"
+            case .vo2Max: "\(Words.tenth(value)) ml/kg/min"
+            case .respiratoryRate: "\(Words.tenth(value)) a minute"
+            case .workoutLoad: TrendWords.count(Int(value), "workout", "workouts")
             }
         }
     }
 
-    // Internal period enum mirrors HealthKitService.TimePeriod
     enum TimePeriod: String, CaseIterable {
-        case day = "D", week = "W", month = "M", year = "Y"
-        var label: String { rawValue }
+        case day = "Day", week = "Week", month = "Month", year = "Year"
     }
 
     let metric: Metric
     let currentValue: String
     let extended: ExtendedHealthMetrics
-
     @Environment(\.dismiss) private var dismiss
-    @Environment(UserPreferences.self) private var prefs
-    @Environment(\.atlasPreviewMode) private var previewMode
-    @State private var selectedPeriod: TimePeriod
-    @State private var periodData: [TimePeriod: [(date: Date, value: Double)]] = [:]
-    @State private var isLoading = false
-
-    init(metric: Metric, currentValue: String, extended: ExtendedHealthMetrics) {
-        self.metric = metric
-        self.currentValue = currentValue
-        self.extended = extended
-        _selectedPeriod = State(initialValue: metric.defaultPeriod)
-    }
-
-    private var displayData: [(date: Date, value: Double)] {
-        let raw = periodData[selectedPeriod] ?? []
-        if case .bodyWeight = metric, prefs.weightUnit == "lb" {
-            return raw.map { ($0.date, $0.value * WeightConversion.lbPerKg) }
-        }
-        return raw
-    }
-
-    private var metricUnitText: String {
-        if case .bodyWeight = metric {
-            return prefs.weightUnit
-        }
-        return metric.unit
-    }
-
-    private var summaryLabel: String {
-        switch metric {
-        case .steps, .activeCals: return "TOTAL"
-        default: return "AVERAGE"
-        }
-    }
-
-    private var summaryValue: String {
-        guard !displayData.isEmpty else { return currentValue }
-        let vals = displayData.map(\.value)
-        if metric.isCumulative {
-            let total = vals.reduce(0, +)
-            switch metric {
-            case .steps: return "\(Int(total).formattedWithSeparator)"
-            case .activeCals: return "\(Int(total))"
-            default: return String(format: "%.0f", total)
-            }
-        } else {
-            let avg = vals.reduce(0, +) / Double(vals.count)
-            switch metric {
-            case .sleep: return String(format: "%.1f", avg)
-            case .bodyWeight: return String(format: "%.1f", avg)
-            case .respiratoryRate: return String(format: "%.1f", avg)
-            default: return "\(Int(avg))"
-            }
-        }
-    }
-
-    private var threshold: Double? {
-        switch metric {
-        case .sleep: return 7.0
-        case .rhr:   return extended.rhrTrend.average
-        case .hrv:   return extended.hrvTrend.average
-        default:     return nil
-        }
-    }
-
-    private var thresholdLabel: String {
-        guard let t = threshold else { return "" }
-        switch metric {
-        case .sleep: return String(format: "%.0fh", t)
-        case .rhr:   return "\(Int(t))"
-        case .hrv:   return "\(Int(t))"
-        default:     return ""
-        }
-    }
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
-                    Spacer().frame(height: Theme.Spacing.xs)
-
-                    // ── Time period selector ───────────────────────────
-                    periodSelector
-
-                    // ── Summary value ──────────────────────────────────
-                    summarySection
-
-                    // ── Chart ──────────────────────────────────────────
-                    chartSection
-
-                    // ── Open in Health ─────────────────────────────────
-                    openHealthButton
-
-                    // ── Explanation ────────────────────────────────────
-                    Text(metric.explanation)
-                        .font(Theme.Font.callout)
-                        .foregroundStyle(detailWarmGray)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.horizontal, Theme.Spacing.xs)
-
-                    Spacer().frame(height: Theme.Spacing.xxl)
-                }
-                .padding(.horizontal, Theme.Spacing.md)
-            }
-            .background(Color.black.ignoresSafeArea())
-            .navigationTitle(metric.title)
-            .navigationBarTitleDisplayMode(.large)
-            .toolbar {
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    Button { dismiss() } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .font(.system(size: 20))
-                            .foregroundStyle(detailWarmGray)
-                            .symbolRenderingMode(.hierarchical)
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
+            MetricPage(metric: metric, currentValue: currentValue, extended: extended)
+                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
+        .tint(AtlasDesign.Ink.primary)
+        .presentationBackground { AtlasRoom(isCalm: true) }
+    }
+}
+
+struct MetricPage: View {
+    typealias Metric = MetricDetailSheet.Metric
+    typealias TimePeriod = MetricDetailSheet.TimePeriod
+    let metric: Metric
+    /// What the page before this one showed, until the readings arrive.
+    let currentValue: String
+    let extended: ExtendedHealthMetrics
+    @Environment(UserPreferences.self) private var prefs
+    @Environment(\.atlasPreviewMode) private var previewMode
+    @Environment(\.openURL) private var openURL
+    @State private var period: TimePeriod
+    @State private var read: [TimePeriod: [(date: Date, value: Double)]] = [:]
+    @State private var chosen: Int?
+
+    init(metric: Metric, currentValue: String, extended: ExtendedHealthMetrics) {
+        (self.metric, self.currentValue, self.extended) = (metric, currentValue, extended)
+        _period = State(initialValue: metric.defaultPeriod)
+    }
+
+    var body: some View {
+        let values = read[period] ?? [], isLoading = read[period] == nil && !previewMode, bars = bars(values)
+        AtlasPage {
+            VStack(alignment: .leading, spacing: AtlasDesign.Space.inset) {
+                Picker("Period", selection: $period) { ForEach(TimePeriod.allCases, id: \.self) { Text($0.rawValue).tag($0) } }.pickerStyle(.segmented)
+                VStack(alignment: .leading, spacing: AtlasDesign.Space.hair) {
+                    if let figure = figure(values) { Figure(value: figure, note: note(values)) }
+                    if isLoading { Text("Reading Apple Health").font(.title3) } else if values.isEmpty { Text(currentValue.isEmpty || previewMode ? "No readings in this period." : "No readings in this period. The last one is \(currentValue).").font(.title3) }
+                }
+                DotChart(bars: bars, role: metric.role, form: isAmount ? .amount : .level, usual: usual, name: "\(metric.title), \(period.rawValue.lowercased())", tallest: 190, chosen: $chosen)
+                if usual != nil { Text(metric.id == "sleep" ? "The light band is seven to nine hours." : "The light band is the middle half of the last week.").font(.footnote).foregroundStyle(AtlasDesign.Ink.secondary) }
+            }
+            Text(metric.explanation).fixedSize(horizontal: false, vertical: true)
+            Button { openURL(URL(string: "x-apple-health://")!) } label: { AtlasRow("Open Apple Health", detail: "All readings and where they come from", opens: true) }.buttonStyle(PressStyle())
+        }
+        .navigationTitle(metric.title).navigationBarTitleDisplayMode(.inline)
+        .onChange(of: period) { chosen = nil }
         .task {
             guard !previewMode else { return }
-            await loadAllPeriods()
+            await withTaskGroup(of: (TimePeriod, [(date: Date, value: Double)]).self) { group in
+                for period in TimePeriod.allCases { group.addTask { (period, await fetchData(for: period)) } }
+                for await (period, values) in group { read[period] = values }
+            }
         }
     }
 
-    // MARK: - Period Selector
-
-    private var periodSelector: some View {
-        HStack(spacing: 6) {
-            ForEach(TimePeriod.allCases, id: \.self) { p in
-                let selected = selectedPeriod == p
-                Button {
-                    withAnimation(.easeInOut(duration: 0.18)) { selectedPeriod = p }
-                } label: {
-                    Text(p.label)
-                        .font(.system(size: 13, weight: selected ? .semibold : .regular))
-                        .foregroundStyle(selected ? metric.color : detailWarmGray)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 8)
-                        .background(
-                            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                .fill(selected ? metric.color.opacity(0.15) : Color.white.opacity(0.04))
-                        )
-                }
-                .buttonStyle(.plain)
-            }
-        }
-        .padding(4)
-        .background(
-            RoundedRectangle(cornerRadius: 13, style: .continuous)
-                .fill(Color.white.opacity(0.06))
-        )
+    private var isAmount: Bool {
+        if case .workoutLoad = metric { return true }
+        return metric.isCumulative || metric.id == "sleep"
     }
 
-    // MARK: - Summary Section
-
-    private var summarySection: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(summaryLabel)
-                .font(Theme.Font.micro)
-                .foregroundStyle(detailWarmGray)
-                .tracking(0.8)
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(summaryValue)
-                    .font(Theme.Font.rounded(48, weight: .bold))
-                    .foregroundStyle(detailCream)
-                    .contentTransition(.numericText())
-                Text(metricUnitText)
-                    .font(Theme.Font.callout)
-                    .foregroundStyle(detailWarmGray)
-            }
-            Text(periodSubtitle)
-                .font(Theme.Font.caption)
-                .foregroundStyle(detailWarmGray)
-        }
-        .padding(.horizontal, Theme.Spacing.xs)
+    private func amount(_ value: Double) -> String {
+        if case .workoutLoad = metric { return Metric.activeCals.amount(value) }
+        return metric.amount(value, isPounds: prefs.weightUnit == "lb")
     }
 
-    private var periodSubtitle: String {
-        switch selectedPeriod {
-        case .day:   return "Today"
-        case .week:  return "Last 7 days"
-        case .month: return "Last 30 days"
-        case .year:  return "Last 12 months"
+    private func figure(_ values: [(date: Date, value: Double)]) -> String? {
+        if case .workoutLoad(let count) = metric { return metric.amount(Double(count)) }
+        guard !values.isEmpty else { return nil }
+        let total = values.map(\.value).reduce(0, +)
+        return amount(metric.isCumulative ? total : total / Double(values.count))
+    }
+
+    private func note(_ values: [(date: Date, value: Double)]) -> String {
+        if case .workoutLoad = metric { return "in the last seven days" }
+        return switch period {
+        case .day: metric.isCumulative ? "today" : metric.id == "sleep" ? "last night" : "on average today"
+        case .week: metric.isCumulative ? "in seven days" : "on average in seven days"
+        case .month: metric.isCumulative ? "in thirty days" : "on average in thirty days"
+        case .year: metric.isCumulative ? "in twelve months" : "on average in twelve months"
         }
     }
 
-    // MARK: - Chart Section
-
-    private var chartSection: some View {
-        TintedMetricCard(tint: metric.color) {
-            VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                if isLoading {
-                    HStack { Spacer(); ProgressView().tint(metric.color); Spacer() }
-                        .frame(height: 200)
-                } else if displayData.isEmpty {
-                    HStack {
-                        Spacer()
-                        Text("No data available")
-                            .font(Theme.Font.caption)
-                            .foregroundStyle(detailWarmGray)
-                        Spacer()
-                    }
-                    .frame(height: 200)
-                } else {
-                    BarChartView(
-                        data: displayData,
-                        color: metric.color,
-                        threshold: threshold,
-                        thresholdLabel: thresholdLabel,
-                        period: selectedPeriod,
-                        metricUnit: metricUnitText
-                    )
-                    .frame(height: 200)
-                }
-            }
-            .padding(Theme.Spacing.md)
+    private var usual: ClosedRange<Double>? {
+        switch metric {
+        case .sleep: return period == .day ? nil : 7...9
+        case .rhr: return middle(extended.rhrTrend.map(\.value))
+        case .hrv: return middle(extended.hrvTrend.map(\.value))
+        default: return nil
         }
     }
 
-    // MARK: - Open in Health button
-
-    private var openHealthButton: some View {
-        Button {
-            UIApplication.shared.open(URL(string: "x-apple-health://")!)
-        } label: {
-            HStack {
-                Image(systemName: "heart.fill")
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundStyle(metric.color)
-                Text("View All \(metric.title) Metrics")
-                    .font(Theme.Font.callout)
-                    .foregroundStyle(detailCream)
-                Spacer()
-                Image(systemName: "arrow.up.right")
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(detailWarmGray)
-            }
-            .padding(Theme.Spacing.md)
-            .background(
-                RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
-                    .fill(Color.white.opacity(0.06))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
-                            .stroke(metric.color.opacity(0.15), lineWidth: 0.5)
-                    )
-            )
-        }
-        .buttonStyle(.plain)
+    /// From the first to the third quarter. Fewer than five readings have no usual range.
+    private func middle(_ values: [Double]) -> ClosedRange<Double>? {
+        guard values.count >= 5 else { return nil }
+        let sorted = values.sorted()
+        return sorted[sorted.count / 4]...sorted[sorted.count * 3 / 4]
     }
 
-    // MARK: - Data Loading
-
-    private func loadAllPeriods() async {
-        isLoading = true
-        await withTaskGroup(of: (TimePeriod, [(date: Date, value: Double)]).self) { group in
-            for period in TimePeriod.allCases {
-                group.addTask {
-                    let data = await self.fetchData(for: period)
-                    return (period, data)
-                }
-            }
-            for await (p, data) in group {
-                periodData[p] = data
-            }
+    /// Every hour, day or month of the period has a place, also those without a reading.
+    private func bars(_ values: [(date: Date, value: Double)]) -> [DotChart.Bar] {
+        let calendar = Calendar.current, now = Date.now, today = calendar.startOfDay(for: now)
+        let unit: Calendar.Component = period == .day ? .hour : period == .year ? .month : .day
+        let count = switch period { case .day: metric.id == "sleep" ? 1 : 24; case .week: 7; case .month: 30; case .year: 12 }
+        let first: Date? = switch period {
+        case .day: today
+        case .week: calendar.date(byAdding: .day, value: -6, to: today)
+        case .month: calendar.date(byAdding: .day, value: -29, to: today)
+        case .year: calendar.dateInterval(of: .month, for: now).flatMap { calendar.date(byAdding: .month, value: -11, to: $0.start) }
         }
-        isLoading = false
+        guard let first else { return [] }
+        return (0..<count).compactMap { calendar.date(byAdding: unit, value: $0, to: first) }.map { start in
+            let value = values.first { calendar.isDate($0.date, equalTo: start, toGranularity: unit) }?.value
+            let name = switch period {
+            case .day: metric.id == "sleep" ? "Last night" : start.formatted(date: .omitted, time: .shortened)
+            case .week, .month: start.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
+            case .year: start.formatted(.dateTime.month(.wide).year())
+            }
+            return .init(value, name: name, text: value.map(amount) ?? "")
+        }
     }
 
     private func fetchData(for period: TimePeriod) async -> [(date: Date, value: Double)] {
@@ -429,129 +262,5 @@ struct MetricDetailSheet: View {
         case .month: return .month
         case .year:  return .year
         }
-    }
-}
-
-// MARK: - BarChartView
-// Vertical bars + optional threshold line + x-axis labels.
-
-struct BarChartView: View {
-
-    let data: [(date: Date, value: Double)]
-    let color: Color
-    let threshold: Double?
-    let thresholdLabel: String
-    let period: MetricDetailSheet.TimePeriod
-    let metricUnit: String
-
-    private var values: [Double] { data.map(\.value) }
-    private var maxVal: Double { (values.max() ?? 1) * 1.15 }  // 15% headroom
-
-    var body: some View {
-        GeometryReader { geo in
-            let w = geo.size.width
-            let h = geo.size.height - 20  // reserve bottom for labels
-            let count = data.count
-            guard count > 0 else { return AnyView(EmptyView()) }
-
-            let barWidth = (w / CGFloat(count)) * 0.6
-            let gap      = (w / CGFloat(count)) * 0.4
-
-            return AnyView(
-                ZStack(alignment: .topLeading) {
-                    // Grid lines (3 lines at 25%, 50%, 75%)
-                    ForEach([0.25, 0.5, 0.75], id: \.self) { frac in
-                        Path { path in
-                            let y = h * (1 - frac)
-                            path.move(to: CGPoint(x: 0, y: y))
-                            path.addLine(to: CGPoint(x: w, y: y))
-                        }
-                        .stroke(Color.white.opacity(0.06), lineWidth: 1)
-                    }
-
-                    // Bars
-                    ForEach(0..<count, id: \.self) { i in
-                        let x = CGFloat(i) * (w / CGFloat(count)) + gap / 2
-                        let barH = maxVal > 0 ? CGFloat(values[i] / maxVal) * h : 0
-                        let y = h - barH
-
-                        Rectangle()
-                            .fill(color.opacity(0.35))
-                            .frame(width: barWidth, height: max(2, barH))
-                            .position(x: x + barWidth / 2, y: y + barH / 2)
-                    }
-
-                    // Line overlay (only if ≥2 points)
-                    if count >= 2 {
-                        Path { path in
-                            for (i, v) in values.enumerated() {
-                                let x = CGFloat(i) * (w / CGFloat(count)) + gap / 2 + barWidth / 2
-                                let y = maxVal > 0 ? h - CGFloat(v / maxVal) * h : h
-                                if i == 0 { path.move(to: CGPoint(x: x, y: y)) }
-                                else       { path.addLine(to: CGPoint(x: x, y: y)) }
-                            }
-                        }
-                        .stroke(color, style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
-                    }
-
-                    // Threshold dashed line
-                    if let t = threshold, maxVal > 0 {
-                        let ty = h - CGFloat(t / maxVal) * h
-                        Path { path in
-                            path.move(to: CGPoint(x: 0, y: ty))
-                            path.addLine(to: CGPoint(x: w - 32, y: ty))
-                        }
-                        .stroke(Color.white.opacity(0.4), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
-
-                        Text(thresholdLabel)
-                            .font(.system(size: 9, weight: .medium))
-                            .foregroundStyle(Color.white.opacity(0.5))
-                            .position(x: w - 12, y: ty)
-                    }
-
-                    // X-axis date labels (show every nth label to avoid crowding)
-                    ForEach(xLabelIndices(count: count), id: \.self) { i in
-                        let x = CGFloat(i) * (w / CGFloat(count)) + gap / 2 + barWidth / 2
-                        Text(xLabel(for: data[i].date))
-                            .font(.system(size: 9, weight: .medium))
-                            .foregroundStyle(Theme.textSecondary)
-                            .position(x: x, y: h + 10)
-                    }
-                }
-            )
-        }
-    }
-
-    private func xLabelIndices(count: Int) -> [Int] {
-        guard count > 0 else { return [] }
-        if count <= 7 { return Array(0..<count) }
-        let step = max(1, count / 6)
-        var indices: [Int] = []
-        var i = 0
-        while i < count {
-            indices.append(i)
-            i += step
-        }
-        if indices.last != count - 1 { indices.append(count - 1) }
-        return indices
-    }
-
-    private func xLabel(for date: Date) -> String {
-        switch period {
-        case .day:   return DateFormatter.cached("ha").string(from: date).lowercased()
-        case .week:  return DateFormatter.cached("EEE").string(from: date)
-        case .month: return DateFormatter.cached("d").string(from: date)
-        case .year:  return DateFormatter.cached("MMM").string(from: date)
-        }
-    }
-}
-
-// MARK: - Int formatted helper (reuse)
-
-extension Int {
-    var formattedWithSeparator: String {
-        let f = NumberFormatter()
-        f.numberStyle = .decimal
-        return f.string(from: NSNumber(value: self)) ?? "\(self)"
     }
 }

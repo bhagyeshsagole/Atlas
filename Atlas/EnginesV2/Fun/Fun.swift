@@ -93,7 +93,7 @@ struct Wrapped: Equatable, Sendable {
             .sorted { ($1.hours, $0.discipline.rawValue) < ($0.hours, $1.discipline.rawValue) }
         let meters = Dictionary(grouping: inside.filter { $0.meters != nil }, by: \.discipline).mapValues { $0.compactMap(\.meters).reduce(0, +) }
         let climbed = sum(inside.compactMap(\.climbedMeters)), volume = sum(inside.compactMap(\.volumeKg))
-        let weeks = Dictionary(grouping: inside) { calendar.dateInterval(of: .weekOfYear, for: $0.date)?.start ?? $0.date }
+        let weeks = Dictionary(grouping: inside) { calendar.mondayWeek(of: $0.date)?.start ?? $0.date }
             .mapValues { $0.map(\.minutes).reduce(0, +) / 60 }
         let best = weeks.max { ($0.value, $1.key) < ($1.value, $0.key) }
         let hoursOfDay = Dictionary(grouping: inside) { calendar.component(.hour, from: $0.date) }.mapValues(\.count)
@@ -241,7 +241,7 @@ struct Badge: Equatable, Identifiable, Sendable {
             if sends >= 100 { earn(.sends100, fact.date) }
             if let before, fact.date.timeIntervalSince(before) >= 28 * 86_400 { earn(.comeback, fact.date) }
             before = fact.date
-            let week = calendar.dateInterval(of: .weekOfYear, for: fact.date)?.start ?? fact.date
+            let week = calendar.mondayWeek(of: fact.date)?.start ?? fact.date
             weeks[week, default: []].insert(fact.discipline)
             if weeks[week]?.count == 3 { earn(.threeSportsWeek, fact.date) }
         }

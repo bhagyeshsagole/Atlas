@@ -6,10 +6,16 @@ import Observation
 final class RecoveryStore {
     private(set) var score = ViewState<RecoveryScore>.loading
     private(set) var sleep = ViewState<SleepBalance>.loading
+    /// The measurements against this person's own normal, for the middle of the day pentagon.
+    private(set) var body = ViewState<BodyResponse>.loading
     private(set) var vitals: [Vital: DailyVital] = [:]
+    /// Nil for people whose watch writes a resting pulse.
+    private(set) var sleepingPulse: DailyVital?
     private(set) var nights: [Night] = []
     /// WHOOP's own number by day. It is shown next to Atlas's, and never mixed into it.
     private(set) var whoopScores: [Date: Double] = [:]
+    /// Everything WHOOP shared, the oldest day first.
+    private(set) var strapDays: [StrapDay] = []
     private(set) var readings: [Reading] = []
     private(set) var lastLoaded: Date?
 
@@ -17,58 +23,173 @@ final class RecoveryStore {
     /// The device the athlete picked for a measurement. Without a pick Atlas uses the one with the most days.
     private(set) var choices: [Vital: DataSource]
 
+    /// What each device measured, before typed nights replace anything.
+    @ObservationIgnored private var measured: [Reading] = []
+    @ObservationIgnored private var measuredNights: [Night] = []
+    /// The pulse of each night, for people without a resting pulse.
+    private(set) var pulse: [Reading] = []
+    @ObservationIgnored private var strap: [Tables.WearableDayRow]?
+    @ObservationIgnored private let cache: DiskCache<[Tables.WearableDayRow]>
+    private var names: [String: String] = [:]
+
     private let context: AthleteContext
     private let history: HistoryStore
 
     init(_ context: AthleteContext, history: HistoryStore) {
         self.context = context
         self.history = history
+        cache = DiskCache("strap", context)
         sleepNeed = context.setting("sleepNeed", 8.0)
         choices = context.setting("vitalSources", [:])
     }
 
     var modes: [AthleteMode] { context.records.list(.mode) }
 
+    /// Shows what the phone knows first. The strap's newest days and the training log come from the server and follow.
     func load() async {
-        await history.load()
         let period = DateInterval(start: context.daysAgo(75), end: context.now())
-        async let measured = context.health.readings(in: period)
+        async let training: Void = history.load()
+        async let server = strapRows()
+        async let readings = context.health.readings(in: period)
         async let slept = context.health.nights(in: period)
-        var strap: [Tables.WearableDayRow] = [], problem: Problem?
+        async let devices = context.health.names()
+        if strap == nil { strap = await cache.read()?.value }
+        (measured, measuredNights) = await (readings, slept)
+        await readSleepingPulse()
+        combine()
+        // An empty answer says nothing before the server has answered too.
+        if !self.readings.isEmpty { assess() }
+
+        let problem: Problem?
+        switch await server {
+        case .success(let rows):
+            problem = nil
+            strap = rows
+            combine()
+            await cache.write(rows, at: context.now())
+        case .failure(let found): problem = found
+        }
+        let names = await devices
+        if names != self.names { self.names = names }
+        await training
+        lastLoaded = context.now()
+        assess()
+        if self.readings.isEmpty {
+            // Health doesn't say that reading was refused. Atlas can only tell whether it asked.
+            let asked = await context.health.wasAsked
+            score = problem == .offline ? .offline(nil) : asked ? .empty : .permissionDenied(.health)
+            sleep = score.then { _ in .empty }
+            body = score.then { _ in .empty }
+        }
+    }
+
+    private func strapRows() async -> Result<[Tables.WearableDayRow], Problem> {
         do {
             let backend = context.backend, mine = context.mine
-            strap = try await HistoryStore.optional { try await backend.rows(Tables.wearableDays, [mine]) }
-        } catch { problem = Problem(error) }
-        let fromHealth = await measured
-        nights = await slept
+            return .success(try await HistoryStore.optional { try await backend.rows(Tables.wearableDays, [mine]) })
+        } catch { return .failure(Problem(error) ?? .tryLater) }
+    }
+
+    /// Only for people without a resting pulse in the last week.
+    private func readSleepingPulse() async {
+        let week = context.daysAgo(7), month = context.daysAgo(35)
+        let hasResting = measured.contains { $0.vital == .restingHeartRate && $0.day >= week } || strap?.contains { row in row.restingHeartRate != nil && row.day >= context.day(week) } == true
+        let found = hasResting ? [] : await context.health.sleepingPulse(during: measuredNights.filter { $0.day >= month })
+        if found != pulse { pulse = found }
+    }
+
+    /// Puts the devices, the strap and typed nights together.
+    private func combine() {
         let calendar = context.calendar
-        var all = fromHealth
-        whoopScores = [:]
-        for row in strap where !row.isCalibrating {
+        var all = measured, whoop: [Date: Double] = [:]
+        for row in strap ?? [] where !row.isCalibrating {
             guard let day = row.day.date(calendar: calendar) else { continue }
             func add(_ vital: Vital, _ value: Double?) { if let value { all.append(Reading(vital: vital, source: .whoop, day: day, value: value)) } }
             add(.hrvRMSSD, row.hrvRmssdMs)
             add(.restingHeartRate, row.restingHeartRate)
             add(.sleepHours, row.sleepHours)
             add(.respiratoryRate, row.respiratoryRate)
-            whoopScores[day] = row.recoveryScore
+            whoop[day] = row.recoveryScore
         }
-        readings = all
-        lastLoaded = context.now()
+        let typed = context.records.list(.night).filter(\.isValid).compactMap { night in night.day.date(calendar: calendar).map { ($0, night) } }
+        let days = Set(typed.map(\.0))
+        all.removeAll { $0.vital == .sleepHours && days.contains(calendar.startOfDay(for: $0.day)) }
+        all += typed.map { Reading(vital: .sleepHours, source: .manual, day: $0, value: $1.hours) }
+        // Health and the person come first. The strap fills the nights that nobody else has.
+        let known = Set(measuredNights.map { calendar.startOfDay(for: $0.day) }).union(days), found = (strap ?? []).compactMap { row in row.day.date(calendar: calendar).map { StrapDay(day: $0, row: row) } }.sorted { $0.day < $1.day }
+        let strapped = found.compactMap { one -> Night? in
+            guard !one.row.isCalibrating, !known.contains(one.day), let hours = one.row.sleepHours else { return nil }
+            return Night(day: one.day, asleep: one.span ?? DateInterval(start: one.day, duration: 0), hours: hours)
+        }
+        if found != strapDays { strapDays = found }
+        let slept = strapped + measuredNights.filter { !days.contains(calendar.startOfDay(for: $0.day)) } + typed.map { day, night in
+            // Without times the night has a length of zero, so it says nothing about bedtimes.
+            let times = night.bed.flatMap { bed in night.wake.flatMap { bed < $0 ? DateInterval(start: bed, end: $0) : nil } }
+            return Night(day: day, asleep: times ?? DateInterval(start: day, duration: 0), hours: night.hours)
+        }
+        if all != readings { readings = all }
+        if whoop != whoopScores { whoopScores = whoop }
+        let sorted = slept.sorted { $0.day < $1.day }
+        if sorted != nights { nights = sorted }
+    }
+
+    /// True when nights arrive straight from WHOOP, and not through Apple Health.
+    var readsStrap: Bool { strap?.isEmpty == false }
+
+    /// The measurements for Ask while the person hasn't allowed WHOOP there. WHOOP's terms for apps (October 6, 2026, section 4) pass its data on
+    /// only with that. Another device or a typed night takes its place where there is one.
+    func vitalsWithoutStrap() -> [Vital: DailyVital] {
+        guard readsStrap else { return vitals }
+        let calendar = context.calendar, now = context.now(), typed = readings.filter { $0.source == .manual }, days = Set(typed.map { calendar.startOfDay(for: $0.day) })
+        let own = measured.filter { $0.vital != .sleepHours || !days.contains(calendar.startOfDay(for: $0.day)) } + typed
+        return Dictionary(uniqueKeysWithValues: Vital.allCases.map { ($0, DailyVital(own, of: $0, preferring: choices[$0], asOf: now, calendar: calendar)) })
+    }
+
+    // MARK: - Typed nights
+
+    func typedNight(on day: Date) -> TypedNight? { context.records.list(.night).first { $0.day == context.day(day) } }
+
+    /// Saves the night that ended on this day. With both times the hours follow from them.
+    func saveNight(hours: Double? = nil, bed: Date? = nil, wake: Date? = nil, on day: Date) {
+        let stamp = context.day(day)
+        guard let hours = hours ?? bed.flatMap({ bed in wake.map { $0.timeIntervalSince(bed) / 3_600 } }) else { return }
+        let night = TypedNight(id: EnduranceStore.linked(context.account, "night-\(stamp.text)"), day: stamp, hours: hours, bed: bed, wake: wake)
+        guard night.isValid else { return }
+        Speed.begin(.save)
+        context.records.save(night, .night, happenedAt: stamp.date(calendar: context.calendar))
+        typedNightsChanged()
+    }
+
+    /// The device's own night counts again.
+    func removeNight(on day: Date) {
+        guard let night = typedNight(on: day) else { return }
+        context.records.remove(night.id, .night)
+        typedNightsChanged()
+    }
+
+    /// Also after another phone sent one.
+    func typedNightsChanged() {
+        combine()
         assess()
-        if all.isEmpty {
-            // Health doesn't say that reading was refused. Atlas can only tell whether it asked.
-            let asked = await context.health.wasAsked
-            score = problem == .offline ? .offline(nil) : asked ? .empty : .permissionDenied(.health)
-            sleep = score.then { _ in .empty }
-        }
+        if readings.isEmpty, score.value != nil { (score, sleep, body) = (.empty, .empty, .empty) }
+    }
+
+    // MARK: - Devices
+
+    /// The name Health has for an app or device that Atlas has no word for, such as Garmin Connect. Nil for the known ones.
+    func name(of source: DataSource) -> String? {
+        guard case .other(let bundle) = source else { return nil }
+        return names[bundle]
     }
 
     private func assess() {
         let now = context.now(), calendar = context.calendar, today = calendar.startOfDay(for: now)
-        vitals = Dictionary(uniqueKeysWithValues: Vital.allCases.map { vital in
+        let found = Dictionary(uniqueKeysWithValues: Vital.allCases.map { vital in
             (vital, DailyVital(readings, of: vital, preferring: choices[vital], asOf: now, calendar: calendar))
         })
+        if found != vitals { vitals = found }
+        let asleep = pulse.isEmpty ? nil : DailyVital(pulse, of: .restingHeartRate, preferring: choices[.restingHeartRate], asOf: now, calendar: calendar)
+        if asleep != sleepingPulse { sleepingPulse = asleep }
         guard !readings.isEmpty else { return }
         let modes = modes
         var input = RecoveryScore.Input(vitals: Vital.allCases.compactMap { vitals[$0] }.filter { !$0.days.isEmpty })
@@ -76,12 +197,17 @@ final class RecoveryStore {
         input.loadRatio = history.loadRatio
         input.isSick = modes.contains { $0.kind == .sick && $0.covers(now, calendar: calendar) }
         input.excluding = modes.baselineGaps(through: now, calendar: calendar)
-        score = RecoveryScore.assess(input, on: today, calendar: calendar)
-        sleep = SleepBalance.of(nights.isEmpty ? strapNights : nights, need: sleepNeed, asOf: today, calendar: calendar)
+        // The same answer again must not draw the screen again.
+        let newScore = RecoveryScore.assess(input, on: today, calendar: calendar)
+        if newScore != score { score = newScore }
+        let newSleep = SleepBalance.of(nights.contains { $0.asleep.duration > 0 } ? nights : bareNights, need: sleepNeed, asOf: today, calendar: calendar)
+        if newSleep != sleep { sleep = newSleep }
+        let newBody = BodyResponse.of(Array(vitals.values), sleepingPulse: sleepingPulse, on: today, excluding: input.excluding, isSick: input.isSick, calendar: calendar)
+        if newBody != body { body = newBody }
     }
 
-    /// WHOOP gives the hours of a night but Atlas doesn't store its times, so these nights say nothing about bedtimes.
-    private var strapNights: [Night] {
+    /// Hours without the times of a night, which say nothing about bedtimes.
+    private var bareNights: [Night] {
         (vitals[.sleepHours]?.days ?? []).map { Night(day: $0.day, asleep: DateInterval(start: $0.day, duration: 0), hours: $0.value) }
     }
 
@@ -154,15 +280,18 @@ final class JournalStore {
         cache = DiskCache("journal", context)
     }
 
+    /// Reads this phone's copy. An entry that is saved before that could replace a note.
+    func open() async {
+        guard !isOpen else { return }
+        isOpen = true
+        guard let copy = await cache.read() else { return }
+        lastLoaded = copy.date
+        await take(copy.value, since: 0)
+        state = state.value.map { .stale($0, lastUpdated: copy.date) } ?? state
+    }
+
     func load() async {
-        if !isOpen {
-            isOpen = true
-            if let copy = await cache.read() {
-                lastLoaded = copy.date
-                await take(copy.value, since: 0)
-                state = state.value.map { .stale($0, lastUpdated: copy.date) } ?? state
-            }
-        }
+        await open()
         let start = context.sync.mark
         do {
             await context.sync.settle()
@@ -205,13 +334,14 @@ final class JournalStore {
 
     func entries(on day: Date) -> [JournalEntry] { (state.value ?? []).filter { context.calendar.isDate($0.day, inSameDayAs: day) } }
 
-    func set(_ entry: JournalEntry) {
+    /// `finishing` says that the person went through the whole day. Without it the other tags of that day stay unknown.
+    func set(_ entry: JournalEntry, finishing: Bool = true) {
         let stamp = context.day(entry.day)
         let id = rows.first { $0.day == stamp && $0.tag == entry.tag.rawValue }?.id ?? UUID()
         let row = Tables.JournalRow(id: id, day: stamp, tag: entry.tag.rawValue, level: entry.level, region: entry.region?.rawValue, note: entry.note, editedAt: context.now())
         saved.entries = rows.filter { $0.id != id } + [row]
         context.sync.save(row, in: Tables.journal, id: "\(stamp.text)-\(row.tag)")
-        finish(entry.day)
+        if finishing { finish(entry.day) } else { changed() }
     }
 
     func remove(_ tag: JournalTag, on day: Date) async throws {

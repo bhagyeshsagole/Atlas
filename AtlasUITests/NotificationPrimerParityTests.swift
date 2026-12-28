@@ -16,6 +16,7 @@ final class NotificationPrimerParityTests: XCTestCase {
         let skip = app.buttons["health.skip"]
         LocalEntry.reveal(skip, in: app)
         skip.tap()
+        LocalEntry.passAbout(app)
         XCTAssertTrue(app.staticTexts["Atlas alerts"].waitForExistence(timeout: 5))
         dismissPasswordOffer(app)
         XCTAssertTrue(app.staticTexts["Morning check-in"].exists || app.staticTexts.matching(
@@ -44,16 +45,21 @@ final class NotificationPrimerParityTests: XCTestCase {
         verifyHome(app)
         app.buttons["Settings"].tap()
         let reminders = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Notifications")).firstMatch
+        for _ in 0..<4 {
+            if reminders.exists && reminders.isHittable { break }
+            app.swipeUp()
+        }
         XCTAssertTrue(reminders.waitForExistence(timeout: 5))
+        XCTAssertTrue(reminders.isHittable)
         reminders.tap()
         if wasUndecided {
             XCTAssertTrue(allow.waitForExistence(timeout: 5))
             XCTAssertTrue(allow.isHittable)
             capture("notifications-settings")
         } else if denied {
-            XCTAssertTrue(app.staticTexts["Notifications Disabled"].waitForExistence(timeout: 5))
+            XCTAssertTrue(app.staticTexts["notifications.off"].waitForExistence(timeout: 5))
         } else {
-            XCTAssertTrue(app.staticTexts["Morning Check-in"].waitForExistence(timeout: 5))
+            XCTAssertTrue(app.switches.matching(NSPredicate(format: "label BEGINSWITH %@", "Morning check-in")).firstMatch.waitForExistence(timeout: 5))
         }
     }
 
@@ -103,9 +109,12 @@ final class NotificationPrimerParityTests: XCTestCase {
     }
 
     private func verifyHome(_ app: XCUIApplication) {
+        let intro = app.buttons["showcase.skip"]
+        XCTAssertTrue(intro.waitForExistence(timeout: 8))
+        intro.tap()
         XCTAssertFalse(system.alerts.firstMatch.waitForExistence(timeout: 3))
         dismissPasswordOffer(app)
-        if app.staticTexts["What’s New"].exists { app.swipeDown() }
+        LocalEntry.closeNews(app)
         XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 8))
         dismissPasswordOffer(app)
         XCTAssertTrue(app.buttons["Settings"].isHittable)

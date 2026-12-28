@@ -11,66 +11,27 @@ struct MealPermissionPrimingView: View {
     }
 
     var body: some View {
-        ZStack {
-            LinearGradient(
-                colors: [Color(hex: "163B80"), Color.black],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-            .ignoresSafeArea()
-
-            VStack(spacing: Theme.Spacing.lg) {
-                Spacer()
-
-                Image(systemName: kind.symbol)
-                    .font(.system(size: 42, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .frame(width: 88, height: 88)
-                    .glassEffect(.regular.tint(Theme.accent.opacity(0.28)), in: Circle())
-                    .accessibilityHidden(true)
-
-                VStack(spacing: Theme.Spacing.sm) {
-                    Text(kind.title)
-                        .font(Theme.Font.title2)
-                        .foregroundStyle(.white)
-                        .multilineTextAlignment(.center)
-
-                    Text(kind.benefit)
-                        .font(Theme.Font.bodyText)
-                        .foregroundStyle(.white.opacity(0.72))
-                        .multilineTextAlignment(.center)
+        ScrollView {
+            VStack(alignment: .leading, spacing: AtlasDesign.Space.inset) {
+                PartBadge(role: .energy, symbol: kind.symbol, size: 72)
+                Text(kind.title).font(AtlasDesign.TypeStyle.masthead).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
+                Text(kind.benefit)
+                if needsSettings { Text("To allow access, open Settings and return to Atlas.").foregroundStyle(AtlasDesign.Ink.secondary) }
+                VStack(spacing: AtlasDesign.Space.tight) {
+                    Button(needsSettings ? "Open Settings" : "Continue", action: onContinue).buttonStyle(AtlasActionStyle(emphasis: .primary))
+                    Button("Not now", action: onNotNow).buttonStyle(AtlasActionStyle(emphasis: .secondary))
                 }
-
-                if needsSettings {
-                    Text("Access is currently off. You can enable it in Settings and return to Atlas.")
-                        .font(Theme.Font.caption)
-                        .foregroundStyle(.white.opacity(0.65))
-                        .multilineTextAlignment(.center)
-                }
-
-                Spacer()
-
-                VStack(spacing: Theme.Spacing.sm) {
-                    Button(action: onContinue) {
-                        Text(needsSettings ? "Open Settings" : "Continue")
-                            .font(Theme.Font.headline)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, Theme.Spacing.sm)
-                    }
-                    .buttonStyle(.glassProminent)
-                    .tint(Theme.accent)
-
-                    Button("Not Now", action: onNotNow)
-                        .font(Theme.Font.callout)
-                        .foregroundStyle(.white.opacity(0.72))
-                        .padding(.vertical, Theme.Spacing.xs)
-                }
+                .padding(.top, AtlasDesign.Space.tight)
             }
-            .padding(.horizontal, Theme.Spacing.lg)
-            .padding(.vertical, Theme.Spacing.xl)
+            .padding(.horizontal, AtlasDesign.Space.gutter)
+            .padding(.vertical, AtlasDesign.Space.section)
+            .frame(maxWidth: AtlasDesign.Layout.formWidth, alignment: .leading)
+            .frame(maxWidth: .infinity)
         }
-        .presentationDetents([.medium])
+        .scrollBounceBehavior(.basedOnSize)
+        .foregroundStyle(AtlasDesign.Ink.primary)
+        .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
-        .presentationBackground(.clear)
+        .presentationBackground { AtlasRoom(isCalm: true) }
     }
 }

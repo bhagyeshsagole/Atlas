@@ -12,11 +12,12 @@ import Foundation
 final class AtlasSpotlightIndexer {
     static let shared = AtlasSpotlightIndexer()
 
-    static let indexName = "AtlasSemanticContent"
+    nonisolated static let indexName = "AtlasSemanticContent"
     private static let lookbackDays = 90
     private static let batchSize = 100
 
-    private let index = CSSearchableIndex(name: indexName)
+    /// Every copy with this name writes to the same index. One for each job, because it can't be shared between threads.
+    private nonisolated static func open() -> sending CSSearchableIndex { CSSearchableIndex(name: indexName) }
     private var reindexing: UUID?
     /// Changes when the index is cleared. Work that started earlier belongs to the account that left.
     private var generation = 0
@@ -105,7 +106,7 @@ final class AtlasSpotlightIndexer {
         generation += 1
         await AtlasIntentDonations.deleteAll()
         do {
-            try await index.deleteAllSearchableItems()
+            try await Self.open().deleteAllSearchableItems()
             if let userId { UserDefaults.standard.removeObject(forKey: markerKey(userId: userId)) }
             AppLogger.intents.info("[Spotlight] Cleared Atlas semantic index")
         } catch {
@@ -120,7 +121,7 @@ final class AtlasSpotlightIndexer {
     private func indexInBatches<Entity: IndexedEntity>(_ entities: [Entity], _ started: Int) async throws {
         for start in stride(from: 0, to: entities.count, by: Self.batchSize) {
             try check(started)
-            try await index.indexAppEntities(Array(entities[start..<min(start + Self.batchSize, entities.count)]))
+            try await Self.open().indexAppEntities(Array(entities[start..<min(start + Self.batchSize, entities.count)]))
         }
     }
 
@@ -128,9 +129,9 @@ final class AtlasSpotlightIndexer {
     func index(_ items: [CSSearchableItem]) async {
         let started = generation
         do {
-            try await index.deleteSearchableItems(withDomainIdentifiers: ["athlete"])
+            try await Self.open().deleteSearchableItems(withDomainIdentifiers: ["athlete"])
             try check(started)
-            try await index.indexSearchableItems(items)
+            try await Self.open().indexSearchableItems(items)
         } catch {
             AppLogger.intents.error("[Spotlight] Indexing projects and races failed: \(error)")
         }
@@ -138,16 +139,16 @@ final class AtlasSpotlightIndexer {
 
     private func deleteEntity<Entity: IndexedEntity>(id: Entity.ID, type: Entity.Type, label: String) async {
         do {
-            try await index.deleteAppEntities(identifiedBy: [id], ofType: type)
+            try await Self.open().deleteAppEntities(identifiedBy: [id], ofType: type)
         } catch {
             AppLogger.intents.error("[Spotlight] Failed to delete \(label) \(String(describing: id)): \(error)")
         }
     }
 
     private func deleteAllEntityTypes() async throws {
-        try await index.deleteAppEntities(ofType: ExerciseEntity.self)
-        try await index.deleteAppEntities(ofType: WorkoutEntity.self)
-        try await index.deleteAppEntities(ofType: MealEntity.self)
+        try await Self.open().deleteAppEntities(ofType: ExerciseEntity.self)
+        try await Self.open().deleteAppEntities(ofType: WorkoutEntity.self)
+        try await Self.open().deleteAppEntities(ofType: MealEntity.self)
     }
 
     private func markerKey(userId: UUID) -> String {

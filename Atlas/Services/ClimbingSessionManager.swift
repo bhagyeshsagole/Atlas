@@ -246,7 +246,8 @@ final class ClimbingSessionManager {
             climbCurrentGrade: last?.rawGrade,
             climbCurrentColor: last?.routeColor,
             recentClimbs: recent,
-            timer: AthleteSession.shared.stores?.climbing.clock?.timer(at: .now)
+            timer: AthleteSession.shared.stores?.climbing.clock?.timer(at: .now),
+            colors: Look.shared.colors.rawValue
         )
     }
 

@@ -1,4 +1,5 @@
 import { callerId, json } from "../_shared/http.ts";
+import { TOOL_SETS } from "./toolsets.ts";
 
 // Everything the app sends today fits well inside these. A signed-in user could otherwise
 // call any model with any size on this project's bill.
@@ -9,6 +10,11 @@ const EFFORTS = ["low", "medium", "high"];
 const MAX_OUTPUT_TOKENS = 4096;
 const MAX_BODY_BYTES = 2_000_000;
 const UPSTREAM_TIMEOUT_MS = 90_000;
+
+// A question to Atlas goes back and forth while the phone runs the tools. Every round is a request and counts against the daily limit.
+const MAX_ROUNDS = 5;
+const MAX_MESSAGES = 120;
+const ASK_BLOCKS: Record<string, string[]> = { user: ["text", "tool_result"], assistant: ["text", "thinking", "redacted_thinking", "tool_use"] };
 
 // Counts only the requests this instance served. It slows down one misbehaving client,
 // and is not a limit across every instance.
@@ -56,7 +62,52 @@ function problem(payload: Record<string, unknown>): string | null {
   // An output_config can hold more than the effort, and the highest efforts cost many times more.
   if (output != null && !EFFORTS.some((effort) => JSON.stringify(output) === JSON.stringify({ effort }))) return "Unsupported output_config";
   if (!Array.isArray(payload.messages) || payload.messages.length === 0) return "Missing messages";
-  return null;
+  return payload.tool_set == null ? null : askProblem(payload);
+}
+
+type Block = { type?: unknown; tool_use_id?: unknown; content?: unknown };
+
+/** Checks a request that names a tool set. Only what the app builds gets through: text, tool results, and Claude's own blocks. */
+function askProblem(payload: Record<string, unknown>): string | null {
+  if (typeof payload.tool_set !== "string" || !Object.hasOwn(TOOL_SETS, payload.tool_set)) return "Unknown tool set";
+  if (typeof payload.system !== "string") return "Missing instructions";
+  const messages = payload.messages as { role?: unknown; content?: unknown }[];
+  if (messages.length > MAX_MESSAGES) return "Too many messages";
+  for (const message of messages) {
+    const allowed = typeof message?.role === "string" && Object.hasOwn(ASK_BLOCKS, message.role) ? ASK_BLOCKS[message.role] : null;
+    if (!allowed) return "Unsupported message";
+    if (typeof message.content === "string") continue;
+    if (!Array.isArray(message.content) || message.content.length === 0) return "Unsupported message";
+    for (const block of message.content as Block[]) {
+      if (typeof block?.type !== "string" || !allowed.includes(block.type)) return "Unsupported block";
+      if (block.type === "tool_result" && (typeof block.tool_use_id !== "string" || typeof block.content !== "string")) return "Unsupported tool result";
+    }
+  }
+  return rounds(messages) >= MAX_ROUNDS ? "Too many rounds" : null;
+}
+
+/** The replies since the last message that the person or the app wrote. */
+function rounds(messages: { role?: unknown; content?: unknown }[]): number {
+  let count = 0;
+  for (const message of messages.toReversed()) {
+    if (message.role === "assistant") count += 1;
+    else if (typeof message.content === "string" || (message.content as Block[]).some((block) => block.type === "text")) break;
+  }
+  return count;
+}
+
+/** The known fields. The tools come from here, and a definition in the request is dropped. */
+function upstreamBody(payload: Record<string, unknown>): Record<string, unknown> {
+  const body = Object.fromEntries(FIELDS.filter((key) => payload[key] != null).map((key) => [key, payload[key]]));
+  if (typeof payload.tool_set !== "string") return body;
+  return {
+    ...body,
+    tools: TOOL_SETS[payload.tool_set],
+    // The last round has to be an answer.
+    ...(rounds(payload.messages as []) === MAX_ROUNDS - 1 ? { tool_choice: { type: "none" } } : {}),
+    // The instructions and tools are the same every time, and so is everything before the newest message.
+    cache_control: { type: "ephemeral" },
+  };
 }
 
 export async function handle(request: Request): Promise<Response> {
@@ -92,8 +143,7 @@ export async function handle(request: Request): Promise<Response> {
     upstream = await fetch("https://api.anthropic.com/v1/messages", {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-api-key": apiKey, "anthropic-version": "2023-06-01" },
-      // Copying known fields leaves out tools, which can be billed separately.
-      body: JSON.stringify(Object.fromEntries(FIELDS.filter((key) => payload[key] != null).map((key) => [key, payload[key]]))),
+      body: JSON.stringify(upstreamBody(payload)),
       signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
     });
     text = await upstream.text();

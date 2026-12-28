@@ -1,11 +1,6 @@
 import SwiftUI
 
 // MARK: - NutritionDashboardView
-// Full-screen nutrition dashboard inspired by a calm, gradient health UI:
-//   • arced week strip that pulls down / taps open into a full month calendar
-//   • Calories / Protein hero toggle with a huge headline number
-//   • swipeable liquid-glass macro pages (percent → grams → micros)
-//   • Daily Updates split between time-wise Meals and per-meal Advice
 
 struct NutritionDashboardView: View {
 
@@ -18,21 +13,27 @@ struct NutritionDashboardView: View {
 
     @State private var selectedDate: Date = Calendar.current.startOfDay(for: Date())
 
-    @State private var metric: NutriMetric = .calories
-    @State private var macroPage = 0
-    @State private var updatesTab: UpdatesTab = .meals
-
     @State private var dayLogs: [FoodLog] = []
     @State private var isLoadingDay = false
+    @State private var displayedDay: Date?
+    @State private var failedDay: Date?
+    @State private var dayRequest = UUID()
+
+    private var hasDay: Bool { previewMode || displayedDay == selectedDate }
+    @State private var insights = false
+    private var stores: AthleteStores? {
+        guard let stores = AthleteSession.shared.stores, stores.account == userId, stores.sharing.scope.canEdit else { return nil }
+        return stores
+    }
+    private var hasTargets: Bool { service.goals != nil && stores?.fuel.goal != nil }
     @State private var showMealLog = false
     @State private var showMonthly = false
     @State private var editingLog: FoodLog? = nil
+    @State private var editNext: FoodLog?
     @State private var mealPopup: MealGroup? = nil
-    @State private var macroPopup: MacroInfo? = nil
+    @State private var macroPopup: Nutrient? = nil
     @State private var showShareSheet = false
 
-    @Namespace private var metricNS
-    @Namespace private var updatesNS
     private let cal = Calendar.current
 
     init(
@@ -47,50 +48,38 @@ struct NutritionDashboardView: View {
         }
     }
 
-    enum NutriMetric: String, CaseIterable, Identifiable {
-        case calories = "Calories"
-        case protein  = "Protein"
-        var id: String { rawValue }
-    }
-
-    enum UpdatesTab: String, CaseIterable, Identifiable {
-        case meals   = "Meals"
-        case insight = "Insight"
-        var id: String { rawValue }
-    }
-
     // MARK: - Body
 
     var body: some View {
-        ZStack {
-            backdrop
-
-            ScrollView {
-                VStack(spacing: 24) {
-                    dateHeader
-
-                    metricToggle
-
-                    heroNumber
-
-                    macroPages
-                        .padding(.horizontal, 20)
-
-                    dailyUpdates
-                        .padding(.horizontal, 20)
-                        .padding(.bottom, 120)
+        AtlasPage {
+            dayStrip
+            if failedDay == selectedDate { LoadRetry("Couldn’t load meals for this day.") { await loadDay() } }
+            if service.failed.contains(.goals) { LoadRetry("Couldn’t load nutrition goals.") { await initialLoad() } }
+            if hasDay && !dayLogs.isEmpty {
+                lead
+                mealsList
+                if hasTargets {
+                    nutrientList
+                    insightView
+                } else {
+                    LoggedNutrients(logs: dayLogs)
                 }
+            } else if !hasDay, isLoadingDay {
+                DotView(picture: .meals([], target: nil, protein: [], proteinTarget: nil, palette: Look.shared.palette)).frame(maxHeight: 120).accessibilityLabel("Loading meals")
+            } else if hasDay && failedDay != selectedDate {
+                EmptyPicture(picture: .meals([], target: nil, protein: [], proteinTarget: nil, palette: Look.shared.palette),
+                             sentence: cal.isDateInToday(selectedDate) ? "Nothing logged yet today." : "Nothing was logged on this day.", action: "Log a meal") { showMealLog = true }
             }
-            .scrollIndicators(.hidden)
-
-            topBar
-
-            if let group = mealPopup {
-                mealPopupOverlay(group)
-            }
-
-            if let info = macroPopup {
-                macroPopupOverlay(info)
+            if let stores { moreFood(stores) }
+        }
+        .navigationTitle("Food")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if showsCloseButton { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                if !showsCloseButton { Button("Share this day", systemImage: "square.and.arrow.up") { showShareSheet = true }.disabled(!hasDay || dayLogs.isEmpty) }
+                Button("Month", systemImage: "calendar") { showMonthly = true }
+                Button("Log a meal", systemImage: "plus") { showMealLog = true }
             }
         }
         .task {
@@ -103,7 +92,7 @@ struct NutritionDashboardView: View {
         }
         .fullScreenCover(isPresented: $showMonthly) {
             MonthlyNutritionView(userId: userId)
-                .presentationBackground(Theme.background)
+                .presentationBackground { AtlasRoom() }
         }
         .fullScreenCover(isPresented: $showShareSheet) {
             NutritionSnapshotPreviewSheet(
@@ -117,428 +106,144 @@ struct NutritionDashboardView: View {
                 fiber:        totals.fiber,
                 sugar:        totals.sugar,
                 sodium:       totals.sodium,
-                scoreValue:   dayLogs.isEmpty ? nil : blueprintScore.value,
-                scoreLabel:   dayLogs.isEmpty ? nil : blueprintScore.label,
-                scoreColor:   dayLogs.isEmpty ? nil : blueprintScore.color,
+                scoreValue:   dayLogs.isEmpty || !hasTargets ? nil : blueprintScore.value,
+                scoreLabel:   dayLogs.isEmpty || !hasTargets ? nil : blueprintScore.label,
+                scoreColor:   dayLogs.isEmpty || !hasTargets ? nil : blueprintScore.color,
                 statusPhrases: snapshotPhrases
             )
-            .presentationBackground(Color.black)
+            .presentationBackground { AtlasRoom() }
+        }
+        .sheet(isPresented: $insights, onDismiss: { Task { await initialLoad() } }) {
+            if let stores {
+                NavigationStack {
+                    FoodInsights(stores: stores).toolbar {
+                        ToolbarItem(placement: .cancellationAction) { Button("Close") { insights = false } }
+                    }
+                }
+            }
         }
         .sheet(isPresented: $showMealLog) {
-            MealLogSheet(userId: userId) {
+            MealLogSheet(userId: userId, targetDate: selectedDate) {
                 Task { await loadDay() }
             }
-            .presentationBackground(Theme.background)
+            .presentationBackground { AtlasRoom() }
         }
+        .sheet(item: $mealPopup, onDismiss: { if let next = editNext { editNext = nil; editingLog = next } }) { group in mealSheet(group) }
+        .sheet(item: $macroPopup) { info in nutrientSheet(info) }
         .sheet(item: $editingLog) { log in
             MealEditSheet(log: log, userId: userId) {
-                Task { await loadDay() }
+                Task { await initialLoad() }
             }
-            .presentationBackground(Theme.background)
+            .presentationBackground { AtlasRoom() }
         }
     }
 
-    // MARK: - Backdrop (the blue gradient, fading into the dark app)
+    // MARK: - The day
 
-    private var backdrop: some View {
-        ZStack {
-            Color.black.ignoresSafeArea()
-            LinearGradient(
-                colors: [
-                    Color(hex: "2E7DFF"),
-                    Color(hex: "1E5FE0").opacity(0.65),
-                    Color(hex: "0B1E45").opacity(0.4),
-                    Color.black
-                ],
-                startPoint: .top, endPoint: .bottom
-            )
-            .ignoresSafeArea()
-            // soft top glow
-            RadialGradient(
-                colors: [Color(hex: "8FC0FF").opacity(0.45), .clear],
-                center: .init(x: 0.5, y: 0.0), startRadius: 4, endRadius: 320
-            )
-            .ignoresSafeArea()
-        }
-    }
-
-    // MARK: - Top buttons
-
-    private var topBar: some View {
-        VStack {
-            HStack {
-                if showsCloseButton {
-                    Button { dismiss() } label: {
-                        Image(systemName: "xmark")
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(.white)
-                            .frame(width: 40, height: 40)
-                            .contentShape(Circle())
-                            .glassEffect(.regular.interactive(), in: Circle())
-                    }
-                    .buttonStyle(.plain)
-                } else {
-                    // Snapshot / share button (main Nutrition tab only)
-                    Button {
-                        showShareSheet = true
-                    } label: {
-                        Image(systemName: "square.and.arrow.up")
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundStyle(.white)
-                            .frame(width: 40, height: 40)
-                            .contentShape(Circle())
-                            .glassEffect(.regular.interactive(), in: Circle())
-                    }
-                    .buttonStyle(.plain)
-                }
-
-                Spacer()
-
-                // Calendar → opens the standalone Monthly view
-                Button { showMonthly = true } label: {
-                    Image(systemName: "calendar")
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .frame(width: 40, height: 40)
-                        .contentShape(Circle())
-                        .glassEffect(.regular.interactive(), in: Circle())
-                }
-                .buttonStyle(.plain)
-            }
-            .padding(.horizontal, 20)
-            .padding(.top, 6)
-            Spacer()
-        }
-    }
-
-    // MARK: - Date Header (arced week strip)
-
-    private var dateHeader: some View {
-        HStack(alignment: .center, spacing: 0) {
-            ForEach(-2...2, id: \.self) { offset in
+    private var dayStrip: some View {
+        HStack(spacing: 0) {
+            ForEach(-3...3, id: \.self) { offset in
                 let date = cal.date(byAdding: .day, value: offset, to: selectedDate) ?? selectedDate
-                dateCell(date, offset: offset)
-                    .frame(maxWidth: .infinity)
+                dateCell(date, isSelected: offset == 0).frame(maxWidth: .infinity)
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.top, 50)
         .contentShape(Rectangle())
-        // Swipe horizontally to move day-to-day; pull down to open the month view.
-        .highPriorityGesture(
-            DragGesture(minimumDistance: 20)
-                .onEnded { v in
-                    let dx = v.translation.width, dy = v.translation.height
-                    if abs(dy) > abs(dx) {
-                        if dy > 28 { showMonthly = true }
-                    } else if dx < -30 { shiftDay(1) }
-                    else if dx > 30 { shiftDay(-1) }
-                }
-        )
+        // Swipe sideways to change the day.
+        .highPriorityGesture(DragGesture(minimumDistance: 24).onEnded { drag in
+            guard abs(drag.translation.width) > max(30, abs(drag.translation.height)) else { return }
+            shiftDay(drag.translation.width < 0 ? 1 : -1)
+        })
     }
 
-    private func dateCell(_ date: Date, offset: Int) -> some View {
-        let isSelected = offset == 0
-        let dist = abs(offset)
-        let isFuture = cal.startOfDay(for: date) > cal.startOfDay(for: Date())
-        let opacity = isFuture ? 0.3 : (isSelected ? 1.0 : (dist == 1 ? 0.7 : 0.45))
-        return Button {
-            withAnimation(.spring(duration: 0.35)) { selectedDate = cal.startOfDay(for: date) }
-            Haptics.selection()
-        } label: {
-            VStack(spacing: 4) {
-                Text(weekdayShort(date))
-                    .font(Theme.Font.rounded(13, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.85))
-                Text(dayNum(date))
-                    .font(.system(size: isSelected ? 30 : 20,
-                                  weight: isSelected ? .bold : .semibold, design: .rounded))
-                    .foregroundStyle(.white)
-                Circle()
-                    .fill(.white)
-                    .frame(width: 5, height: 5)
-                    .opacity(isSelected ? 1 : 0)
+    private func dateCell(_ date: Date, isSelected: Bool) -> some View {
+        let isFuture = cal.startOfDay(for: date) > cal.startOfDay(for: .now)
+        return Button { select(date) } label: {
+            VStack(spacing: 2) {
+                Text(date, format: .dateTime.weekday(.narrow)).font(.footnote).foregroundStyle(AtlasDesign.Ink.secondary)
+                Text(date, format: .dateTime.day()).font(isSelected ? .title2.weight(.semibold) : .body).monospacedDigit()
+                Capsule().fill(isSelected ? AtlasDesign.Ink.primary : .clear).frame(width: 18, height: 3)
             }
-            .opacity(opacity)
+            .frame(maxWidth: .infinity, minHeight: 56)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressStyle())
+        .accessibilityLabel(date.formatted(date: .complete, time: .omitted))
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
         .disabled(isFuture)
     }
 
-    private func shiftDay(_ delta: Int) {
-        guard let d = cal.date(byAdding: .day, value: delta, to: selectedDate) else { return }
-        if cal.startOfDay(for: d) > cal.startOfDay(for: Date()) { return }   // no future
-        withAnimation(.spring(duration: 0.35)) { selectedDate = cal.startOfDay(for: d) }
+    private func shiftDay(_ delta: Int) { if let date = cal.date(byAdding: .day, value: delta, to: selectedDate) { select(date) } }
+
+    private func select(_ date: Date) {
+        let day = cal.startOfDay(for: date)
+        guard day <= cal.startOfDay(for: .now), day != selectedDate else { return }
+        withAnimation(.smooth(duration: 0.25)) { selectedDate = day }
         Haptics.selection()
     }
 
-    // MARK: - Metric Toggle (sliding pill via matchedGeometryEffect)
-
-    private var metricToggle: some View {
-        HStack(spacing: 4) {
-            ForEach(NutriMetric.allCases) { m in
-                let on = metric == m
-                Button {
-                    withAnimation(.snappy(duration: 0.25)) { metric = m }
-                    Haptics.selection()
-                } label: {
-                    Text(m.rawValue)
-                        .font(Theme.Font.rounded(15, weight: .semibold))
-                        .foregroundStyle(on ? Color(hex: "1E5FE0") : .white.opacity(0.85))
-                        .padding(.horizontal, 20)
-                        .padding(.vertical, 9)
-                        .background {
-                            if on {
-                                Capsule().fill(.white)
-                                    .matchedGeometryEffect(id: "metricPill", in: metricNS)
-                            }
-                        }
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-            }
-        }
-        .padding(4)
-        .glassEffect(.regular, in: Capsule())
+    @ViewBuilder private var lead: some View {
+        let kcal = stores?.fuel.goal?.kcal ?? (hasTargets ? service.goals?.daily_calorie_target : nil)
+        let protein = stores?.fuel.goal?.proteinG ?? (hasTargets ? service.goals?.daily_protein_target_g : nil), groups = mealGroups
+        PageLead(picture: .meals(groups.map(\.calories), target: kcal, protein: groups.map(\.protein), proteinTarget: protein, palette: Look.shared.palette),
+                 meaning: "The upper rows are energy, the lower ones protein. Each meal is a block",
+                 figure: Words.whole(Double(totals.calories)), note: kcal.map { "of \(Words.whole(Double($0))) kcal" } ?? "kcal", sentence: left(kcal: kcal, protein: protein), tallest: 120)
     }
 
-    // MARK: - Hero Number
+    private func left(kcal: Int?, protein: Int?) -> String? {
+        guard let kcal else { return nil }
+        let energy = kcal - totals.calories, grams = protein.map { $0 - Int(totals.protein.rounded()) } ?? 0
+        guard cal.isDateInToday(selectedDate) else { return "\(Int(totals.protein.rounded())) g of protein." }
+        let more = grams > 0 ? "\(grams) g of protein to go" : "protein reached"
+        return energy >= 0 ? "\(Words.whole(Double(energy))) kcal left, \(more)." : "\(Words.whole(Double(-energy))) kcal over your target, \(more)."
+    }
+
+    @ViewBuilder private func moreFood(_ stores: AthleteStores) -> some View {
+        Button { insights = true } label: {
+            AtlasRow("Food and training", detail: stores.fuel.goal == nil && !service.failed.contains(.goals) ? "Trends, weight and drinks, and where you set your targets" : "Trends, targets, weight and drinks", opens: true)
+        }
+        .buttonStyle(PressStyle())
+    }
 
     private var totals: MacroTotals { MacroTotals(dayLogs) }
 
-    private var heroNumber: some View {
-        let goalsCal = service.goals?.daily_calorie_target ?? 2200
-        let goalsPro = service.goals?.daily_protein_target_g ?? 160
-        let value = metric == .calories ? totals.calories : Int(totals.protein.rounded())
-        let goal  = metric == .calories ? goalsCal : goalsPro
-        let unit  = metric == .calories ? "Calories" : "Protein (g)"
-        return VStack(spacing: 2) {
-            Text("\(value)")
-                .font(.system(size: 92, weight: .bold, design: .rounded))
-                .foregroundStyle(.white)
-                .contentTransition(.numericText())
-                .animation(.snappy, value: value)
-                .shadow(color: Color(hex: "8FC0FF").opacity(0.5), radius: 24)
-                .background(
-                    Circle().fill(Color(hex: "8FC0FF").opacity(0.18)).blur(radius: 60)
-                        .frame(width: 240, height: 240)
-                )
-            Text(unit)
-                .font(Theme.Font.rounded(15, weight: .medium))
-                .foregroundStyle(.white.opacity(0.75))
-            Text("of \(goal) \(metric == .calories ? "kcal" : "g") goal")
-                .font(Theme.Font.micro)
-                .foregroundStyle(.white.opacity(0.5))
+    // MARK: - Nutrients
 
-            // reserved status slot — keeps layout steady while a day loads
-            ZStack {
-                if isLoadingDay {
-                    ProgressView()
-                        .tint(.white)
-                        .scaleEffect(0.7)
+    private var nutrientList: some View {
+        AtlasSection("Nutrients") {
+            VStack(spacing: 0) {
+                ForEach(nutrients) { one in
+                    Button { macroPopup = one } label: { AtlasRow(one.title, detail: one.message, value: "\(one.value) of \(one.limit) \(one.unit)", opens: true) { GoalBar(share: one.share, role: one.role) } }.buttonStyle(PressStyle())
                 }
             }
-            .frame(height: 18)
-            .padding(.top, 4)
-        }
-        .frame(maxWidth: .infinity)
-    }
-
-    // MARK: - Macro Pages (swipeable glass cards)
-
-    private var macroPages: some View {
-        VStack(spacing: 10) {
-            TabView(selection: $macroPage) {
-                macroRow(macroGramCards).tag(0)
-                macroRow(microCards).tag(1)
-            }
-            .tabViewStyle(.page(indexDisplayMode: .never))
-            .frame(height: 108)
-
-            HStack(spacing: 6) {
-                ForEach(0..<2, id: \.self) { i in
-                    Capsule()
-                        .fill(.white.opacity(i == macroPage ? 0.95 : 0.3))
-                        .frame(width: i == macroPage ? 16 : 6, height: 6)
-                }
-            }
-            .animation(.snappy, value: macroPage)
         }
     }
 
-    private func macroRow(_ cards: [MacroCardData]) -> some View {
-        HStack(spacing: 10) {
-            ForEach(cards) { card in
-                Button {
-                    if let info = card.info {
-                        withAnimation(.spring(duration: 0.3)) { macroPopup = info }
-                        Haptics.selection()
-                    }
-                } label: {
-                    VStack(spacing: 8) {
-                        Text(card.label)
-                            .font(Theme.Font.rounded(13, weight: .medium))
-                            .foregroundStyle(.white.opacity(0.7))
-                        Text(card.value)
-                            .font(Theme.Font.rounded(24, weight: .bold))
-                            .foregroundStyle(.white)
-                            .minimumScaleFactor(0.6)
-                            .lineLimit(1)
-                        // proper progress bar: full track + fill, inset from the edges
-                        GeometryReader { geo in
-                            ZStack(alignment: .leading) {
-                                Capsule().fill(.white.opacity(0.14))
-                                    .frame(height: 5)
-                                Capsule().fill(card.color)
-                                    .frame(width: geo.size.width * min(1, max(0.04, card.fraction)), height: 5)
-                                    .animation(.snappy, value: card.fraction)
-                            }
-                        }
-                        .frame(height: 5)
-                        .padding(.horizontal, 16)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 18)
-                    .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-                    // status dot — top-right, like the recording indicator
-                    .overlay(alignment: .topTrailing) {
-                        Circle()
-                            .fill(card.dot)
-                            .frame(width: 9, height: 9)
-                            .shadow(color: card.dot.opacity(0.7), radius: 3)
-                            .padding(10)
-                            .opacity(card.dot == .clear ? 0 : 1)
-                    }
-                }
-                .buttonStyle(.plain)
-            }
-        }
-        .padding(.horizontal, 2)
-    }
-
-    private var macroGramCards: [MacroCardData] {
-        let proTarget = Double(service.goals?.daily_protein_target_g ?? 160)
-        let carbTarget = Double(goalCalTarget) * 0.45 / 4
-        let fatCap = Double(goalCalTarget) * 0.30 / 9
+    private var nutrients: [Nutrient] {
+        guard let goal = stores?.fuel.goal else { return [] }
         return [
-            reachCard(label: "Protein", value: totals.protein, target: proTarget, unit: "g",
-                      color: Theme.metricProtein),
-            reachCard(label: "Carbs", value: totals.carbs, target: carbTarget, unit: "g",
-                      color: Theme.metricCarbs),
-            capCard(label: "Fat", value: totals.fat, cap: fatCap, unit: "g",
-                    color: Theme.metricFat)
+            Nutrient(title: "Protein", amount: totals.protein, target: Double(goal.proteinG), role: .protein),
+            Nutrient(title: "Carbs", amount: totals.carbs, target: Double(goal.carbsG), role: .energy),
+            Nutrient(title: "Fat", amount: totals.fat, target: Double(goal.fatG), role: .energy, isLimit: true),
+            Nutrient(title: "Fiber", amount: totals.fiber, target: Double(service.goals?.daily_fiber_target_g ?? 30), role: .training),
+            Nutrient(title: "Sugar", amount: totals.sugar, target: 50, role: .energy, isLimit: true),
+            Nutrient(title: "Sodium", amount: totals.sodium, target: 2300, role: .energy, isLimit: true, unit: "mg"),
         ]
     }
 
-    private var microCards: [MacroCardData] {
-        let fiberTarget = Double(service.goals?.daily_fiber_target_g ?? 30)
-        return [
-            reachCard(label: "Fiber", value: totals.fiber, target: fiberTarget, unit: "g",
-                      color: Theme.metricSleep),
-            capCard(label: "Sugar", value: totals.sugar, cap: 50, unit: "g",
-                    color: Theme.readinessRed),
-            capCard(label: "Sodium", value: totals.sodium, cap: 2300, unit: "mg",
-                    color: Theme.readinessYellow)
-        ]
-    }
-
-    // "Reach" macros (Protein, Carbs, Fiber): hitting the target is the goal.
-    private func reachCard(label: String, value: Double, target: Double, unit: String, color: Color) -> MacroCardData {
-        let frac = target > 0 ? value / target : 0
-        let v = Int(value.rounded()), t = Int(target.rounded())
-        let dot: Color
-        let msg: String
-        if value <= 0 {
-            dot = Theme.readinessRed
-            msg = "Aim for about **\(t)\(unit)** of **\(label)** today. You haven't logged any yet."
-        } else if frac < 0.85 {
-            dot = Theme.readinessYellow
-            msg = "You're at **\(v)\(unit)** of your **\(t)\(unit)** **\(label)** goal. About **\(max(0, t - v))\(unit)** to go."
-        } else {
-            dot = Theme.readinessGreen
-            msg = "Nice, **\(v)\(unit)** of **\(label)** hits your **\(t)\(unit)** goal. You're set here."
-        }
-        return MacroCardData(label: label, value: "\(v)\(unit)", color: color, fraction: frac,
-                             dot: dot, info: MacroInfo(title: label, message: msg, dot: dot))
-    }
-
-    // "Cap" macros (Fat, Sugar, Sodium): staying under the limit is the goal.
-    private func capCard(label: String, value: Double, cap: Double, unit: String, color: Color) -> MacroCardData {
-        let frac = cap > 0 ? value / cap : 0
-        let v = Int(value.rounded()), c = Int(cap.rounded())
-        let dot: Color
-        let msg: String
-        if frac <= 1.0 {
-            dot = Theme.readinessGreen
-            msg = "**\(v)\(unit)** of **\(label)**, comfortably under your **\(c)\(unit)** limit. Keep it up."
-        } else if frac <= 1.3 {
-            dot = Theme.readinessYellow
-            msg = "**\(v)\(unit)** of **\(label)**, a little over the **\(c)\(unit)** mark. Ease off on the next meal."
-        } else {
-            dot = Theme.readinessRed
-            msg = "**\(v)\(unit)** of **\(label)** is well past the **\(c)\(unit)** limit. Keep the rest of the day light on it."
-        }
-        return MacroCardData(label: label, value: "\(v)\(unit)", color: color, fraction: frac,
-                             dot: dot, info: MacroInfo(title: label, message: msg, dot: dot))
-    }
-
-    // MARK: - Daily Updates
-
-    private var dailyUpdates: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .center) {
-                Text("Daily Updates")
-                    .font(Theme.Font.rounded(22, weight: .bold))
-                    .foregroundStyle(.white)
-
-                Spacer()
-
-                // Prominent log button — bigger, labelled, blue-tinted
-                Button { showMealLog = true } label: {
-                    HStack(spacing: 8) {
-                        Image(systemName: "plus.circle.fill")
-                            .font(.system(size: 17, weight: .semibold))
-                        Text("Log Meal")
-                            .font(Theme.Font.rounded(15, weight: .bold))
-                    }
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 18)
-                    .frame(height: 46)
-                    .background(Color(hex: "2E7DFF").opacity(0.30), in: Capsule())
-                    .glassEffect(.regular.interactive(), in: Capsule())
-                }
-                .buttonStyle(.plain)
-            }
-
-            HStack(spacing: 4) {
-                ForEach(UpdatesTab.allCases) { tab in
-                    let on = updatesTab == tab
-                    Button {
-                        withAnimation(.snappy(duration: 0.25)) { updatesTab = tab }
-                        Haptics.selection()
-                    } label: {
-                        Text(tab.rawValue)
-                            .font(Theme.Font.rounded(15, weight: .semibold))
-                            .foregroundStyle(on ? Color(hex: "1E5FE0") : .white.opacity(0.8))
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 10)
-                            .background {
-                                if on {
-                                    Capsule().fill(.white)
-                                        .matchedGeometryEffect(id: "updatesPill", in: updatesNS)
-                                }
-                            }
-                            .contentShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
+    private func nutrientSheet(_ one: Nutrient) -> some View {
+        let from = macroContributions(for: one.title)
+        return AtlasSheet(one.title) {
+            PageLead(picture: .bar(one.share, one.role, dots: 28, rows: 4, palette: Look.shared.palette), meaning: one.message, figure: "\(one.value) \(one.unit)", note: "of \(one.limit) \(one.unit)", sentence: one.message + ".", tallest: 80)
+            if !from.rows.isEmpty {
+                AtlasSection("Where it came from") {
+                    VStack(spacing: 0) { ForEach(from.rows, id: \.id) { AtlasRow($0.description, value: formatContribution($0.value, macro: one.title)) } }
+                    if from.more > 0 { Text("And \(from.more) more with smaller amounts.").font(.footnote).foregroundStyle(AtlasDesign.Ink.secondary) }
                 }
             }
-            .padding(4)
-            .glassEffect(.regular, in: Capsule())
-
-            if updatesTab == .meals { mealsList } else { insightView }
         }
+        .presentationDetents([.medium, .large])
     }
+
+    // MARK: - Meals
 
     private var sortedLogs: [FoodLog] {
         dayLogs.sorted { ($0.loggedAtDate ?? .distantPast) < ($1.loggedAtDate ?? .distantPast) }
@@ -558,282 +263,35 @@ struct NutritionDashboardView: View {
     }
 
     private var mealsList: some View {
-        VStack(spacing: 0) {
-            if mealGroups.isEmpty {
-                mealsEmptyCTA
-            } else {
-                ForEach(Array(mealGroups.enumerated()), id: \.element.id) { idx, group in
-                    timelineRow(group, isLast: idx == mealGroups.count - 1)
-                }
-            }
-        }
-    }
-
-    // Large, inviting log-a-meal CTA shown when no meals are logged
-    private var mealsEmptyCTA: some View {
-        Button { showMealLog = true } label: {
-            VStack(spacing: 16) {
-                ZStack {
-                    Circle()
-                        .fill(Color(hex: "2E7DFF").opacity(0.18))
-                        .frame(width: 72, height: 72)
-                    Image(systemName: "fork.knife")
-                        .font(.system(size: 28, weight: .light))
-                        .foregroundStyle(.white.opacity(0.85))
-                }
-                VStack(spacing: 6) {
-                    Text("Log a Meal")
-                        .font(Theme.Font.rounded(20, weight: .bold))
-                        .foregroundStyle(.white)
-                    Text("Track what you eat — breakfast,\nlunch, dinner or snacks")
-                        .font(Theme.Font.callout)
-                        .foregroundStyle(.white.opacity(0.55))
-                        .multilineTextAlignment(.center)
-                }
-                HStack(spacing: 6) {
-                    Image(systemName: "plus.circle.fill")
-                        .font(.system(size: 13))
-                    Text("Tap to add")
-                        .font(Theme.Font.rounded(13, weight: .semibold))
-                }
-                .foregroundStyle(Color(hex: "8FC0FF"))
-                .padding(.top, 2)
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 40)
-            .padding(.horizontal, 16)
-            .glassEffect(.regular.interactive(), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        }
-        .buttonStyle(.plain)
-    }
-
-    private func timelineRow(_ group: MealGroup, isLast: Bool) -> some View {
-        HStack(alignment: .top, spacing: 10) {
-            Text(hourLabel(group.date))
-                .font(Theme.Font.rounded(14, weight: .bold))
-                .foregroundStyle(.white)
-                .lineLimit(1)
-                .frame(width: 46, alignment: .trailing)
-                .padding(.top, 16)
-
+        AtlasSection("Meals") {
             VStack(spacing: 0) {
-                Circle()
-                    .fill(Color(hex: "8FC0FF"))
-                    .frame(width: 9, height: 9)
-                    .padding(.top, 17)
-                if !isLast {
-                    Rectangle()
-                        .fill(.white.opacity(0.18))
-                        .frame(width: 2)
-                        .frame(maxHeight: .infinity)
+                ForEach(mealGroups) { group in
+                    Button { mealPopup = group } label: {
+                        AtlasRow(group.label, detail: ([group.date.map(Words.time)] + [group.logs.map(\.description).formatted(.list(type: .and, width: .narrow))]).compactMap(\.self).joined(separator: ", "), value: "\(Words.whole(Double(group.calories))) kcal", opens: true)
+                    }
+                    .buttonStyle(PressStyle())
                 }
             }
-            .frame(width: 12)
-
-            // Meal card — tap or long-press opens the detail popup
-            Button { withAnimation(.spring(duration: 0.3)) { mealPopup = group } } label: {
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack(alignment: .firstTextBaseline) {
-                        Text(group.label)
-                            .font(Theme.Font.rounded(15, weight: .bold))
-                            .foregroundStyle(.white)
-                        Spacer()
-                        Text("\(group.calories)")
-                            .font(Theme.Font.rounded(16, weight: .bold))
-                            .foregroundStyle(.white)
-                        Text("kcal")
-                            .font(Theme.Font.micro)
-                            .foregroundStyle(.white.opacity(0.5))
-                    }
-                    // macros line
-                    HStack(spacing: 10) {
-                        macroTag("P", group.protein, Theme.metricProtein)
-                        macroTag("C", group.carbs, Theme.metricCarbs)
-                        macroTag("F", group.fat, Theme.metricFat)
-                        Spacer()
-                        Text("\(group.logs.count) item\(group.logs.count == 1 ? "" : "s")")
-                            .font(Theme.Font.micro)
-                            .foregroundStyle(.white.opacity(0.45))
-                    }
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 12)
-                .frame(maxWidth: .infinity)
-                .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-            }
-            .buttonStyle(.plain)
-            .onLongPressGesture(minimumDuration: 0.3) {
-                Haptics.medium()
-                withAnimation(.spring(duration: 0.3)) { mealPopup = group }
-            }
-            .padding(.bottom, isLast ? 0 : 10)
-        }
+        } more: { Button("Log a meal") { showMealLog = true } }
     }
 
-    private func macroTag(_ letter: String, _ grams: Double, _ color: Color) -> some View {
-        HStack(spacing: 3) {
-            Circle().fill(color).frame(width: 6, height: 6)
-            Text("\(Int(grams.rounded()))\(letter)")
-                .font(Theme.Font.rounded(12, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.85))
-        }
-    }
-
-    private func hourLabel(_ date: Date?) -> String {
-        guard let d = date else { return "--" }
-        let f = DateFormatter.cached("ha")
-        return f.string(from: d).lowercased()
-    }
-
-    // MARK: Meal detail popup (liquid glass)
-
-    private func mealPopupOverlay(_ group: MealGroup) -> some View {
-        ZStack {
-            Color.black.opacity(0.55)
-                .ignoresSafeArea()
-                .onTapGesture { withAnimation(.spring(duration: 0.3)) { mealPopup = nil } }
-
-            VStack(alignment: .leading, spacing: 16) {
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(group.label)
-                            .font(Theme.Font.rounded(20, weight: .bold))
-                            .foregroundStyle(.white)
-                        if let d = group.date {
-                            Text(d, format: .dateTime.hour().minute())
-                                .font(Theme.Font.micro)
-                                .foregroundStyle(.white.opacity(0.55))
-                        }
-                    }
-                    Spacer()
-                    Button { withAnimation(.spring(duration: 0.3)) { mealPopup = nil } } label: {
-                        Image(systemName: "xmark")
-                            .font(.system(size: 13, weight: .bold))
-                            .foregroundStyle(.white)
-                            .frame(width: 32, height: 32)
-                            .glassEffect(.regular.interactive(), in: Circle())
-                    }
-                    .buttonStyle(.plain)
-                }
-
-                // Natural-language summary
-                Text(mealNarrative(group))
-                    .font(Theme.Font.rounded(16, weight: .regular))
-                    .foregroundStyle(.white.opacity(0.92))
-                    .lineSpacing(4)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                // Macro chips
-                HStack(spacing: 8) {
-                    popupMacro("\(group.calories)", "kcal", .white)
-                    popupMacro("\(Int(group.protein.rounded()))g", "protein", Theme.metricProtein)
-                    popupMacro("\(Int(group.carbs.rounded()))g", "carbs", Theme.metricCarbs)
-                    popupMacro("\(Int(group.fat.rounded()))g", "fat", Theme.metricFat)
-                }
-
-                Divider().overlay(.white.opacity(0.12))
-
-                // Items (tap to edit)
-                VStack(spacing: 8) {
+    private func mealSheet(_ group: MealGroup) -> some View {
+        AtlasSheet(group.label, subtitle: group.date.map(Words.time)) {
+            Facts([.init("Energy", "\(Words.whole(Double(group.calories))) kcal"), .init("Protein", "\(Int(group.protein.rounded())) g"), .init("Carbs", "\(Int(group.carbs.rounded())) g"), .init("Fat", "\(Int(group.fat.rounded())) g")])
+            AtlasSection("What you had") {
+                VStack(spacing: 0) {
                     ForEach(group.logs) { log in
                         Button {
-                            withAnimation(.spring(duration: 0.3)) { mealPopup = nil }
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { editingLog = log }
-                        } label: {
-                            HStack {
-                                Text(log.description)
-                                    .font(Theme.Font.rounded(14, weight: .semibold))
-                                    .foregroundStyle(.white)
-                                    .lineLimit(1)
-                                Spacer()
-                                if let c = log.calories {
-                                    Text("\(c) kcal")
-                                        .font(Theme.Font.micro)
-                                        .foregroundStyle(.white.opacity(0.55))
-                                }
-                                Image(systemName: "pencil")
-                                    .font(.system(size: 11, weight: .semibold))
-                                    .foregroundStyle(.white.opacity(0.4))
-                            }
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 10)
-                            .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        }
-                        .buttonStyle(.plain)
+                            editNext = log
+                            mealPopup = nil
+                        } label: { AtlasRow(log.description, detail: "Tap to edit", value: log.calories.map { "\(Words.whole(Double($0))) kcal" }, opens: true) }
+                        .buttonStyle(PressStyle())
+                        if let stores { ThreadButton(stores: stores, owner: userId, anchor: .meal(log.id)) }
                     }
                 }
             }
-            .padding(20)
-            .frame(maxWidth: 360)
-            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
-            .padding(.horizontal, 24)
-            .transition(.scale(scale: 0.92).combined(with: .opacity))
         }
-    }
-
-    // MARK: Macro info popup (tap a macro pill)
-
-    private func macroPopupOverlay(_ info: MacroInfo) -> some View {
-        ZStack {
-            Color.black.opacity(0.55)
-                .ignoresSafeArea()
-                .onTapGesture { withAnimation(.spring(duration: 0.3)) { macroPopup = nil } }
-
-            VStack(alignment: .leading, spacing: 14) {
-                HStack(spacing: 10) {
-                    Circle().fill(info.dot).frame(width: 11, height: 11)
-                        .shadow(color: info.dot.opacity(0.7), radius: 3)
-                    Text(info.title)
-                        .font(Theme.Font.rounded(20, weight: .bold))
-                        .foregroundStyle(.white)
-                    Spacer()
-                    Button { withAnimation(.spring(duration: 0.3)) { macroPopup = nil } } label: {
-                        Image(systemName: "xmark")
-                            .font(.system(size: 13, weight: .bold))
-                            .foregroundStyle(.white)
-                            .frame(width: 32, height: 32)
-                            .glassEffect(.regular.interactive(), in: Circle())
-                    }
-                    .buttonStyle(.plain)
-                }
-
-                Text((try? AttributedString(markdown: info.message)) ?? AttributedString(info.message))
-                    .font(Theme.Font.rounded(16, weight: .regular))
-                    .foregroundStyle(.white.opacity(0.92))
-                    .lineSpacing(4)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                let contributions = macroContributions(for: info.title)
-                if !contributions.rows.isEmpty {
-                    Divider().overlay(.white.opacity(0.16))
-                    VStack(spacing: 7) {
-                        ForEach(contributions.rows, id: \.id) { row in
-                            HStack(spacing: 10) {
-                                Text(row.description)
-                                    .font(.system(size: 12, weight: .medium))
-                                    .foregroundStyle(.white.opacity(0.9))
-                                    .lineLimit(1)
-                                Spacer()
-                                Text(formatContribution(row.value, macro: info.title))
-                                    .font(.system(size: 12, weight: .semibold))
-                                    .foregroundStyle(info.dot)
-                            }
-                        }
-                        if contributions.more > 0 {
-                            Text("+\(contributions.more) more")
-                                .font(.system(size: 11, weight: .medium))
-                                .foregroundStyle(.white.opacity(0.55))
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                    }
-                }
-            }
-            .padding(20)
-            .frame(maxWidth: 340)
-            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
-            .padding(.horizontal, 24)
-            .transition(.scale(scale: 0.92).combined(with: .opacity))
-        }
+        .presentationDetents([.medium, .large])
     }
 
     private func macroContributions(for macro: String) -> (rows: [(id: UUID, description: String, value: Double)], more: Int) {
@@ -857,30 +315,6 @@ struct NutritionDashboardView: View {
     private func formatContribution(_ value: Double, macro: String) -> String {
         if macro == "Sodium" { return "\(Int(value.rounded()).formatted()) mg" }
         return value >= 10 ? "\(Int(value.rounded())) g" : String(format: "%.1f g", value)
-    }
-
-    private func popupMacro(_ value: String, _ label: String, _ color: Color) -> some View {
-        VStack(spacing: 1) {
-            Text(value).font(Theme.Font.rounded(15, weight: .bold)).foregroundStyle(color)
-            Text(label).font(.system(size: 9, weight: .medium)).foregroundStyle(.white.opacity(0.5))
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 8)
-        .background(color.opacity(0.12), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-    }
-
-    /// "You had **Rice**, **Whole milk**, and **Idli with sambar**."
-    private func mealNarrative(_ group: MealGroup) -> AttributedString {
-        let names = group.logs.map { "**\($0.description)**" }
-        let joined: String
-        switch names.count {
-        case 0:  joined = ""
-        case 1:  joined = names[0]
-        case 2:  joined = "\(names[0]) and \(names[1])"
-        default: joined = names.dropLast().joined(separator: ", ") + ", and " + names.last!
-        }
-        let md = joined.isEmpty ? "Nothing recorded." : "You had \(joined)."
-        return (try? AttributedString(markdown: md)) ?? AttributedString(md)
     }
 
     // MARK: Insight — score, status phrases, and rotating guidance
@@ -907,11 +341,7 @@ struct NutritionDashboardView: View {
     private var insightSeed: Int {
         (cal.ordinality(of: .day, in: .year, for: selectedDate) ?? 1) + dayLogs.count
     }
-    private var okWord: String {
-        ["Dialed", "Solid", "On point", "Nailed", "Locked in"][insightSeed % 5]
-    }
-
-    // MARK: Status phrases (why the rating is what it is)
+    // MARK: Why the score is what it is
 
     private struct StatusPhrase: Identifiable {
         let id = UUID(); let text: String; let color: Color
@@ -921,62 +351,28 @@ struct NutritionDashboardView: View {
         let t = totals
         var out: [StatusPhrase] = []
 
-        // Calories
         if t.calories < goalCalFloor {
-            out.append(.init(text: "Low on Calories",
-                             color: t.calories < goalCalFloor - 300 ? Theme.readinessRed : Theme.readinessYellow))
+            out.append(.init(text: "Less energy than your target", color: Theme.readinessYellow))
         } else if t.calories > goalCalTarget + 200 {
-            out.append(.init(text: "High on Calories", color: Theme.readinessRed))
+            out.append(.init(text: "More energy than your target", color: Theme.readinessRed))
         } else {
-            out.append(.init(text: "\(okWord) on Calories", color: Theme.readinessGreen))
+            out.append(.init(text: "Energy on target", color: Theme.readinessGreen))
         }
-
-        // Protein
-        if Double(t.protein) < Double(goalProtein) * 0.85 {
-            out.append(.init(text: "Low on Protein",
-                             color: Double(t.protein) < Double(goalProtein) * 0.6 ? Theme.readinessRed : Theme.readinessYellow))
-        } else {
-            out.append(.init(text: "\(okWord) on Protein", color: Theme.readinessGreen))
-        }
-
-        // Fiber
-        if t.fiber < Double(goalFiber) * 0.6 {
-            out.append(.init(text: "Low on Fiber", color: Theme.readinessYellow))
-        } else {
-            out.append(.init(text: "\(okWord) on Fiber", color: Theme.readinessGreen))
-        }
+        out.append(Double(t.protein) < Double(goalProtein) * 0.85 ? .init(text: "Protein below target", color: Theme.readinessYellow) : .init(text: "Protein reached", color: Theme.readinessGreen))
+        out.append(t.fiber < Double(goalFiber) * 0.6 ? .init(text: "Little fiber", color: Theme.readinessYellow) : .init(text: "Enough fiber", color: Theme.readinessGreen))
         return out
     }
 
-    @ViewBuilder
     private var insightView: some View {
-        if dayLogs.isEmpty {
-            emptyCard(icon: "sparkles", text: "Log meals to unlock your insight")
-        } else {
-            VStack(spacing: 12) {
-                insightScoreCard
-                insightGuidancePill
+        AtlasSection("How the day looks") {
+            HStack(alignment: .center, spacing: 16) {
+                Figure(value: "\(blueprintScore.value)", note: "of 100, \(blueprintScore.label.lowercased())", isSmall: true)
+                Spacer(minLength: 0)
+                GoalBar(share: Double(blueprintScore.value) / 100, role: .energy)
             }
+            Text(statusPhrases.enumerated().map { $0 == 0 ? $1.text : $1.text.lowercasedFirst }.formatted(.list(type: .and)) + ".").font(.subheadline).foregroundStyle(AtlasDesign.Ink.secondary)
+            Text(insightGuidance).fixedSize(horizontal: false, vertical: true)
         }
-    }
-
-    // Rich, rotating guidance shown as a clean text pill below the rating.
-    private var insightGuidancePill: some View {
-        HStack(alignment: .top, spacing: 10) {
-            Image(systemName: "sparkles")
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(Color(hex: "8FC0FF"))
-                .padding(.top, 2)
-            Text(insightGuidance)
-                .font(Theme.Font.rounded(16, weight: .regular))
-                .foregroundStyle(.white.opacity(0.92))
-                .lineSpacing(4)
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 
     private var insightGuidance: AttributedString {
@@ -984,78 +380,15 @@ struct NutritionDashboardView: View {
         return (try? AttributedString(markdown: md)) ?? AttributedString(md)
     }
 
-    /// Natural, day-varying guidance. Bolds macros + numbers. No colons or dashes.
+    /// The one thing that would help most for the rest of the day, with foods that change from day to day.
     private func guidanceMarkdown() -> String {
-        let t = totals
-        let proGap   = goalProtein - Int(t.protein.rounded())
-        let calGap   = goalCalTarget - t.calories
-        let fiberGap = goalFiber - Int(t.fiber.rounded())
-        let pick = { (xs: [String]) -> String in xs[self.insightSeed % max(xs.count, 1)] }
-
-        var opener = ""
-        if let last = sortedLogs.last {
-            let meal = last.mealTypeLabel.lowercased()
-            let c = last.carbs_g ?? 0, p = last.protein_g ?? 0, f = last.fat_g ?? 0
-            if c >= 20 && c >= p {
-                opener = pick(["Good amount of **Carbs** in your \(meal).",
-                               "Nice **Carbs** to power your \(meal).",
-                               "Your \(meal) brought in solid **Carbs**."])
-            } else if p >= 18 {
-                opener = pick(["Strong **Protein** in your \(meal).",
-                               "Great **Protein** start with your \(meal).",
-                               "Your \(meal) leaned into **Protein**, love it."])
-            } else if f >= 15 {
-                opener = pick(["Healthy **Fats** in your \(meal).",
-                               "Your \(meal) carried good **Fats**."])
-            } else {
-                opener = pick(["Nice to see your \(meal) logged.",
-                               "Good habit logging your \(meal)."])
-            }
-        }
-
-        // Foods the user already logged today take priority in suggestions.
-        let proteinFoods = sources(proteinPool)
-        let fiberFoods = sources(fiberPool)
-        let alreadyHave = loggedFoodNudge()
-
-        var focus = ""
-        if proGap >= 20 {
-            focus = pick([
-                "\(alreadyHave)Now's a great time for more **Protein**. Aim for around **\(proGap)g** from \(proteinFoods).",
-                "\(alreadyHave)Your body's ready for **Protein**. Target another **\(proGap)g** with \(proteinFoods).",
-                "\(alreadyHave)Build the next plate around **Protein**, roughly **\(proGap)g** from \(proteinFoods)."
-            ])
-        } else if t.calories < goalCalFloor - 150 {
-            focus = pick([
-                "You're running light. A balanced plate with **Protein**, a smart carb, and veg moves you toward **\(goalCalTarget) kcal**.",
-                "Time to refuel. Bring in roughly **\(max(0, calGap)) kcal** more across whole foods before the day winds down.",
-                "Add a proper meal next with **Protein** from \(proteinFoods), a starchy **Carb**, and color from produce to close the **\(max(0, calGap)) kcal** gap."
-            ])
-        } else if fiberGap >= 8 {
-            focus = pick([
-                "Lean into **Fiber** next, around **\(fiberGap)g** more from \(fiberFoods).",
-                "Your meals are coming together. Add **\(fiberGap)g** of **Fiber** with \(fiberFoods).",
-                "Round it out with **Fiber**, about **\(fiberGap)g** from \(fiberFoods)."
-            ])
-        } else if t.sugar > 50 {
-            focus = pick([
-                "Sugar's climbed today. Keep the next choices whole and let **fruit** handle any sweet cravings.",
-                "Ease off added **Sugar** from here. Lean on protein and produce to stay steady."
-            ])
-        } else if t.calories > goalCalTarget + 200 {
-            focus = pick([
-                "You're well fuelled. Make anything else light, **Protein** and vegetables, and plenty of water.",
-                "Plenty in the tank today. Keep further bites small and mostly **Protein**."
-            ])
-        } else {
-            focus = pick([
-                "You're dialed in. **Protein**, **Carbs**, and **Calories** are right where they should be. Keep the momentum with whole foods.",
-                "Beautifully balanced so far. Stay the course with whole foods and steady hydration.",
-                "Everything's tracking well. Keep meals anchored with **Protein** and colorful, and you'll finish strong."
-            ])
-        }
-
-        return opener.isEmpty ? focus : "\(opener) \(focus)"
+        let t = totals, protein = goalProtein - Int(t.protein.rounded()), energy = goalCalTarget - t.calories, fiber = goalFiber - Int(t.fiber.rounded())
+        if protein >= 20 { return "\(loggedFoodNudge())Another **\(protein) g** of protein would reach your target, for example \(sources(proteinPool))." }
+        if t.calories < goalCalFloor - 150 { return "There is room for a full meal of about **\(max(0, energy)) kcal**, with \(sources(proteinPool)) and a starchy side." }
+        if fiber >= 8 { return "About **\(fiber) g** of fiber is missing. You could add \(sources(fiberPool))." }
+        if t.sugar > 50 { return "Sugar is above **50 g** today. Fruit covers a craving with less of it." }
+        if t.calories > goalCalTarget + 200 { return "You ate more than your target. One day changes little, so there is nothing to make up for tomorrow." }
+        return "Energy, protein and fiber are where you wanted them."
     }
 
     // Broad, varied vocab (omnivore + veg + vegan) so advice never feels canned.
@@ -1094,64 +427,7 @@ struct NutritionDashboardView: View {
                             "cheese", "whey", "dal", "lentils", "beans", "peanut butter", "tempeh"]
         let text = dayLogs.map { $0.description.lowercased() }.joined(separator: " ")
         guard let found = proteinFoods.first(where: { text.contains($0) }) else { return "" }
-        return "You've already got **\(found)** in today. "
-    }
-
-    private var insightScoreCard: some View {
-        let score = blueprintScore
-        return HStack(alignment: .center, spacing: 16) {
-            ZStack {
-                Circle().stroke(.white.opacity(0.12), lineWidth: 6).frame(width: 62, height: 62)
-                Circle()
-                    .trim(from: 0, to: CGFloat(score.value) / 100)
-                    .stroke(LinearGradient(colors: [score.color, score.color.opacity(0.7)],
-                                           startPoint: .topLeading, endPoint: .bottomTrailing),
-                            style: StrokeStyle(lineWidth: 6, lineCap: .round))
-                    .rotationEffect(.degrees(-90))
-                    .frame(width: 62, height: 62)
-                Text("\(score.value)")
-                    .font(Theme.Font.rounded(20, weight: .bold))
-                    .foregroundStyle(.white)
-            }
-
-            VStack(alignment: .leading, spacing: 7) {
-                Text(score.label)
-                    .font(Theme.Font.rounded(11, weight: .bold))
-                    .foregroundStyle(score.color)
-                    .padding(.horizontal, 9).padding(.vertical, 3)
-                    .background(score.color.opacity(0.16), in: Capsule())
-
-                VStack(alignment: .leading, spacing: 4) {
-                    ForEach(statusPhrases) { p in
-                        HStack(spacing: 7) {
-                            Circle().fill(p.color).frame(width: 6, height: 6)
-                            Text(p.text)
-                                .font(Theme.Font.rounded(14, weight: .semibold))
-                                .foregroundStyle(.white)
-                        }
-                    }
-                }
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-    }
-
-    private func emptyCard(icon: String, text: String) -> some View {
-        VStack(spacing: 10) {
-            Image(systemName: icon)
-                .font(.system(size: 28, weight: .light))
-                .foregroundStyle(.white.opacity(0.6))
-            Text(text)
-                .font(Theme.Font.callout)
-                .foregroundStyle(.white.opacity(0.6))
-                .multilineTextAlignment(.center)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 36)
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        return "You already had \(found) today. "
     }
 
     // MARK: - Snapshot helpers
@@ -1162,50 +438,54 @@ struct NutritionDashboardView: View {
     }
 
     private var snapshotPhrases: [(String, Color)] {
-        dayLogs.isEmpty ? [] : statusPhrases.map { ($0.text, $0.color) }
+        dayLogs.isEmpty || !hasTargets ? [] : statusPhrases.map { ($0.text, $0.color) }
     }
 
     // MARK: - Data
 
     private func initialLoad() async {
-        if service.goals == nil {
+        if let fuel = stores?.fuel { await fuel.load() }
+        if service.goals == nil || service.failed.contains(.goals) {
             await service.loadToday(userId: userId)
         }
         await loadDay()
     }
 
     private func loadDay() async {
+        let day = selectedDate, request = UUID()
+        dayRequest = request
         isLoadingDay = true
-        dayLogs = await service.fetchLogs(for: selectedDate, userId: userId)
-        isLoadingDay = false
+        defer { if request == dayRequest { isLoadingDay = false } }
+        do {
+            let rows = try await service.logs(on: day, userId: userId)
+            guard request == dayRequest, !Task.isCancelled else { return }
+            displayedDay = day
+            dayLogs = rows
+            failedDay = nil
+        } catch {
+            if request == dayRequest, !error.isCancellation { failedDay = day }
+        }
     }
 
-    // MARK: - Date helpers
-
-    private func dayNum(_ d: Date) -> String { String(cal.component(.day, from: d)) }
-
-    private func weekdayShort(_ d: Date) -> String {
-        DateFormatter.cached("EEE").string(from: d)
-    }
 }
 
 // MARK: - Supporting types
 
-private struct MacroCardData: Identifiable {
-    let id = UUID()
-    let label: String
-    let value: String
-    let color: Color
-    let fraction: Double
-    var dot: Color = .clear        // status dot: green / yellow / red
-    var info: MacroInfo? = nil     // popup content
-}
+/// One nutrient against its target. Some are there to reach, others are limits.
+private struct Nutrient: Identifiable {
+    let title: String, amount: Double, target: Double, role: DotRole
+    var isLimit = false
+    var unit = "g"
+    var id: String { title }
+    var share: Double { target > 0 ? amount / target : 0 }
+    var value: String { Words.whole(amount.rounded()) }
+    var limit: String { Words.whole(target.rounded()) }
 
-private struct MacroInfo: Identifiable {
-    let id = UUID()
-    let title: String
-    let message: String            // markdown (bold numbers + macro words)
-    let dot: Color
+    var message: String {
+        let gap = target - amount
+        if isLimit { return gap >= 0 ? "Under the limit" : "\(Words.whole((-gap).rounded())) \(unit) over the limit" }
+        return gap <= target * 0.02 ? "Reached" : "\(Words.whole(gap.rounded())) \(unit) to go"
+    }
 }
 
 private struct MealGroup: Identifiable {

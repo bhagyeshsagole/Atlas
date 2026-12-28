@@ -1,11 +1,6 @@
-import OSLog
 import SwiftUI
-import Supabase
 
-// MARK: - TemplateDetailView
-// Uses refreshTrigger UUID so .task(id:) re-runs the fetch every time
-// an exercise is added or removed — no intermediate service layer.
-
+/// One template: how many sets of what, in which order.
 struct TemplateDetailView: View {
     let templateId: UUID
     let userId: UUID
@@ -18,9 +13,24 @@ struct TemplateDetailView: View {
     @State private var workoutSubtype: String? = nil
     @State private var exercises: [FlatTemplateExercise] = []
 
-    // ── Trigger ─────────────────────────────────────────────────────────
-    // Changing this UUID causes .task(id: refreshTrigger) to re-run
-    @State private var refreshTrigger = UUID()
+    @State private var problem: Change?
+    @State private var deleted = false
+    @State private var busy = false
+
+    private enum Change {
+        case load, add(UUID), remove(TemplateExercise), reorder([TemplateExercise]), rename(String), delete
+
+        var failure: String {
+            switch self {
+            case .load: "Couldn’t load this template."
+            case .add: "Couldn’t add the exercise."
+            case .remove: "Couldn’t remove the exercise."
+            case .reorder: "Couldn’t save the new order."
+            case .rename: "Couldn’t rename this template."
+            case .delete: "Couldn’t delete this template."
+            }
+        }
+    }
 
     // ── UI state ─────────────────────────────────────────────────────────
     @State private var isLoading = true
@@ -30,393 +40,157 @@ struct TemplateDetailView: View {
     @State private var showDeleteTemplateAlert = false
     @State private var isEditMode: EditMode = .inactive
 
-    // MARK: - Supabase row type (flat join result)
-
-    struct FlatTemplateExercise: Identifiable, Decodable {
-        let id: UUID                 // template_exercises.id
-        let display_order: Int
-        let default_sets: Int
-        let exercise_id: UUID
-        let exercise_name: String
-        let muscle_group: String
-
-        var muscleGroupDisplay: String {
-            MuscleGroup(rawValue: muscle_group)?.display
-                ?? muscle_group.split(separator: "_")
-                    .map { $0.prefix(1).uppercased() + $0.dropFirst() }
-                    .joined(separator: " ")
-        }
-
-        // Custom decode because Supabase returns nested object for the join
-        enum CodingKeys: String, CodingKey {
-            case id, display_order, default_sets, exercise_id
-            case exercises
-        }
-
-        struct ExerciseNested: Decodable {
-            let id: UUID
-            let name: String
-            let muscle_group: String
-        }
-
-        init(from decoder: Decoder) throws {
-            let c = try decoder.container(keyedBy: CodingKeys.self)
-            id            = try c.decode(UUID.self, forKey: .id)
-            display_order = try c.decode(Int.self, forKey: .display_order)
-            default_sets  = try c.decode(Int.self, forKey: .default_sets)
-            exercise_id   = try c.decode(UUID.self, forKey: .exercise_id)
-            let nested    = try c.decode(ExerciseNested.self, forKey: .exercises)
-            exercise_name = nested.name
-            muscle_group  = nested.muscle_group
-        }
+    private struct FlatTemplateExercise: Identifiable {
+        let entry: TemplateExercise
+        let exercise: Exercise
+        var id: UUID { entry.id }
+        var exercise_id: UUID { exercise.id }
+        var default_sets: Int { entry.default_sets }
+        var exercise_name: String { exercise.name }
+        var muscleGroupDisplay: String { exercise.muscleGroupDisplay }
     }
 
-    private var accentColor: Color {
-        switch workoutType {
-        case "lift": return Theme.accentLifting
-        case "run":  return Theme.accentRunning
-        default:     return Theme.accent
-        }
-    }
-
-    private var typeBadge: String {
-        let t = workoutType.prefix(1).uppercased() + workoutType.dropFirst()
-        if let sub = workoutSubtype, !sub.isEmpty {
-            let s = sub.prefix(1).uppercased() + sub.dropFirst()
-            return "\(s) • \(t)"
-        }
-        return t
-    }
+    private var kind: String { [WorkoutLook.group(workoutType), workoutSubtype?.split(separator: "_").joined(separator: " ").capitalized].compactMap(\.self).filter { !$0.isEmpty }.joined(separator: ", ") }
 
     // MARK: - Body
 
     var body: some View {
-        ZStack {
-            if isLoading && exercises.isEmpty {
-                ProgressView().tint(Theme.accent)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .atlasBackground()
-            } else {
-                contentView
+        List {
+            Group {
+                if let problem { LoadRetry(problem.failure) { await perform(problem) } }
+                if exercises.isEmpty {
+                    if isLoading { Text("Loading the template").foregroundStyle(AtlasDesign.Ink.secondary) } else if !templateName.isEmpty {
+                        EmptyPicture(picture: pattern, sentence: "Add the exercises you want in this template.", action: "Add an exercise") { showExercisePicker = true }
+                    }
+                } else {
+                    lead
+                }
+            }
+            .listRowInsets(.init(top: 8, leading: 20, bottom: 16, trailing: 20)).listRowSeparator(.hidden).listRowBackground(Color.clear)
+            if !exercises.isEmpty {
+                ForEach(exercises) { exercise in
+                    AtlasRow(exercise.exercise_name, detail: exercise.muscleGroupDisplay, value: exercise.default_sets == 1 ? "1 set" : "\(exercise.default_sets) sets")
+                        .contextMenu { Button("Remove", systemImage: "trash", role: .destructive) { Task { await perform(.remove(exercise.entry)) } } }
+                }
+                .onMove { from, to in
+                    var order = exercises.map(\.entry)
+                    order.move(fromOffsets: from, toOffset: to)
+                    Task { await perform(.reorder(order)) }
+                }
+                .onDelete { offsets in
+                    let entries = offsets.map { exercises[$0].entry }
+                    Task {
+                        for entry in entries {
+                            await perform(.remove(entry))
+                            if problem != nil { break }
+                        }
+                    }
+                }
+                .plainRow().listRowBackground(Color.clear)
+                Button { showExercisePicker = true } label: { AtlasRow("Add an exercise") { PartBadge(role: .training, symbol: "plus", size: 36) } }.buttonStyle(PressStyle()).plainRow().listRowBackground(Color.clear)
             }
         }
-        .navigationTitle(templateName)
-        .navigationBarTitleDisplayMode(.large)
-        .toolbar { toolbarItems }
-        // Fetch whenever refreshTrigger changes (initial load + after every add/remove)
-        .task(id: refreshTrigger) {
-            await loadExercises()
+        .listStyle(.plain).scrollContentBackground(.hidden).foregroundStyle(AtlasDesign.Ink.primary).atlasRoom()
+        .environment(\.editMode, $isEditMode)
+        .navigationTitle(templateName).pageSubtitle(templateName.isEmpty ? "" : kind).navigationBarTitleDisplayMode(.inline)
+        .toolbar { if !templateName.isEmpty { toolbarItems } }
+        .disabled(busy)
+        .alert("This template was deleted.", isPresented: $deleted) {
+            Button("Close") { dismiss() }
         }
+        .task { await perform(.load) }
         .sheet(isPresented: $showExercisePicker) {
             ExercisePicker(
                 userId: userId,
                 alreadyAddedIds: Set(exercises.map(\.exercise_id))
             ) { picked in
-                AppLogger.data.debug("[TemplateDetail] RECEIVED exercise: \(picked.name)")
-                Task {
-                    do {
-                        struct TEInsert: Encodable {
-                            let id: UUID
-                            let template_id: UUID
-                            let exercise_id: UUID
-                            let display_order: Int
-                            let default_sets: Int
-                        }
-                        let row = TEInsert(
-                            id: UUID(),
-                            template_id: templateId,
-                            exercise_id: picked.id,
-                            display_order: exercises.count + 1,
-                            default_sets: 3
-                        )
-                        try await SupabaseService.shared.client
-                            .from("template_exercises")
-                            .insert(row)
-                            .execute()
-                        ExerciseService.shared.invalidateTemplateDetailCache(templateId: templateId)
-                        AppLogger.data.debug("[TemplateDetail] INSERT SUCCESS — refreshing")
-                        refreshTrigger = UUID()
-                    } catch {
-                        AppLogger.data.error("[TemplateDetail] INSERT ERROR: \(error)")
-                    }
-                }
+                Task { await perform(.add(picked.id)) }
             }
-            .presentationBackground(Color.black)
         }
-        .alert("Rename Template", isPresented: $showRenameAlert) {
+        .alert("Rename the template", isPresented: $showRenameAlert) {
             TextField("Name", text: $newName)
-            Button("Save") { Task { await rename() } }
+            Button("Save") { Task { await perform(.rename(newName.trimmed)) } }
             Button("Cancel", role: .cancel) {}
         }
-        .alert("Delete \"\(templateName)\"?", isPresented: $showDeleteTemplateAlert) {
-            Button("Delete", role: .destructive) { Task { await deleteTemplate() } }
+        .alert("Delete \(templateName)?", isPresented: $showDeleteTemplateAlert) {
+            Button("Delete", role: .destructive) { Task { await perform(.delete) } }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("This will delete the template and all its exercises. This cannot be undone.")
+            Text("The workouts you did with it stay in your history.")
         }
     }
 
     // MARK: - Content
 
-    @ViewBuilder
-    private var contentView: some View {
-        VStack(spacing: Theme.Spacing.md) {
-            Spacer().frame(height: Theme.Spacing.xs)
-
-            // Type badge
-            if !typeBadge.isEmpty {
-                HStack {
-                    Text(typeBadge)
-                        .font(Theme.Font.caption)
-                        .foregroundStyle(accentColor)
-                        .padding(.horizontal, Theme.Spacing.sm)
-                        .padding(.vertical, Theme.Spacing.xs)
-                        .background(Capsule().fill(accentColor.opacity(0.15)))
-                    Spacer()
-                }
-                .padding(.horizontal, Theme.Spacing.md)
-            }
-
-            // Exercise list
-            if exercises.isEmpty {
-                emptyState
-                Spacer(minLength: 0)
-            } else {
-                List {
-                    ForEach(exercises) { ex in
-                        exerciseRow(ex)
-                            .listRowBackground(Color.clear)
-                            .listRowSeparator(.hidden)
-                            .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
-                    }
-                    .onMove { from, to in
-                        exercises.move(fromOffsets: from, toOffset: to)
-                        Task { await saveReorder() }
-                    }
-                    .onDelete { offsets in
-                        Task {
-                            for i in offsets {
-                                await removeExercise(exercises[i])
-                            }
-                        }
-                    }
-                }
-                .listStyle(.plain)
-                .scrollContentBackground(.hidden)
-                .environment(\.editMode, $isEditMode)
-            }
-        }
-        .atlasBackground()
-        .safeAreaInset(edge: .bottom, spacing: Theme.Spacing.sm) {
-            addExerciseButton
-                .padding(.horizontal, Theme.Spacing.md)
-                .padding(.top, Theme.Spacing.xs)
-                .padding(.bottom, Theme.Spacing.sm)
-                .background(.ultraThinMaterial.opacity(0.8))
-        }
+    /// One column for each exercise, one row of dots for each set.
+    private var pattern: DotPicture {
+        let tallest = max(exercises.map(\.default_sets).max() ?? 4, 4), empty = max(0, 6 - exercises.count)
+        return .columns(exercises.map { .init(Double($0.default_sets) / Double(tallest), .training) } + Array(repeating: .init(nil, .training), count: empty), rows: tallest, thick: 3, gap: 1, palette: Look.shared.palette)
     }
 
-    private var addExerciseButton: some View {
-        Button { showExercisePicker = true } label: {
-            HStack(spacing: Theme.Spacing.xs) {
-                Image(systemName: "plus.circle.fill")
-                    .font(.system(size: 16, weight: .semibold))
-                Text("Add Exercise")
-                    .font(Theme.Font.headline)
-            }
-            .foregroundStyle(accentColor)
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, Theme.Spacing.sm)
-        }
-        .buttonStyle(.glass)
-        .tint(accentColor)
-    }
-
-    // MARK: - Exercise row (plain HStack, no List)
-
-    @ViewBuilder
-    private func exerciseRow(_ ex: FlatTemplateExercise) -> some View {
-        HStack(spacing: Theme.Spacing.sm) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(ex.exercise_name)
-                    .font(Theme.Font.headline)
-                    .foregroundStyle(Theme.textPrimary)
-                Text(ex.muscleGroupDisplay)
-                    .font(Theme.Font.caption)
-                    .foregroundStyle(Theme.textSecondary)
-            }
-            Spacer()
-            let n = ex.default_sets
-            Text(n == 1 ? "1 set" : "\(n) sets")
-                .font(Theme.Font.callout)
-                .foregroundStyle(Theme.textSecondary)
-            Button {
-                Task { await removeExercise(ex) }
-            } label: {
-                Image(systemName: "trash")
-                    .font(.system(size: 14))
-                    .foregroundStyle(.red.opacity(0.7))
-            }
-            .buttonStyle(.plain)
-        }
-        .padding(Theme.Spacing.md)
-        .background(
-            RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
-                .fill(Theme.textSecondary.opacity(0.06))
-        )
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous))
-    }
-
-    // MARK: - Empty state
-
-    private var emptyState: some View {
-        VStack(spacing: Theme.Spacing.sm) {
-            Image(systemName: "dumbbell")
-                .font(.system(size: 32, weight: .light))
-                .foregroundStyle(Theme.textSecondary)
-            Text("No exercises yet")
-                .font(Theme.Font.headline)
-                .foregroundStyle(Theme.textSecondary)
-            Text("Tap \"Add Exercise\" to build this template.")
-                .font(Theme.Font.caption)
-                .foregroundStyle(Theme.textSecondary)
-                .multilineTextAlignment(.center)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, Theme.Spacing.xl)
-        .padding(.horizontal, Theme.Spacing.lg)
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous))
-        .padding(.horizontal, Theme.Spacing.md)
+    private var lead: some View {
+        let sets = exercises.map(\.default_sets).reduce(0, +)
+        return PageLead(picture: pattern, meaning: exercises.map { "\($0.exercise_name) \($0.default_sets)" }.joined(separator: ", "),
+                        figure: "\(sets)", note: sets == 1 ? "set" : "sets", sentence: exercises.count == 1 ? "One exercise so far." : "\(exercises.count) exercises.", tallest: 120)
     }
 
     // MARK: - Toolbar
 
-    @ToolbarContentBuilder
-    private var toolbarItems: some ToolbarContent {
-        ToolbarItem(placement: .navigationBarTrailing) {
-            HStack(spacing: Theme.Spacing.xs) {
-                // Edit/Done toggles drag handles
-                Button(isEditMode == .active ? "Done" : "Edit") {
-                    withAnimation {
-                        isEditMode = isEditMode == .active ? .inactive : .active
+    @ToolbarContentBuilder private var toolbarItems: some ToolbarContent {
+        ToolbarItem(placement: .topBarTrailing) {
+            if isEditMode == .active {
+                Button("Done") { withAnimation { isEditMode = .inactive } }
+            } else {
+                Menu("Options", systemImage: "ellipsis") {
+                    Button("Change the order", systemImage: "arrow.up.arrow.down") { withAnimation { isEditMode = .active } }
+                    Button("Rename", systemImage: "pencil") {
+                        newName = templateName
+                        showRenameAlert = true
                     }
+                    Button("Delete template", systemImage: "trash", role: .destructive) { showDeleteTemplateAlert = true }
                 }
-                .tint(Theme.accent)
-
-                Button {
-                    newName = templateName
-                    showRenameAlert = true
-                } label: {
-                    Image(systemName: "pencil")
-                }
-                .buttonStyle(.glass)
-                .buttonBorderShape(.circle)
-                .tint(Theme.accent)
-
-                Button { showDeleteTemplateAlert = true } label: {
-                    Image(systemName: "trash")
-                }
-                .buttonStyle(.glass)
-                .buttonBorderShape(.circle)
-                .tint(.red)
             }
         }
     }
 
     // MARK: - Data actions
 
-    private func saveReorder() async {
-        struct OrderUpdate: Encodable { let display_order: Int }
-        for (index, ex) in exercises.enumerated() {
-            _ = try? await SupabaseService.shared.client
-                .from("template_exercises")
-                .update(OrderUpdate(display_order: index + 1))
-                .eq("id", value: ex.id.uuidString)
-                .execute()
-        }
-        ExerciseService.shared.invalidateTemplateDetailCache(templateId: templateId)
-    }
-
-    private func loadExercises() async {
-        isLoading = true
-        defer { isLoading = false }
-
-        // Load template metadata
-        struct TRow: Decodable {
-            let name: String; let workout_type: String; let workout_subtype: String?
-        }
-        if let t = try? await SupabaseService.shared.client
-            .from("workout_templates")
-            .select("name, workout_type, workout_subtype")
-            .eq("id", value: templateId.uuidString)
-            .limit(1)
-            .execute()
-            .value as [TRow],
-           let first = t.first {
-            templateName = first.name
-            workoutType = first.workout_type
-            workoutSubtype = first.workout_subtype
-        }
-
-        // Load exercises via join
+    private func perform(_ change: Change) async {
+        guard !busy else { return }
+        busy = true
+        problem = nil
+        defer { busy = false; isLoading = false }
+        let service = ExerciseService.shared
+        var retry = change
         do {
-            let rows: [FlatTemplateExercise] = try await SupabaseService.shared.client
-                .from("template_exercises")
-                .select("id, display_order, default_sets, exercise_id, exercises(id, name, muscle_group)")
-                .eq("template_id", value: templateId.uuidString)
-                .order("display_order", ascending: true)
-                .execute()
-                .value
-            exercises = rows
-            AppLogger.data.debug("[TemplateDetail] LOADED \(rows.count) exercises")
+            switch change {
+            case .load: break
+            case .add(let exercise): try await service.add(exercise, to: templateId)
+            case .remove(let entry): try await service.remove(entry)
+            case .reorder(let entries): try await service.reorder(entries, in: templateId)
+            case .rename(let name):
+                guard !name.isEmpty, name != templateName else { return }
+                try await service.rename(templateId, to: name)
+            case .delete:
+                try await service.delete(templateId)
+                await service.loadTemplates(userId: userId)
+                dismiss()
+                return
+            }
+            // The edit succeeded. Retrying a failed read must never repeat the edit.
+            retry = .load
+            guard let detail = try await service.template(templateId) else {
+                deleted = true
+                return
+            }
+            templateName = detail.template.name
+            workoutType = detail.template.workout_type
+            workoutSubtype = detail.template.workout_subtype
+            exercises = detail.exercises.map { FlatTemplateExercise(entry: $0.0, exercise: $0.1) }
+        } catch ExerciseService.TemplateFailure.notFound {
+            deleted = true
         } catch {
-            AppLogger.data.error("[TemplateDetail] LOAD ERROR: \(error)")
-        }
-    }
-
-    private func removeExercise(_ ex: FlatTemplateExercise) async {
-        do {
-            try await SupabaseService.shared.client
-                .from("template_exercises")
-                .delete()
-                .eq("id", value: ex.id.uuidString)
-                .execute()
-            ExerciseService.shared.invalidateTemplateDetailCache(templateId: templateId)
-            AppLogger.data.debug("[TemplateDetail] Removed exercise: \(ex.exercise_name)")
-            refreshTrigger = UUID()
-        } catch {
-            AppLogger.data.error("[TemplateDetail] REMOVE ERROR: \(error)")
-        }
-    }
-
-    private func rename() async {
-        let trimmed = newName.trimmingCharacters(in: .whitespaces)
-        guard !trimmed.isEmpty, trimmed != templateName else { return }
-        await ExerciseService.shared.updateTemplateName(templateId: templateId, name: trimmed)
-        templateName = trimmed
-    }
-
-    private func deleteTemplate() async {
-        do {
-            // Delete exercises first
-            let count = exercises.count
-            try await SupabaseService.shared.client
-                .from("template_exercises")
-                .delete()
-                .eq("template_id", value: templateId.uuidString)
-                .execute()
-            ExerciseService.shared.invalidateTemplateDetailCache(templateId: templateId)
-            // Delete template
-            try await SupabaseService.shared.client
-                .from("workout_templates")
-                .delete()
-                .eq("id", value: templateId.uuidString)
-                .execute()
-            AppLogger.data.info("[Templates] Deleted template: \(templateName) and \(count) exercises")
-            await ExerciseService.shared.loadTemplates(userId: userId)
-            dismiss()
-        } catch {
-            AppLogger.data.error("[Templates] DELETE ERROR: \(error)")
+            if !error.isCancellation { problem = retry }
         }
     }
 }

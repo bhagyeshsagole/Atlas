@@ -15,7 +15,7 @@ struct LogView: View {
             ActivityFeedView(userId: id)
         } else {
             ZStack {
-                Theme.background.ignoresSafeArea()
+                AtlasRoom()
                 ProgressView().tint(Theme.accent)
             }
         }

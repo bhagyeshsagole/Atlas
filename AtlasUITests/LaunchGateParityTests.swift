@@ -44,17 +44,22 @@ final class LaunchGateParityTests: XCTestCase {
         let skip = app.buttons["health.skip"]
         LocalEntry.reveal(skip, in: app)
         skip.tap()
+        LocalEntry.passAbout(app)
         XCTAssertTrue(app.staticTexts["Atlas alerts"].waitForExistence(timeout: 6))
         XCTAssertFalse(app.buttons["Settings"].exists)
         let last = app.buttons["notifications.continue"].exists
             ? app.buttons["notifications.continue"] : app.buttons["notifications.skip"]
         LocalEntry.reveal(last, in: app)
         last.tap()
+        let intro = app.buttons["showcase.skip"]
+        XCTAssertTrue(intro.waitForExistence(timeout: 8))
+        intro.tap()
         assertHome(app)
         app.terminate()
 
         app.launch()
         assertHome(app)
+        XCTAssertFalse(app.buttons["showcase.skip"].exists)
         capture("returning-home")
     }
 
@@ -67,7 +72,7 @@ final class LaunchGateParityTests: XCTestCase {
     }
 
     private func assertHome(_ app: XCUIApplication) {
-        if app.staticTexts["What’s New"].waitForExistence(timeout: 2) { app.swipeDown() }
+        LocalEntry.closeNews(app)
         let home = app.buttons["Settings"]
         XCTAssertTrue(home.waitForExistence(timeout: 10))
         XCTAssertTrue(home.isHittable)

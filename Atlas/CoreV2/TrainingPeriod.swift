@@ -2,7 +2,7 @@ import Foundation
 
 /// The week, month or year on a trends screen. Weeks start on Monday.
 struct TrainingPeriod: Equatable {
-    enum Length: String, CaseIterable, Identifiable {
+    enum Length: String, Codable, CaseIterable, Identifiable {
         case week, month, year
         /// The last 12 calendar months with the current one. The app doesn't load older training.
         case overall
@@ -183,14 +183,18 @@ extension TrackedWorkoutEntry {
     /// Workouts of this kind in the list. A HIIT session from Apple Health counts as strength only
     /// while the athlete doesn't track HIIT by itself.
     func completed(in workouts: [WorkoutRow], tracked: [TrackedWorkoutEntry]) -> Int {
+        completed(in: workouts.map { (type: $0.workout_type, subtype: $0.workout_subtype) }, tracked: tracked)
+    }
+
+    func completed(in workouts: [(type: String, subtype: String?)], tracked: [TrackedWorkoutEntry]) -> Int {
         let tracksHIIT = tracked.contains { $0.type == .hiit }
         return workouts.filter { workout in
-            let isHIIT = workout.workout_type == "hiit" || workout.workout_subtype == "hiit"
+            let isHIIT = workout.type == "hiit" || workout.subtype == "hiit"
             return switch type {
             case .hiit: isHIIT
-            case .strength: workout.workout_type == "lift" && !(isHIIT && tracksHIIT)
-            case .cycling: ["cycle", "cycling"].contains(workout.workout_type)
-            default: workout.workout_type == type.rawValue
+            case .strength: workout.type == "lift" && !(isHIIT && tracksHIIT)
+            case .cycling: ["cycle", "cycling"].contains(workout.type)
+            default: workout.type == type.rawValue
             }
         }.count
     }

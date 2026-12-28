@@ -132,4 +132,71 @@ struct SessionStepsTests {
         let reps = server.calls(to: "/rest/v1/workout_sets").filter { $0.method == "POST" }.flatMap(\.rows).compactMap { $0["reps"] as? Int }
         #expect(reps == [30], "A stretch without the timer keeps its planned length")
     }
+
+    @Test("A timed run keeps its distance and pace on this device, and counts once")
+    func run() async throws {
+        let rig = Rig(), stores = rig.stores(), name = "atlas.test.\(UUID())", defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        await stores.history.load()
+        let logger = WorkoutLoggerService(name: "Run", workoutType: "run")
+        #expect(logger.isPlainRun)
+        logger.startTimer(at: noon.addingTimeInterval(-1_560))
+        let milestones = MilestoneTracker(defaults: defaults), reviews = ReviewPromptManager(defaults: defaults)
+        let first = try logger.finishRun(at: noon, meters: 5_000, in: stores, milestones: milestones, reviews: reviews)
+        let second = try logger.finishRun(at: noon.addingTimeInterval(60), meters: 9_000, in: stores, milestones: milestones, reviews: reviews)
+        #expect(first == second && milestones.workoutCount == 1 && logger.isSaved && logger.elapsedSeconds == 1_560)
+        await until { stores.history.current.workouts.contains { $0.id == first.id } }
+        let fact = try #require(stores.history.current.facts.first { $0.id == first.id })
+        #expect(fact.discipline == .running && fact.minutes == 26 && fact.meters == 5_000)
+        logger.exercises = [LoggedExercise(exercise: exercise("Drill"), prefillSets: [])]
+        #expect(!logger.isPlainRun, "A run with exercises keeps the page for sets")
+    }
+
+    @Test("A mistyped distance is caught, and world records pass")
+    func tooFast() {
+        #expect(Discipline.running.isTooFast(52_000, in: 1_560) && !Discipline.running.isTooFast(5_200, in: 1_560))
+        #expect(!Discipline.running.isTooFast(100, in: 10) && Discipline.running.isTooFast(5_000, in: 0))
+        #expect(!Discipline.swimming.isTooFast(50, in: 20) && Discipline.swimming.isTooFast(1_000, in: 300))
+        #expect(!Discipline.cycling.isTooFast(56_800, in: 3_600) && !Discipline.lifting.isTooFast(1_000, in: 1))
+    }
+
+    @Test("Without a connection, a saved run waits and still has its line in the history")
+    func unsent() async throws {
+        let rig = Rig(), stores = rig.stores(), run = UUID()
+        await stores.history.load()
+        await rig.backend.fail(with: .offline)
+        var session = FinishedSession(id: run, discipline: .running, title: "Run", start: noon.addingTimeInterval(-1_800), end: noon, seconds: 1_800)
+        session.meters = 6_000
+        try stores.history.save(session)
+        await stores.sync.settle()
+        #expect(await stores.sync.waitingIDs(Tables.workouts.name) == ["\(run)"], "The list looks for the session under this name")
+        let rows = stores.history.current, row = try #require(rows.workouts.first { $0.id == run }), item = WorkoutFeedItem(row, in: rows)
+        #expect(item.title == "Run" && item.runStats?.distanceKm == 6 && item.runStats?.avgPaceSecPerKm == 300 && item.liftStats == nil && !item.isMerged)
+    }
+
+    @Test("Deleting a session that was never sent works without a connection, and nothing of it arrives later")
+    func deletedBeforeItWasSent() async throws {
+        let rig = Rig(), stores = rig.stores(), gone = UUID(), kept = UUID()
+        await stores.history.load()
+        await rig.backend.fail(with: .offline)
+        for (id, meters) in [(gone, 6_000.0), (kept, 4_000)] {
+            var session = FinishedSession(id: id, discipline: .running, title: "Run", start: noon.addingTimeInterval(-1_800), end: noon, seconds: 1_800)
+            session.meters = meters
+            session.extras = stores.history.extras(id)
+            try stores.history.save(session)
+        }
+        await stores.sync.settle()
+        try await stores.history.delete(gone) { throw Problem.offline }
+        #expect(stores.history.current.workouts.map(\.id) == [kept])
+        #expect(await stores.sync.waitingIDs(Tables.workouts.name) == ["\(kept)"] && stores.sync.waiting == 3, "The workout, its distance and its extras stay for the other run")
+        await rig.backend.fail(with: nil)
+        stores.sync.resume()
+        await stores.sync.settle()
+        #expect(stores.sync.waiting == 0 && stores.sync.refused.isEmpty)
+        #expect(await rig.backend.count("workouts") == 1)
+        #expect(await rig.backend.count("run_details") == 1)
+        // The server has this one, so without an answer it has to stay.
+        await #expect(throws: Problem.offline) { try await stores.history.delete(kept) { throw Problem.offline } }
+        #expect(stores.history.current.workouts.map(\.id) == [kept])
+    }
 }

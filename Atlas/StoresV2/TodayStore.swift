@@ -16,8 +16,9 @@ final class TodayStore {
     private let fuel: FuelStore
     private let climbing: ClimbingStore
     private let endurance: EnduranceStore
+    private let goals: GoalStore
 
-    init(_ context: AthleteContext, history: HistoryStore, recovery: RecoveryStore, journal: JournalStore, fuel: FuelStore, climbing: ClimbingStore, endurance: EnduranceStore) {
+    init(_ context: AthleteContext, history: HistoryStore, recovery: RecoveryStore, journal: JournalStore, fuel: FuelStore, climbing: ClimbingStore, endurance: EnduranceStore, goals: GoalStore) {
         self.context = context
         self.history = history
         self.recovery = recovery
@@ -25,6 +26,7 @@ final class TodayStore {
         self.fuel = fuel
         self.climbing = climbing
         self.endurance = endurance
+        self.goals = goals
         disciplines = .saved(for: context.account, in: context.defaults)
         wakeMinutes = context.setting("wakeMinutes", nil)
         // Atlas already sends a morning check-in, so the brief takes its place only when the athlete turns it on.
@@ -41,8 +43,10 @@ final class TodayStore {
 
     // MARK: - The day
 
-    /// When to be asleep for the next wake time. Nil without a wake time or without enough nights.
+    /// When to be asleep for the next wake time. A sleep goal decides it while it runs, so the app names one time for an evening.
+    /// Nil without a goal, a wake time or enough nights.
     var bedtime: Date? {
+        if let planned = goals.bedtime { return planned }
         guard let wakeMinutes else { return nil }
         let now = context.now()
         let next = context.calendar.nextDate(after: now, matching: DateComponents(hour: wakeMinutes / 60, minute: wakeMinutes % 60), matchingPolicy: .nextTime)
@@ -55,14 +59,18 @@ final class TodayStore {
 
     /// Names of events come from what the athlete logged. The interface adds words for the rest, by kind.
     func timeline(on day: Date) -> DayTimelineStream {
-        let calendar = context.calendar
-        func today(_ date: Date) -> Bool { calendar.isDate(date, inSameDayAs: day) }
+        let calendar = context.calendar, start = calendar.startOfDay(for: day), end = calendar.date(byAdding: .day, value: 1, to: start) ?? start
+        // Two comparisons for each entry. Asking the calendar takes a thousand times longer.
+        func today(_ date: Date) -> Bool { date >= start && date < end }
         var events: [DayTimelineStream.Event] = []
         if let night = recovery.nights.first(where: { calendar.isDate($0.day, inSameDayAs: day) }) {
             events.append(.init(id: "wake", kind: .wake, start: night.asleep.end, title: ""))
         }
-        for workout in history.current.workouts where today(workout.startedAt) {
-            let sport = history.current.facts.first { $0.id == workout.id }?.discipline
+        let log = history.current
+        // The newest come last, so an ordinary day is found after a few steps.
+        let sessions = log.workouts[log.workouts.partitioningIndex { $0.startedAt >= start }...].prefix { $0.startedAt < end }
+        for workout in sessions {
+            let sport = log.facts.last { $0.id == workout.id }?.discipline
             let isClimb = sport == .bouldering || sport == .ropeClimbing
             events.append(.init(id: "workout-\(workout.id)", kind: isClimb ? .climb : .workout, start: workout.startedAt, end: workout.seconds.map { workout.startedAt.addingTimeInterval($0) },
                                 title: workout.title ?? "", discipline: sport, record: workout.id))
@@ -79,19 +87,34 @@ final class TodayStore {
     }
 
     func quickActions(inSession: Bool = false, limit: Int = 4) -> [QuickAction] {
+        QuickAction.suggest(moment(inSession: inSession), limit: limit, calendar: context.calendar)
+    }
+
+    /// Every sport that can be started, the likeliest first. Both kinds of climbing share one screen.
+    var sports: [Discipline] {
+        let (known, others) = QuickAction.sports(moment(inSession: false), calendar: context.calendar)
+        var seen: Set<URL> = []
+        return (known + others).filter { sport in QuickAction.start(sport).url.map { seen.insert($0).inserted } ?? false }
+    }
+
+    /// The race list that is due today or tomorrow and isn't finished.
+    var openChecklist: UUID? { moment(inSession: false).checklist }
+
+    private func moment(inSession: Bool) -> QuickAction.Moment {
         let now = context.now(), calendar = context.calendar
-        let recent = history.current.facts.filter { $0.date > context.daysAgo(42) }.map { (discipline: $0.discipline, start: $0.date) }
+        let facts = history.current.facts, since = context.daysAgo(42)
+        let recent = facts[facts.partitioningIndex { $0.date > since }...].map { (discipline: $0.discipline, start: $0.date) }
         var moment = QuickAction.Moment(now: now, disciplines: disciplines, isInSession: inSession, recent: recent)
         moment.lastMeal = fuel.meals.map(\.date).filter { $0 <= now }.max()
         moment.journaledToday = journal.journaled.contains(calendar.startOfDay(for: now))
-        moment.weighedToday = fuel.weighings.contains { calendar.isDate($0.day, inSameDayAs: now) }
+        moment.weighedToday = fuel.weighings.last.map { calendar.isDate($0.day, inSameDayAs: now) } ?? false
         moment.checklist = endurance.nextRace.flatMap { next in
             guard next.days <= 1 else { return nil }
             let list = endurance.checklist(for: next.race), stage = next.days == 0 ? RaceChecklist.Stage.raceMorning : .nightBefore
             let progress = list.progress(stage)
             return progress.done < progress.all ? list.id : nil
         }
-        return QuickAction.suggest(moment, limit: limit, calendar: calendar)
+        return moment
     }
 
     // MARK: - Reminders
@@ -112,8 +135,10 @@ final class TodayStore {
             let brief = at(wake / 60, wake % 60, on: day).addingTimeInterval(15 * 60)
             items.append(.init(id: "brief-\(stamp)", topic: .morningBrief, fireAt: brief, expiresAt: brief.addingTimeInterval(4 * 3_600)))
         }
-        // The bedtime rests on the last nights, so only tonight's is known.
-        if let bedtime { items.append(.init(id: "bedtime-\(context.day(bedtime).text)", topic: .bedtime, fireAt: bedtime.addingTimeInterval(-45 * 60), expiresAt: bedtime)) }
+        let goal = goals.alerts(wakeMinutes: wakeMinutes ?? 7 * 60 + 30)
+        items += goal
+        // The bedtime rests on the last nights, so only tonight's is known. The step of a sleep goal says the same.
+        if let bedtime, off.contains(.goalStep) || goals.bedtime == nil { items.append(.init(id: "bedtime-\(context.day(bedtime).text)", topic: .bedtime, fireAt: bedtime.addingTimeInterval(-45 * 60), expiresAt: bedtime)) }
         if let next = endurance.nextRace, next.race.priority != .c {
             for days in [14, 7, 1] where next.days >= days {
                 guard let day = calendar.date(byAdding: .day, value: -days, to: calendar.startOfDay(for: next.race.day)) else { continue }

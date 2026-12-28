@@ -156,7 +156,7 @@ final class EnduranceStore {
     }
 
     /// The same ID on every device for the one plan of a race, so two devices edit one document.
-    static func linked(_ id: UUID, _ kind: String) -> UUID {
+    nonisolated static func linked(_ id: UUID, _ kind: String) -> UUID {
         var bytes = withUnsafeBytes(of: id.uuid) { Array($0) }
         for (index, byte) in kind.utf8.enumerated() { bytes[index % 16] = bytes[index % 16] &* 31 &+ byte }
         bytes[6] = bytes[6] & 0x0F | 0x80

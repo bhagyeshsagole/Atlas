@@ -1,685 +1,249 @@
 import SwiftUI
 import Auth
 
+/// What a friend shares, one week at a time.
 struct FriendProfileView: View {
-
     let friend: FriendProfile
     let friendshipId: String
-
     @Environment(AuthViewModel.self) private var auth
     @Environment(\.dismiss) private var dismiss
-
     @State private var workouts: [FriendWorkout] = []
-    @State private var foodLogs: [FriendFoodLog] = []
-    @State private var healthMetrics: [FriendHealthMetric] = []
+    @State private var meals: [FriendFoodLog] = []
+    @State private var nights: [FriendHealthMetric] = []
+    @State private var tab = Tab.training
+    @State private var sharing: FriendDetail.Sharing?
     @State private var isLoading = true
-    @State private var selectedTab: ProfileTab = .workouts
+    @State private var sharingFailed = false
+    @State private var failedTabs = Set<Tab>()
     @State private var isRemoving = false
-
-    @State private var expandedWorkoutId: String? = nil
-    @State private var workoutSets: [String: [FriendWorkoutSet]] = [:]
-    @State private var loadingWorkoutId: String? = nil
-    @State private var expandedNutritionDate: String? = nil
-
-    // Per-friend inbound notification prefs (default on) — whether *I* get
-    // notified about this specific friend's workouts / meals.
+    @State private var asksRemoval = false
+    @State private var removalFailed = false
     @State private var notifyWorkouts = true
-    @State private var notifyMeals    = true
+    @State private var notifyMeals = true
 
-    @Namespace private var tabNS
-
-    enum ProfileTab: String, CaseIterable, Identifiable {
-        case workouts  = "Workouts"
-        case nutrition = "Nutrition"
-        case recovery  = "Recovery"
+    private enum Tab: String, CaseIterable, Identifiable {
+        case training, food, sleep
         var id: String { rawValue }
+        var title: String { rawValue.capitalizedFirst }
+    }
+
+    private var detail: FriendDetail { FriendDetail(friend: friend.id, client: SupabaseService.shared.client) }
+    private var userId: String { if case .authenticated(let user) = auth.authState { user.id.uuidString.lowercased() } else { "" } }
+
+    /// The last seven days, today on the right.
+    private var week: [Date] {
+        let calendar = Calendar.current, today = calendar.startOfDay(for: .now)
+        return (0..<7).compactMap { calendar.date(byAdding: .day, value: $0 - 6, to: today) }
     }
 
     var body: some View {
         NavigationStack {
-            ZStack {
-                // Blue-to-black gradient backdrop (mirrors SocialsView)
-                Color.black.ignoresSafeArea()
-                LinearGradient(
-                    colors: [Color(hex: "1A3A5C"),
-                             Color(hex: "0B1E30").opacity(0.7),
-                             Color(hex: "050E18").opacity(0.4),
-                             Color.black],
-                    startPoint: .top, endPoint: .bottom
-                )
-                .ignoresSafeArea()
-
-                ScrollView {
-                    VStack(spacing: 20) {
-                        profileHeader
-                        statsRow
-                        notifPrefsCard
-                        tabBar
-                        tabContent
+            AtlasPage {
+                VStack(alignment: .leading, spacing: AtlasDesign.Space.inset) {
+                    Picker("Show", selection: $tab) { ForEach(Tab.allCases) { Text($0.title).tag($0) } }.pickerStyle(.segmented)
+                    content
+                }
+                if removalFailed { LoadRetry("Couldn’t remove this friend.") { await remove() } }
+                if let stores = AthleteSession.shared.stores, let id = UUID(uuidString: friend.id) {
+                    VStack(spacing: 0) {
+                        NavigationLink { FriendSummaryPage(stores: stores, person: id) } label: { AtlasRow("Compare the last 14 days", opens: true) }
+                        NavigationLink { FriendActions(stores: stores, person: id) } label: { AtlasRow("Invite, nudge or manage sharing", opens: true) }
                     }
-                    .padding(.horizontal, 20)
-                    .padding(.top, 4)
-                    .padding(.bottom, 40)
+                    .buttonStyle(PressStyle())
                 }
-                .scrollIndicators(.hidden)
+                AtlasSection("Tell me when \(friend.displayTitle)") {
+                    Toggle("Finishes a workout", isOn: $notifyWorkouts).frame(minHeight: 44)
+                    Toggle("Logs a meal", isOn: $notifyMeals).frame(minHeight: 44)
+                }
+                .onChange(of: notifyWorkouts) { saveAlerts() }.onChange(of: notifyMeals) { saveAlerts() }
+                Button("Remove friend", role: .destructive) { asksRemoval = true }.buttonStyle(ChipStyle()).disabled(isRemoving)
+                    .confirmationDialog("Remove this friend?", isPresented: $asksRemoval, titleVisibility: .visible) {
+                        Button("Remove", role: .destructive) { Task { await remove() } }
+                    } message: { Text("You stop sharing with each other. You can add this person again later.") }
             }
-            .navigationTitle(friend.displayTitle)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbarBackground(.hidden, for: .navigationBar)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Done") { dismiss() }
-                        .foregroundStyle(.white)
-                }
-                ToolbarItem(placement: .primaryAction) {
-                    Button(role: .destructive) {
-                        Task { await removeFriend() }
-                    } label: {
-                        if isRemoving {
-                            ProgressView().tint(Theme.readinessRed)
-                        } else {
-                            Image(systemName: "person.badge.minus")
-                                .foregroundStyle(Theme.readinessRed)
-                        }
+            .navigationTitle(friend.displayTitle).navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .refreshable { await load() }
+        }
+        .tint(AtlasDesign.Ink.primary)
+        .task { await load() }
+    }
+
+    private var isShared: Bool {
+        switch tab {
+        case .training: sharing?.workouts == true
+        case .food: sharing?.meals == true
+        case .sleep: sharing?.sleep == true
+        }
+    }
+
+    private var hasRows: Bool {
+        switch tab {
+        case .training: !workouts.isEmpty
+        case .food: !meals.isEmpty
+        case .sleep: !nights.isEmpty
+        }
+    }
+
+    @ViewBuilder private var content: some View {
+        let failed = failedTabs.contains(tab)
+        if sharingFailed || failed {
+            LoadRetry(sharingFailed ? "Couldn’t check the sharing settings." : "Couldn’t load \(tab.rawValue).") { await load() }
+        }
+        if isLoading && !hasRows { ProgressView("Loading \(tab.rawValue)") } else if !isShared {
+            if !sharingFailed { Label("You both need to share \(tab.rawValue) to see it here.", systemImage: "lock").foregroundStyle(AtlasDesign.Ink.secondary) }
+        } else if hasRows || (!failed && !sharingFailed) {
+            switch tab {
+            case .training: training
+            case .food: food
+            case .sleep: sleep
+            }
+        }
+    }
+
+    // MARK: - Training
+
+    private var training: some View {
+        let dates = workouts.compactMap { Timestamp.date($0.started_at) }, calendar = Calendar.current
+        let counts = week.map { day in dates.count { calendar.isDate($0, inSameDayAs: day) } }, total = counts.reduce(0, +)
+        return Group {
+            PageLead(picture: .weeks(counts, palette: Look.shared.palette), meaning: "Workouts on each of the last seven days", figure: total.formatted(), note: total == 1 ? "workout this week" : "workouts this week", sentence: friend.streak.flatMap { $0 > 1 ? "\($0) weeks in a row." : nil }, tallest: 100)
+            if workouts.isEmpty { Text("No recent workouts.").foregroundStyle(AtlasDesign.Ink.secondary) }
+            VStack(spacing: 0) {
+                ForEach(workouts.prefix(7)) { workout in
+                    NavigationLink { FriendWorkoutPage(friend: friend.id, workout: workout) } label: {
+                        AtlasRow(workout.title ?? workout.workout_type.athleteTitle, detail: Timestamp.date(workout.started_at).map(WorkoutLook.when), value: workout.duration_seconds.map { Words.minutes($0 / 60) }, opens: true)
                     }
                 }
             }
-            .task { await loadData() }
+            .buttonStyle(PressStyle())
         }
     }
 
-    // MARK: - Header
+    // MARK: - Food
 
-    private var profileHeader: some View {
-        HStack(spacing: 14) {
-            ZStack {
-                Circle()
-                    .fill(Color(hex: "1E5FE0").opacity(0.25))
-                    .glassEffect(.regular, in: Circle())
-                Text(friend.initial)
-                    .font(Theme.Font.rounded(26, weight: .bold))
-                    .foregroundStyle(.white)
-            }
-            .frame(width: 64, height: 64)
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text(friend.displayTitle)
-                    .font(Theme.Font.rounded(20, weight: .bold))
-                    .foregroundStyle(.white)
-                if let name = friend.display_name {
-                    Text(name)
-                        .font(Theme.Font.callout)
-                        .foregroundStyle(.white.opacity(0.55))
+    private var food: some View {
+        let calendar = Calendar.current
+        let days = week.map { day in meals.filter { meal in Timestamp.date(meal.logged_at).map { calendar.isDate($0, inSameDayAs: day) } ?? false } }
+        let energy = days.map { $0.compactMap(\.calories).reduce(0, +) }, most = Double(max(energy.max() ?? 0, 1)), logged = energy.filter { $0 > 0 }
+        return Group {
+            PageLead(picture: .columns(energy.map { .init($0 == 0 ? nil : Double($0) / most, .energy) }, rows: 8, thick: 3, gap: 1, palette: Look.shared.palette), meaning: "Energy on each of the last seven days",
+                     figure: logged.isEmpty ? nil : Words.whole(Double(logged.reduce(0, +)) / Double(logged.count)), note: "kcal a day on average", sentence: logged.isEmpty ? "No meals in the last seven days." : nil, tallest: 110)
+            VStack(spacing: 0) {
+                ForEach(Array(zip(week, days)).reversed().filter { !$0.1.isEmpty }, id: \.0) { day, eaten in
+                    DisclosureGroup {
+                        VStack(spacing: 0) { ForEach(eaten) { meal in AtlasRow(meal.description, detail: macros(meal), value: meal.calories.map { "\($0) kcal" }) } }
+                    } label: { AtlasRow(Words.day(day), detail: TrendWords.count(eaten.count, "meal", "meals"), value: "\(eaten.compactMap(\.calories).reduce(0, +).formatted()) kcal") }
                 }
             }
-            Spacer()
-        }
-        .padding(.top, 8)
-    }
-
-    // MARK: - Stats row
-
-    private var statsRow: some View {
-        HStack(spacing: 10) {
-            statCard(label: "Streak",
-                     value: currentStreak > 0 ? "\(currentStreak)d 🔥" : "0d",
-                     color: Theme.accent)
-            statCard(label: "Last Sleep", value: lastNightSleep, color: Theme.metricSleep)
-            statCard(label: "Today Cal",  value: todayCalories,  color: Theme.metricHRV)
         }
     }
 
-    // MARK: - Per-friend notification prefs
-
-    private var notifPrefsCard: some View {
-        VStack(spacing: 0) {
-            notifPrefRow(
-                icon: "dumbbell.fill",
-                title: "Notify me about their workouts",
-                isOn: $notifyWorkouts
-            )
-            Divider().overlay(.white.opacity(0.1)).padding(.leading, 46)
-            notifPrefRow(
-                icon: "fork.knife",
-                title: "Notify me about their meals",
-                isOn: $notifyMeals
-            )
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 4)
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+    private func macros(_ meal: FriendFoodLog) -> String? {
+        let parts = [meal.protein_g.map { "\(Words.whole($0)) g protein" }, meal.carbs_g.map { "\(Words.whole($0)) g carbs" }, meal.fat_g.map { "\(Words.whole($0)) g fat" }].compactMap(\.self)
+        return parts.isEmpty ? nil : parts.joined(separator: ", ")
     }
 
-    private func notifPrefRow(icon: String, title: String, isOn: Binding<Bool>) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: icon)
-                .font(.system(size: 14))
-                .foregroundStyle(Theme.metricSleep)
-                .frame(width: 22)
-            Text(title)
-                .font(Theme.Font.rounded(14, weight: .medium))
-                .foregroundStyle(.white)
-            Spacer()
-            Toggle("", isOn: isOn)
-                .labelsHidden()
-                .tint(Color(hex: "1E5FE0"))
-                .onChange(of: isOn.wrappedValue) { _, _ in saveNotifPrefs() }
+    // MARK: - Sleep
+
+    private var sleep: some View {
+        let shown = nights.prefix(7).filter { $0.sleep_hours != nil }, hours = shown.compactMap(\.sleep_hours)
+        return Group {
+            PageLead(picture: .columns(Array(shown.reversed()).map { .init(min(($0.sleep_hours ?? 0) / 10, 1), .sleep) } + Array(repeating: .init(nil, .sleep), count: 7 - shown.count), rows: 10, thick: 3, gap: 1, palette: Look.shared.palette), meaning: "Hours slept on the last nights",
+                     figure: hours.isEmpty ? nil : Words.hours(hours.reduce(0, +) / Double(hours.count)), note: "a night on average", sentence: hours.isEmpty ? "No sleep readings yet." : nil, tallest: 110)
+            VStack(spacing: 0) {
+                ForEach(shown, id: \.date) { night in
+                    AtlasRow(night.date.split(separator: "-").compactMap { Int($0) }.asDay.map(Words.day) ?? night.date, value: night.sleep_hours.map(Words.hours))
+                }
+            }
         }
-        .padding(.vertical, 12)
     }
 
-    private func saveNotifPrefs() {
+    // MARK: - Loading
+
+    private func saveAlerts() {
         var prefs = SocialNotificationService.shared.friendPrefs(for: friend.id)
         prefs.workoutNotifications = notifyWorkouts
-        prefs.mealNotifications    = notifyMeals
+        prefs.mealNotifications = notifyMeals
         SocialNotificationService.shared.updateFriendPref(friendId: friend.id, prefs: prefs)
     }
 
-    private func statCard(label: String, value: String, color: Color) -> some View {
-        VStack(spacing: 4) {
-            Text(value)
-                .font(Theme.Font.rounded(17, weight: .bold))
-                .foregroundStyle(color)
-                .minimumScaleFactor(0.7)
-                .lineLimit(1)
-            Text(label)
-                .font(Theme.Font.micro)
-                .foregroundStyle(.white.opacity(0.55))
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 14)
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-    }
-
-    // MARK: - Computed stats
-
-    private var currentStreak: Int {
-        let cal = Calendar.current
-        let df  = ISO8601DateFormatter()
-        let today = cal.startOfDay(for: Date())
-        let workoutDays = Set(workouts.compactMap { df.date(from: $0.started_at) }
-            .map { cal.startOfDay(for: $0) })
-        var streak = 0
-        var check  = workoutDays.contains(today)
-            ? today
-            : (cal.date(byAdding: .day, value: -1, to: today) ?? today)
-        while workoutDays.contains(check) {
-            streak += 1
-            check = cal.date(byAdding: .day, value: -1, to: check) ?? check
-        }
-        return streak
-    }
-
-    private var lastNightSleep: String {
-        healthMetrics.first?.sleep_hours.map { String(format: "%.1fh", $0) } ?? "--"
-    }
-
-    private var todayCalories: String {
-        let df = DateFormatter.cached("yyyy-MM-dd")
-        let today = df.string(from: Date())
-        let total = foodLogs.filter { $0.logged_at.hasPrefix(today) }
-            .compactMap(\.calories).reduce(0, +)
-        return total > 0 ? "\(total)" : "--"
-    }
-
-    // MARK: - Tab bar (sliding pill, like NutritionDashboardView)
-
-    private var tabBar: some View {
-        HStack(spacing: 4) {
-            ForEach(ProfileTab.allCases) { t in
-                let on = selectedTab == t
-                Button {
-                    withAnimation(.snappy(duration: 0.25)) { selectedTab = t }
-                    Haptics.selection()
-                } label: {
-                    Text(t.rawValue)
-                        .font(Theme.Font.rounded(15, weight: .semibold))
-                        .foregroundStyle(on ? Color(hex: "1E5FE0") : .white.opacity(0.8))
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 10)
-                        .background {
-                            if on {
-                                Capsule().fill(.white)
-                                    .matchedGeometryEffect(id: "friendTabPill", in: tabNS)
-                            }
-                        }
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-            }
-        }
-        .padding(4)
-        .glassEffect(.regular, in: Capsule())
-    }
-
-    // MARK: - Tab content
-
-    @ViewBuilder
-    private var tabContent: some View {
-        if isLoading {
-            ProgressView().tint(.white).padding(.top, 40)
-        } else {
-            switch selectedTab {
-            case .workouts:   workoutsTab
-            case .nutrition:  nutritionTab
-            case .recovery:   recoveryTab
-            }
-        }
-    }
-
-    // MARK: - Workouts tab (expandable rows)
-
-    private var workoutsTab: some View {
-        VStack(spacing: 10) {
-            sectionLabel("Recent Workouts")
-            if workouts.isEmpty {
-                emptyState("No recent workouts")
-            } else {
-                ForEach(workouts.prefix(7)) { w in workoutRow(w) }
-            }
-        }
-    }
-
-    private func workoutRow(_ w: FriendWorkout) -> some View {
-        let expanded = expandedWorkoutId == w.id
-        return VStack(spacing: 0) {
-            Button {
-                withAnimation(.easeInOut(duration: 0.2)) {
-                    if expanded {
-                        expandedWorkoutId = nil
-                    } else {
-                        expandedWorkoutId = w.id
-                        if workoutSets[w.id] == nil {
-                            Task { await loadWorkoutSets(w.id) }
-                        }
-                    }
-                }
-            } label: {
-                HStack(spacing: 12) {
-                    Image(systemName: workoutIcon(w.workout_type))
-                        .font(.system(size: 15))
-                        .foregroundStyle(Theme.metricSleep)
-                        .frame(width: 26)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(w.title ?? w.workout_type.capitalized)
-                            .font(Theme.Font.rounded(15, weight: .semibold))
-                            .foregroundStyle(.white)
-                            .lineLimit(2)
-                            .fixedSize(horizontal: false, vertical: true)
-                        Text(relativeDate(w.started_at))
-                            .font(Theme.Font.micro)
-                            .foregroundStyle(.white.opacity(0.5))
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    Spacer(minLength: 8)
-                    if let dur = w.duration_seconds {
-                        Text(formatDuration(dur))
-                            .font(Theme.Font.micro)
-                            .foregroundStyle(.white.opacity(0.5))
-                    }
-                    Image(systemName: expanded ? "chevron.up" : "chevron.down")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.4))
-                }
-                .padding(14)
-            }
-            .buttonStyle(.plain)
-
-            if expanded {
-                Divider().overlay(.white.opacity(0.1))
-                workoutDetailContent(w.id)
-                    .padding(.horizontal, 14)
-                    .padding(.bottom, 14)
-            }
-        }
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-    }
-
-    @ViewBuilder
-    private func workoutDetailContent(_ workoutId: String) -> some View {
-        if loadingWorkoutId == workoutId {
-            HStack { Spacer(); ProgressView().tint(.white); Spacer() }.padding(.vertical, 12)
-        } else if let sets = workoutSets[workoutId], !sets.isEmpty {
-            let grouped = Dictionary(grouping: sets, by: \.exercise_name)
-            let orderedKeys = sets.map(\.exercise_name).uniqued()
-            VStack(alignment: .leading, spacing: 10) {
-                ForEach(orderedKeys, id: \.self) { name in
-                    if let exSets = grouped[name] {
-                        exerciseDetailBlock(name: name, sets: exSets)
-                    }
-                }
-            }
-            .padding(.top, 10)
-        } else {
-            Text("No data available")
-                .font(Theme.Font.micro)
-                .foregroundStyle(.white.opacity(0.4))
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 10)
-        }
-    }
-
-    private func exerciseDetailBlock(name: String, sets: [FriendWorkoutSet]) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(name)
-                .font(Theme.Font.rounded(13, weight: .semibold))
-                .foregroundStyle(.white)
-            ForEach(sets) { s in
-                HStack(spacing: 8) {
-                    if s.is_warmup {
-                        Text("W")
-                            .font(.system(size: 9, weight: .bold))
-                            .foregroundStyle(Theme.readinessYellow)
-                            .padding(3)
-                            .background(Theme.readinessYellow.opacity(0.15), in: Circle())
-                    } else {
-                        Text("Set \(s.set_number)")
-                            .font(Theme.Font.micro)
-                            .foregroundStyle(.white.opacity(0.5))
-                            .frame(width: 36, alignment: .leading)
-                    }
-                    if let lb = s.weight_lb {
-                        Text(lb.truncatingRemainder(dividingBy: 1) == 0
-                             ? "\(Int(lb)) lb" : String(format: "%.1f lb", lb))
-                        .font(Theme.Font.micro).fontWeight(.semibold).foregroundStyle(Theme.accent)
-                    }
-                    if let r = s.reps {
-                        Text("× \(r) reps").font(Theme.Font.micro).foregroundStyle(.white.opacity(0.5))
-                    }
-                    if s.weight_lb == nil && s.reps == nil {
-                        Text("—").font(Theme.Font.micro).foregroundStyle(.white.opacity(0.5))
-                    }
-                    Spacer()
-                }
-            }
-        }
-        .padding(12)
-        .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .stroke(.white.opacity(0.08), lineWidth: 0.5)
-        )
-    }
-
-    // MARK: - Nutrition tab (7 days, expandable)
-
-    private var nutritionTab: some View {
-        VStack(spacing: 10) {
-            sectionLabel("Last 7 Days")
-            ForEach(last7Days(), id: \.self) { date in
-                nutritionDayRow(date: date)
-            }
-        }
-    }
-
-    private func nutritionDayRow(date: String) -> some View {
-        let logs     = logsByDate[date] ?? []
-        let totalCal = logs.compactMap(\.calories).reduce(0, +)
-        let expanded = expandedNutritionDate == date
-        return VStack(spacing: 0) {
-            Button {
-                guard !logs.isEmpty else { return }
-                withAnimation(.easeInOut(duration: 0.2)) {
-                    expandedNutritionDate = expanded ? nil : date
-                }
-            } label: {
-                HStack(spacing: 12) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(formatNutritionDate(date))
-                            .font(Theme.Font.rounded(15, weight: .semibold))
-                            .foregroundStyle(logs.isEmpty ? .white.opacity(0.4) : .white)
-                        if !logs.isEmpty {
-                            Text("\(logs.count) meal\(logs.count == 1 ? "" : "s")")
-                                .font(Theme.Font.micro)
-                                .foregroundStyle(.white.opacity(0.5))
-                        }
-                    }
-                    Spacer()
-                    if totalCal > 0 {
-                        HStack(spacing: 3) {
-                            Text("\(totalCal)")
-                                .font(Theme.Font.rounded(15, weight: .bold))
-                                .foregroundStyle(Color(hex: "8FC0FF"))
-                            Text("kcal")
-                                .font(Theme.Font.micro)
-                                .foregroundStyle(.white.opacity(0.5))
-                        }
-                    } else {
-                        Text("—")
-                            .font(Theme.Font.micro)
-                            .foregroundStyle(.white.opacity(0.35))
-                    }
-                    if !logs.isEmpty {
-                        Image(systemName: expanded ? "chevron.up" : "chevron.down")
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(.white.opacity(0.4))
-                    }
-                }
-                .padding(14)
-            }
-            .buttonStyle(.plain)
-            .disabled(logs.isEmpty)
-
-            if expanded {
-                Divider().overlay(.white.opacity(0.1))
-                VStack(spacing: 0) {
-                    ForEach(logs) { log in
-                        HStack(alignment: .top, spacing: 12) {
-                            Image(systemName: mealIcon(log.meal_type))
-                                .font(.system(size: 13))
-                                .foregroundStyle(Color(hex: "8FC0FF"))
-                                .frame(width: 22)
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(log.description)
-                                    .font(Theme.Font.rounded(13, weight: .semibold))
-                                    .foregroundStyle(.white)
-                                    .fixedSize(horizontal: false, vertical: true)
-                                macroLine(log)
-                            }
-                            Spacer()
-                        }
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 8)
-                        if log.id != logs.last?.id {
-                            Divider().overlay(.white.opacity(0.07)).padding(.leading, 48)
-                        }
-                    }
-                }
-                .padding(.bottom, 6)
-            }
-        }
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-    }
-
-    private func macroLine(_ log: FriendFoodLog) -> some View {
-        let parts: [String] = [
-            log.calories.map { "\($0) kcal" },
-            log.protein_g.map  { String(format: "P %.0fg",  $0) },
-            log.carbs_g.map    { String(format: "C %.0fg",  $0) },
-            log.fat_g.map      { String(format: "F %.0fg",  $0) }
-        ].compactMap { $0 }
-        return Text(parts.joined(separator: " · "))
-            .font(Theme.Font.micro)
-            .foregroundStyle(.white.opacity(0.5))
-    }
-
-    private var logsByDate: [String: [FriendFoodLog]] {
-        let shortDf = DateFormatter.cached("yyyy-MM-dd")
-        let isoDf   = ISO8601DateFormatter()
-        return Dictionary(grouping: foodLogs) { log in
-            if let d = isoDf.date(from: log.logged_at) { return shortDf.string(from: d) }
-            return String(log.logged_at.prefix(10))
-        }
-    }
-
-    private func last7Days() -> [String] {
-        let df = DateFormatter.cached("yyyy-MM-dd")
-        return (0..<7).compactMap { i in
-            Calendar.current.date(byAdding: .day, value: -i, to: Date()).map { df.string(from: $0) }
-        }
-    }
-
-    // MARK: - Recovery tab
-
-    private var recoveryTab: some View {
-        VStack(spacing: 10) {
-            sectionLabel("Last 7 Days")
-            if healthMetrics.isEmpty {
-                emptyState("No health data available")
-            } else {
-                ForEach(healthMetrics.prefix(7), id: \.date) { m in healthRow(m) }
-            }
-        }
-    }
-
-    private func healthRow(_ m: FriendHealthMetric) -> some View {
-        HStack(spacing: 12) {
-            Text(shortDate(m.date))
-                .font(Theme.Font.rounded(13, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.5))
-                .frame(width: 48, alignment: .leading)
-            Spacer()
-            if let s = m.sleep_hours {
-                metricPill("\(String(format: "%.1f", s))h", icon: "moon.fill", color: Theme.metricSleep)
-            }
-            if let h = m.hrv_ms {
-                metricPill("\(Int(h))ms", icon: "waveform.path.ecg", color: Theme.metricHRV)
-            }
-            if let r = m.resting_heart_rate {
-                metricPill("\(Int(r))bpm", icon: "heart.fill", color: Theme.metricRHR)
-            }
-        }
-        .padding(14)
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-    }
-
-    private func metricPill(_ value: String, icon: String, color: Color) -> some View {
-        HStack(spacing: 3) {
-            Image(systemName: icon).font(.system(size: 9)).foregroundStyle(color)
-            Text(value).font(Theme.Font.micro).foregroundStyle(.white)
-        }
-        .padding(.horizontal, 7).padding(.vertical, 4)
-        .background(color.opacity(0.12), in: Capsule())
-        .overlay(Capsule().stroke(color.opacity(0.25), lineWidth: 0.5))
-    }
-
-    // MARK: - Shared helpers
-
-    private func sectionLabel(_ text: String) -> some View {
-        Text(text.uppercased())
-            .font(.system(size: 11, weight: .bold, design: .rounded))
-            .foregroundStyle(.white.opacity(0.45))
-            .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private func emptyState(_ text: String) -> some View {
-        VStack(spacing: 10) {
-            Image(systemName: "tray")
-                .font(.system(size: 28, weight: .light))
-                .foregroundStyle(.white.opacity(0.35))
-            Text(text)
-                .font(Theme.Font.callout)
-                .foregroundStyle(.white.opacity(0.45))
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 40)
-    }
-
-    // MARK: - Actions
-
-    private func removeFriend() async {
+    private func remove() async {
+        guard !isRemoving else { return }
         isRemoving = true
-        try? await SocialService.shared.removeFriend(friendshipId: friendshipId, userId: userId)
-        dismiss()
+        defer { isRemoving = false }
+        do {
+            try await SocialService.shared.removeFriend(friendshipId: friendshipId, userId: userId)
+            dismiss()
+        } catch { removalFailed = true }
     }
 
-    private var userId: String {
-        guard case .authenticated(let user) = auth.authState else { return "" }
-        return user.id.uuidString.lowercased()
-    }
-
-    // MARK: - Data loading
-
-    @MainActor
-    private func loadData() async {
+    private func load() async {
         isLoading = true
+        defer { isLoading = false }
         let prefs = SocialNotificationService.shared.friendPrefs(for: friend.id)
-        notifyWorkouts = prefs.workoutNotifications
-        notifyMeals    = prefs.mealNotifications
-        async let w = SocialService.shared.fetchFriendWorkouts(friendId: friend.id)
-        async let f = SocialService.shared.fetchFriendFoodLogs(friendId: friend.id)
-        async let h = SocialService.shared.fetchFriendHealthMetrics(friendId: friend.id)
-        let (fetchedWorkouts, fetchedFoodLogs, fetchedMetrics) = await (w, f, h)
-        workouts      = fetchedWorkouts
-        foodLogs      = fetchedFoodLogs
-        healthMetrics = fetchedMetrics
-        isLoading = false
-    }
-
-    private func loadWorkoutSets(_ workoutId: String) async {
-        loadingWorkoutId = workoutId
-        workoutSets[workoutId] = await SocialService.shared.fetchWorkoutDetail(workoutId: workoutId)
-        loadingWorkoutId = nil
-    }
-
-    // MARK: - Formatting
-
-    private func workoutIcon(_ type: String) -> String {
-        switch type {
-        case "run": return "figure.run"
-        case "swim": return "figure.pool.swim"
-        default: return "dumbbell.fill"
-        }
-    }
-
-    private func mealIcon(_ type: String) -> String {
-        switch type {
-        case "breakfast":    return "sunrise.fill"
-        case "lunch":        return "sun.max.fill"
-        case "dinner":       return "moon.fill"
-        case "pre_workout":  return "bolt.fill"
-        case "post_workout": return "checkmark.circle.fill"
-        default:             return "fork.knife"
-        }
-    }
-
-    private func relativeDate(_ iso: String) -> String {
-        guard let date = ISO8601DateFormatter().date(from: iso) else { return "" }
-        let diff = Date().timeIntervalSince(date)
-        if diff < 3600  { return "Just now" }
-        if diff < 86400 { return "\(Int(diff / 3600))h ago" }
-        return "\(Int(diff / 86400))d ago"
-    }
-
-    private func formatNutritionDate(_ dateStr: String) -> String {
-        let df = DateFormatter.cached("yyyy-MM-dd")
-        guard let d = df.date(from: dateStr) else { return dateStr }
-        let today     = df.string(from: Date())
-        let yesterday = df.string(from: Calendar.current.date(byAdding: .day, value: -1, to: Date()) ?? Date())
-        if dateStr == today     { return "Today" }
-        if dateStr == yesterday { return "Yesterday" }
-        let out = DateFormatter.cached("EEE, MMM d")
-        return out.string(from: d)
-    }
-
-    private func shortDate(_ iso: String) -> String {
-        let f = DateFormatter.cached("yyyy-MM-dd")
-        guard let d = f.date(from: iso) else { return iso }
-        let out = DateFormatter.cached("MMM d")
-        return out.string(from: d)
-    }
-
-    private func formatDuration(_ seconds: Int) -> String {
-        let h = seconds / 3600; let m = (seconds % 3600) / 60
-        return h > 0 ? "\(h)h \(m)m" : "\(m)m"
+        (notifyWorkouts, notifyMeals) = (prefs.workoutNotifications, prefs.mealNotifications)
+        do {
+            let scope = try await detail.sharing()
+            sharing = scope
+            sharingFailed = false
+            failedTabs.removeAll()
+            if !scope.workouts { workouts = [] }
+            if !scope.meals { meals = [] }
+            if !scope.sleep { nights = [] }
+            if scope.workouts { do { workouts = try await detail.workouts() } catch { failedTabs.insert(.training) } }
+            if scope.meals { do { meals = try await detail.meals() } catch { failedTabs.insert(.food) } }
+            if scope.sleep { do { nights = try await detail.sleep() } catch { failedTabs.insert(.sleep) } }
+        } catch { if !error.isCancellation { sharingFailed = true } }
     }
 }
 
-// MARK: - Array unique helper
+private extension [Int] {
+    var asDay: Date? { count == 3 ? Calendar.current.date(from: DateComponents(year: self[0], month: self[1], day: self[2])) : nil }
+}
 
-private extension Array where Element: Hashable {
-    func uniqued() -> [Element] {
-        var seen = Set<Element>()
-        return filter { seen.insert($0).inserted }
+/// The exercises and sets of a friend's workout.
+private struct FriendWorkoutPage: View {
+    let friend: String
+    let workout: FriendWorkout
+    @State private var loaded: WorkoutDetails.Workout?
+    @State private var failed = false
+    @State private var isMissing = false
+
+    var body: some View {
+        AtlasPage {
+            VStack(alignment: .leading, spacing: AtlasDesign.Space.hair) {
+                if let seconds = workout.duration_seconds { Figure(value: Words.minutes(seconds / 60)) }
+                if let date = Timestamp.date(workout.started_at) { Text(WorkoutLook.when(date)).font(.title3) }
+            }
+            if failed { LoadRetry("Couldn’t load the exercises.") { await load() } } else if isMissing { Text("This workout is no longer available.") } else if let loaded {
+                if loaded.exercises.isEmpty { Text("No exercises recorded.").foregroundStyle(AtlasDesign.Ink.secondary) }
+                ForEach(loaded.exercises) { exercise in
+                    AtlasSection(exercise.name) {
+                        VStack(spacing: 0) {
+                            ForEach(exercise.sets) { row in
+                                AtlasRow("Set \(row.set_number)" + (row.is_warmup == true ? ", warm-up" : ""), value: [row.pounds.map(load), row.reps.map { TrendWords.count($0, "rep", "reps") }].compactMap(\.self).joined(separator: ", "))
+                            }
+                        }
+                    }
+                }
+            } else { ProgressView("Loading the exercises") }
+        }
+        .navigationTitle(workout.title ?? workout.workout_type.athleteTitle).navigationBarTitleDisplayMode(.inline)
+        .task { await load() }
+    }
+
+    private func load(_ pounds: Double) -> String {
+        let unit = UserPreferences.shared.weightUnit
+        return "\((unit == "kg" ? WeightConversion.kg(fromLb: pounds) : pounds).formatted(.number.precision(.fractionLength(0...1)))) \(unit)"
+    }
+
+    private func load() async {
+        guard let id = UUID(uuidString: workout.id) else { isMissing = true; return }
+        do {
+            loaded = try await FriendDetail(friend: friend, client: SupabaseService.shared.client).workout(id)
+            isMissing = loaded == nil
+            failed = false
+        } catch { if !error.isCancellation { failed = true } }
     }
 }

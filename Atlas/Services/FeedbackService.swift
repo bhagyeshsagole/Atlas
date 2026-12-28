@@ -13,11 +13,11 @@ enum FeedbackCategory: String, CaseIterable, Identifiable, Sendable {
 
     var title: String {
         switch self {
-        case .bug: "Bug Report"
-        case .featureRequest: "Feature Request"
-        case .general: "General Feedback"
+        case .bug: "A bug"
+        case .featureRequest: "An idea"
+        case .general: "Atlas in general"
         case .praise: "Praise"
-        case .other: "Other"
+        case .other: "Something else"
         }
     }
 

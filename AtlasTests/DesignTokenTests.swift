@@ -13,23 +13,18 @@ struct DesignTokenTests {
         #expect(AtlasDesign.expansion(reducedMotion: true) == nil)
     }
 
-    @Test func adaptiveContrast() throws {
-        for style in [UIUserInterfaceStyle.light, .dark] {
-            for contrast in [UIAccessibilityContrast.normal, .high] {
-                let traits = UITraitCollection { $0.userInterfaceStyle = style; $0.accessibilityContrast = contrast }
-                func luminance(_ color: Color) throws -> CGFloat {
-                    let native = UIColor(color).resolvedColor(with: traits)
-                    var white: CGFloat = 0, alpha: CGFloat = 0
-                    try #require(native.getWhite(&white, alpha: &alpha))
-                    #expect(alpha == 1)
-                    return white
+    /// Every word has to be readable in the darkest corner of the background, with both color sets and in gray.
+    @Test func contrast() {
+        for colors in ColorSet.allCases {
+            let palette = DotPalette(colors: colors)
+            for tones in [palette.room, DotPalette.grayRoom] {
+                for corner in [tones.base, tones.light, tones.shade, tones.cool] {
+                    for word in [Tone.ink, AtlasDesign.Ink.secondaryTone] { #expect(word.contrast(with: corner) >= 4.5) }
                 }
-                let text = try luminance(AtlasDesign.Ink.primary)
-                let canvas = try luminance(AtlasDesign.Ink.background)
-                #expect(abs(text - canvas) > 0.9)
-                #expect(try luminance(AtlasDesign.Ink.supporting(.increased)) == text)
-                #expect(try luminance(AtlasDesign.Ink.boundary(.increased)) == text)
             }
+            for role in DotRole.allCases { #expect(palette.text(role).contrast(with: palette.room.shade) >= 4.5, "\(role)") }
         }
+        #expect(AtlasDesign.Ink.supporting(.increased) == AtlasDesign.Ink.primary)
+        #expect(AtlasDesign.Ink.boundary(.increased) == AtlasDesign.Ink.primary)
     }
 }

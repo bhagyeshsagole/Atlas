@@ -124,7 +124,7 @@ final class MessagesService {
         do {
             try await supabase
                 .from("coach_messages")
-                .update(["read_at": ISO8601DateFormatter().string(from: Date())])
+                .update(["read_at": Date().formatted(.iso8601)])
                 .eq("recipient_id", value: userId)
                 .is("read_at", value: nil)
                 .execute()
@@ -142,7 +142,7 @@ final class MessagesService {
                     sender_id: messages[i].sender_id,
                     recipient_id: messages[i].recipient_id,
                     content: messages[i].content,
-                    read_at: ISO8601DateFormatter().string(from: Date()),
+                    read_at: Date().formatted(.iso8601),
                     created_at: messages[i].created_at
                 )
             }

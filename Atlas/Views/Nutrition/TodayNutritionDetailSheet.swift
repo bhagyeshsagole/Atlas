@@ -42,7 +42,10 @@ struct TodayNutritionDetailSheet: View {
                     Spacer().frame(height: Theme.Spacing.xs)
 
                     // ── Summary card ──────────────────────────────────────
-                    summarySection
+                    if !summary.logs.isEmpty {
+                        if goals != nil { summarySection }
+                        else { LoggedNutrients(logs: summary.logs) }
+                    }
 
                     // ── Meal list ─────────────────────────────────────────
                     if summary.logs.isEmpty {
@@ -93,7 +96,7 @@ struct TodayNutritionDetailSheet: View {
                 }
             }
         }
-        .presentationBackground(Theme.background)
+        .presentationBackground { AtlasRoom() }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
     }
@@ -121,7 +124,7 @@ struct TodayNutritionDetailSheet: View {
             )
         }
         .padding(Theme.Spacing.md)
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous))
+        .atlasCard()
     }
 
     private func macroRow(label: String, percent: Int, fraction: Double, colors: [Color]) -> some View {
@@ -146,7 +149,7 @@ struct TodayNutritionDetailSheet: View {
                         .fill(LinearGradient(colors: colors, startPoint: .leading, endPoint: .trailing))
                         .frame(width: geo.size.width * max(0.02, fraction), height: 14)
                 }
-                .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .atlasCard(Theme.Radius.sm)
             }
             .frame(height: 14)
         }
@@ -213,7 +216,7 @@ struct TodayNutritionDetailSheet: View {
                 showDeleteAlert = true
             } label: {
                 Image(systemName: "trash")
-                    .font(.system(size: 14))
+                    .font(Theme.Font.rounded(14))
                     .foregroundStyle(.red.opacity(0.7))
             }
             .buttonStyle(.plain)
@@ -223,7 +226,7 @@ struct TodayNutritionDetailSheet: View {
             RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
                 .fill(Theme.textSecondary.opacity(0.06))
         )
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous))
+        .atlasCard(Theme.Radius.md)
     }
 
     // MARK: - Empty State
@@ -231,7 +234,7 @@ struct TodayNutritionDetailSheet: View {
     private var emptyState: some View {
         VStack(spacing: Theme.Spacing.sm) {
             Image(systemName: "fork.knife")
-                .font(.system(size: 32, weight: .light))
+                .font(Theme.Font.rounded(32, weight: .light))
                 .foregroundStyle(Theme.textSecondary)
             Text("No meals logged today")
                 .font(Theme.Font.headline)
@@ -243,7 +246,7 @@ struct TodayNutritionDetailSheet: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, Theme.Spacing.xl)
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous))
+        .atlasCard()
     }
 
     // MARK: - Delete

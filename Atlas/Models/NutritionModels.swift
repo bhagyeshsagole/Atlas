@@ -77,12 +77,7 @@ struct FoodLog: Identifiable, Codable {
 
     /// Parsed logged_at for display
     var loggedAtDate: Date? {
-        let full = ISO8601DateFormatter()
-        full.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let d = full.date(from: logged_at) { return d }
-        let basic = ISO8601DateFormatter()
-        basic.formatOptions = [.withInternetDateTime]
-        return basic.date(from: logged_at)
+        Timestamp.date(logged_at)
     }
 
     var mealTypeLabel: String {

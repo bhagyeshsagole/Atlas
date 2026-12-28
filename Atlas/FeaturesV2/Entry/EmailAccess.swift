@@ -65,7 +65,7 @@ struct EmailAccess: View {
                         Button { perform(form.submission) } label: {
                             if let operation = form.inFlight {
                                 HStack(spacing: Space.tight) {
-                                    ProgressView().tint(Ink.background).accessibilityHidden(true)
+                                    ProgressView().tint(Ink.onPrimary).accessibilityHidden(true)
                                     Text(operation == .reset ? "Sending email…" :
                                             creating ? "Creating account…" : "Signing in…")
                                 }
@@ -102,7 +102,7 @@ struct EmailAccess: View {
                 }
             }
         }
-        .background(Ink.background)
+        .atlasRoom()
         .toolbar(.visible, for: .navigationBar)
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(busy)

@@ -1,3 +1,4 @@
+import SwiftUI
 import ActivityKit
 import AppIntents
 import Foundation
@@ -28,6 +29,9 @@ struct WorkoutActivityAttributes: ActivityAttributes {
         var recentClimbs: [ClimbRow] = []
         /// The rest or hang that runs now. Nil between them, and in activities from earlier versions.
         var timer: SessionTimer? = nil
+        /// The name of the person's `ColorSet`. Nil in activities from earlier versions, like the unit.
+        var colors: String? = nil
+        var usesKilograms: Bool? = nil
 
         struct SetRow: Codable, Hashable {
             var setNumber: Int
@@ -72,11 +76,11 @@ struct SessionTimer: Codable, Hashable, Sendable {
 
 /// The buttons beside a rest on the Lock Screen and in the Dynamic Island. The system runs this in the app.
 struct ChangeRestIntent: LiveActivityIntent {
-    static let title: LocalizedStringResource = "Change the rest"
+    static let title: LocalizedStringResource = "Adjust rest timer"
     static let isDiscoverable = false
 
     /// Seconds to add, or a negative number to remove. Nil ends the rest.
-    @Parameter(title: "Seconds")
+    @Parameter(title: "Seconds to add or subtract")
     var seconds: Int?
 
     init() {}
@@ -88,6 +92,25 @@ struct ChangeRestIntent: LiveActivityIntent {
     func perform() async throws -> some IntentResult {
         let seconds = seconds
         await MainActor.run { Self.change?(seconds) }
+        return .result()
+    }
+}
+
+enum AtlasControlDestination: String, AppEnum {
+    case water, hangboard
+    static let typeDisplayRepresentation: TypeDisplayRepresentation = "Atlas tool"
+    static let caseDisplayRepresentations: [Self: DisplayRepresentation] = [.water: "Log water", .hangboard: "Hang timer"]
+    var url: URL? { URL(string: self == .water ? "atlas://go/log/water" : "atlas://go/hangboard") }
+}
+
+struct OpenAtlasTool: OpenIntent {
+    static let title: LocalizedStringResource = "Open Atlas tool"
+    @Parameter(title: "Tool") var target: AtlasControlDestination
+    @MainActor static var open: ((URL) -> Void)?
+    init() {}
+    init(_ destination: AtlasControlDestination) { target = destination }
+    @MainActor func perform() async throws -> some IntentResult {
+        if let url = target.url { Self.open?(url) }
         return .result()
     }
 }

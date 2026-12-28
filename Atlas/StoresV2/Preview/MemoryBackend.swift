@@ -32,9 +32,10 @@ actor MemoryBackend: AthleteBackend {
 
     /// A row that disappears on the server, such as a session deleted on another phone.
     func forget(_ table: String, _ id: UUID) { tables[table]?.removeAll { ($0["id"] as? String)?.lowercased() == id.uuidString.lowercased() } }
+    func clear(_ table: String) { tables[table] = nil }
     func count(_ table: String) -> Int { tables[table]?.count ?? 0 }
-    func value(_ table: String, _ column: String, where id: UUID) -> String? {
-        tables[table]?.first { ($0["id"] as? String)?.lowercased() == id.uuidString.lowercased() }?[column].map { "\($0)" }
+    func value(_ table: String, _ column: String, where id: UUID, key: String = "id") -> String? {
+        tables[table]?.first { ($0[key] as? String)?.lowercased() == id.uuidString.lowercased() }?[column].map { "\($0)" }
     }
 
     private func check(_ table: String) throws {
@@ -136,13 +137,21 @@ struct MemoryHealth: HealthSource {
     var steps: Double?
     var maximum: Int?
     var age: Int?
+    var pulse: [Reading] = []
+    var devices: [String: String] = [:]
+    var recorded: [RecordedSession] = []
+    var facts = PersonFacts()
 
     func readings(in days: DateInterval) async -> [Reading] { readings.filter { days.contains($0.day) } }
     func nights(in days: DateInterval) async -> [Night] { nights.filter { days.contains($0.day) } }
     func weighings(in days: DateInterval) async -> [Weighing] { weighings.filter { days.contains($0.day) } }
     func effort(during workout: DateInterval) async -> [EffortTrace.Sample] { samples }
     func steps(during workout: DateInterval) async -> Double? { steps }
-    func save(_ meal: MealMemory.Item) async {}
+    func save(_ meal: Tables.MealWrite) async {}
     func heartLimits() async -> (maximum: Int?, age: Int?) { (maximum, age) }
+    func sleepingPulse(during nights: [Night]) async -> [Reading] { pulse.filter { reading in nights.contains { $0.day == reading.day } } }
+    func names() async -> [String: String] { devices }
+    func person() async -> PersonFacts { facts }
+    func workouts(in period: DateInterval) async -> [RecordedSession] { recorded.filter { $0.end > period.start && $0.start < period.end } }
 }
 #endif

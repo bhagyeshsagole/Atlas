@@ -17,11 +17,25 @@ final class EntryLayoutTests: XCTestCase {
                      createdAt: Date(), updatedAt: Date())
         let b = User(id: UUID(), appMetadata: [:], userMetadata: [:], aud: "authenticated",
                      createdAt: Date(), updatedAt: Date())
+        let router = AppDeepLinkRouter()
+        var destinations: [AppDeepLinkRouter.Action] = []
         var presentations = [EntryPolicy]()
         var dismissals = 0
-        let gate = LaunchGate {
+        let name = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let intro = IntroHistory(defaults: defaults)
+        intro.finish(a.id)
+        intro.finish(b.id)
+        let gate = LaunchGate(history: intro) {
             Text("Account content")
-                .onAppear { presentations.append(auth.entry) }
+                .onAppear {
+                    presentations.append(auth.entry)
+                    if let pending = router.pendingAction {
+                        destinations.append(pending)
+                        router.pendingAction = nil
+                    }
+                }
                 .onDisappear { dismissals += 1 }
         }
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
@@ -54,6 +68,21 @@ final class EntryLayoutTests: XCTestCase {
         auth.authState = .unauthenticated
         try await settle()
         XCTAssertEqual(presentations.count, 2)
+
+        IntroHistory.erase(b.id, defaults: defaults)
+        XCTAssertTrue(router.route(Route.Feature.journal.url))
+        auth.onboardingComplete = true
+        auth.authState = .authenticated(b)
+        try await settle()
+        XCTAssertEqual(presentations.count, 2, "A new sign-in must wait before building Home.")
+        XCTAssertTrue(intro.needsIntro(.signedIn(b.id)))
+        XCTAssertEqual(router.pendingAction, .openTab(0))
+        XCTAssertTrue(destinations.isEmpty)
+        intro.finish(b.id)
+        try await settle()
+        XCTAssertEqual(presentations.count, 3)
+        XCTAssertEqual(destinations, [.openTab(0)])
+        XCTAssertNil(router.pendingAction)
     }
 
     func testLaunchStates() async throws {
@@ -82,9 +111,18 @@ final class EntryLayoutTests: XCTestCase {
     }
 
     func testHealth() async throws {
-        XCTAssertEqual(PermissionFlow.firstStep(healthAvailable: false), .notifications)
+        XCTAssertEqual(PermissionFlow.firstStep(healthAvailable: false), .about)
         XCTAssertEqual(PermissionFlow.firstStep(healthAvailable: true), .health)
         try await check("health") { HealthPrimer(onContinue: { XCTFail("Advanced without a choice") }) }
+    }
+
+    func testAboutYou() async throws {
+        let stores = await PreviewScene.dayOne.stores()
+        defer { stores.close() }
+        XCTAssertTrue(AboutPrimer.isNeeded(stores))
+        try await check("about") { AboutPrimer(stores: stores) { XCTFail("Advanced without a choice") } }
+        stores.preferences.change { $0.sex = .other }
+        XCTAssertFalse(AboutPrimer.isNeeded(stores))
     }
 
     func testRecovery() async throws {

@@ -54,18 +54,49 @@ struct AppleHealth: HealthSource {
         return try? await query.result(for: store)?.sumQuantity()?.doubleValue(for: .count())
     }
 
-    func save(_ meal: MealMemory.Item) async {
+    func save(_ meal: Tables.MealWrite) async {
         // Without permission nothing is written, and the meal is still in Atlas.
-        try? await HealthKitService.shared.writeNutrition(foodLogId: meal.id, loggedAt: meal.date, calories: meal.kcal, proteinG: meal.proteinG, carbsG: meal.carbsG,
-                                                          fatG: meal.fatG, fiberG: meal.fiberG, sugarG: nil, sodiumMg: nil)
+        try? await HealthKitService.shared.writeNutrition(foodLogId: meal.id, loggedAt: meal.loggedAt, calories: meal.calories, proteinG: meal.proteinG, carbsG: meal.carbsG,
+                                                          fatG: meal.fatG, fiberG: meal.fiberG, sugarG: meal.sugarG, sodiumMg: meal.sodiumMg)
     }
 
     func heartLimits() async -> (maximum: Int?, age: Int?) {
         let year = DateInterval(start: .now.addingTimeInterval(-365 * 86_400), end: .now)
         let query = HKStatisticsQueryDescriptor(predicate: .quantitySample(type: HKQuantityType(.heartRate), predicate: HKQuery.predicateForSamples(withStart: year.start, end: year.end)), options: .discreteMax)
         let highest = try? await query.result(for: store)?.maximumQuantity()?.doubleValue(for: .count().unitDivided(by: .minute()))
-        // Atlas doesn't ask for the date of birth, so the athlete enters a maximum or an age.
-        return (highest.flatMap { (120...230).contains($0) ? Int($0) : nil }, nil)
+        let born = (try? store.dateOfBirthComponents()).flatMap { Calendar(identifier: .gregorian).date(from: $0) }
+        let age = born.flatMap { Calendar.current.dateComponents([.year], from: $0, to: .now).year }.flatMap { (0...120).contains($0) ? $0 : nil }
+        return (highest.flatMap { (120...230).contains($0) ? Int($0) : nil }, age)
+    }
+
+    func person() async -> PersonFacts {
+        guard HKHealthStore.isHealthDataAvailable() else { return PersonFacts() }
+        // Health throws for what it wasn't allowed to share, and answers "not set" for what nobody entered.
+        let sex: Sex? = switch (try? store.biologicalSex())?.biologicalSex {
+        case .female: .female
+        case .male: .male
+        case .other: .other
+        default: nil
+        }
+        let heights = HKSampleQueryDescriptor(predicates: [.quantitySample(type: HKQuantityType(.height))], sortDescriptors: [SortDescriptor(\.startDate, order: .reverse)], limit: 1)
+        let height = (try? await heights.result(for: store))?.first?.quantity.doubleValue(for: .meterUnit(with: .centi))
+        return PersonFacts(sex: sex, birthYear: (try? store.dateOfBirthComponents())?.year.flatMap { $0 >= 1_900 ? $0 : nil }, heightCm: height.flatMap { (50...300).contains($0) ? ($0 * 10).rounded() / 10 : nil })
+    }
+
+    func sleepingPulse(during nights: [Night]) async -> [Reading] {
+        guard !nights.isEmpty else { return [] }
+        // Only the nights, because a watch writes the pulse all day.
+        let windows = nights.map { HKQuery.predicateForSamples(withStart: $0.asleep.start, end: $0.asleep.end) }
+        let query = HKSampleQueryDescriptor(predicates: [.quantitySample(type: HKQuantityType(.heartRate), predicate: NSCompoundPredicate(orPredicateWithSubpredicates: windows))], sortDescriptors: [SortDescriptor(\.startDate)])
+        let samples = (try? await query.result(for: store)) ?? [], unit = HKUnit.count().unitDivided(by: .minute())
+        return SleepingPulse.readings(samples.map { .init(source: Self.source($0), date: $0.startDate, rate: $0.quantity.doubleValue(for: unit)) }, nights: nights)
+    }
+
+    func names() async -> [String: String] {
+        async let heart = HKSourceQueryDescriptor(predicate: .quantitySample(type: HKQuantityType(.heartRate))).result(for: store)
+        async let sleep = HKSourceQueryDescriptor(predicate: .categorySample(type: HKCategoryType(.sleepAnalysis))).result(for: store)
+        let found = ((try? await heart) ?? []) + ((try? await sleep) ?? [])
+        return Dictionary(found.map { ($0.bundleIdentifier, $0.name) }, uniquingKeysWith: { first, _ in first })
     }
 
     // MARK: - Queries
@@ -113,6 +144,30 @@ struct AppleHealth: HealthSource {
         let stages = HKCategoryValueSleepAnalysis.predicateForSamples(equalTo: HKCategoryValueSleepAnalysis.allAsleepValues)
         let query = HKSampleQueryDescriptor(predicates: [.categorySample(type: HKCategoryType(.sleepAnalysis), predicate: NSCompoundPredicate(andPredicateWithSubpredicates: [window, stages]))], sortDescriptors: [])
         return Dictionary(grouping: (try? await query.result(for: store)) ?? [], by: Self.source).mapValues { $0.map { DateInterval(start: $0.startDate, end: $0.endDate) } }
+    }
+
+    func workouts(in period: DateInterval) async -> [RecordedSession] {
+        let query = HKSampleQueryDescriptor(predicates: [.workout(HKQuery.predicateForSamples(withStart: period.start, end: period.end))], sortDescriptors: [SortDescriptor(\.startDate)])
+        return ((try? await query.result(for: store)) ?? []).filter { $0.sourceRevision.source != .default() }.map { workout in
+            let discipline = Self.discipline(workout.workoutActivityType)
+            func total(_ type: HKQuantityTypeIdentifier, _ unit: HKUnit) -> Double? { workout.statistics(for: HKQuantityType(type))?.sumQuantity()?.doubleValue(for: unit) }
+            let distance: HKQuantityTypeIdentifier? = switch discipline { case .running: .distanceWalkingRunning; case .swimming: .distanceSwimming; case .cycling: .distanceCycling; default: nil }
+            return RecordedSession(id: workout.uuid, type: discipline.map(History.workoutType) ?? "other", source: Self.source(workout), start: workout.startDate, end: workout.endDate,
+                                   energyKcal: total(.activeEnergyBurned, .kilocalorie()), distanceKm: distance.flatMap { total($0, .meterUnit(with: .kilo)) }, discipline: discipline)
+        }
+    }
+
+    /// Nil for everything Atlas has no page for, such as a walk.
+    static func discipline(_ type: HKWorkoutActivityType) -> Discipline? {
+        switch type {
+        case .running: .running
+        case .swimming: .swimming
+        case .cycling: .cycling
+        case .climbing: .bouldering
+        case .traditionalStrengthTraining, .functionalStrengthTraining: .lifting
+        case .swimBikeRun: .triathlon
+        default: nil
+        }
     }
 
     // MARK: - Devices

@@ -65,7 +65,7 @@ struct Recovery: View {
                         Button(action: save) {
                             if busy {
                                 HStack(spacing: Space.tight) {
-                                    ProgressView().tint(Ink.background).accessibilityHidden(true)
+                                    ProgressView().tint(Ink.onPrimary).accessibilityHidden(true)
                                     Text("Updating password…")
                                 }
                             } else {
@@ -90,10 +90,8 @@ struct Recovery: View {
                     }
                 }
             }
-            .background(Ink.background)
+            .atlasRoom()
             .navigationBarTitleDisplayMode(.inline)
-            .toolbarBackground(Ink.background, for: .navigationBar)
-            .toolbarBackground(.visible, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel", role: .cancel) { dismiss() }

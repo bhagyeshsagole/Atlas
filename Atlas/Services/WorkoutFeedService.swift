@@ -146,12 +146,20 @@ final class WorkoutFeedService {
         SupabaseService.shared.logUserScopedQuery(table: "workouts", userId: userIdValue)
         // The database removes the sets, run and climbs with the workout. Deleting them first could empty a
         // workout that then stays.
-        try await supabase
-            .from("workouts")
-            .delete()
-            .eq("id", value: workoutId.uuidString)
-            .eq("user_id", value: userIdValue)
-            .execute()
+        let remove = { [supabase] () async throws -> Void in
+            try await supabase
+                .from("workouts")
+                .delete()
+                .eq("id", value: workoutId.uuidString)
+                .eq("user_id", value: userIdValue)
+                .execute()
+        }
+        // A session that this phone didn't send yet would otherwise arrive after its deletion.
+        if let stores = AthleteSession.shared.stores, stores.account == userId {
+            try await stores.history.delete(workoutId, onServer: remove)
+        } else {
+            try await remove()
+        }
 
         feedItems.removeAll { $0.id == workoutId }
         await AtlasSpotlightIndexer.shared.deleteWorkout(id: workoutId)
@@ -249,21 +257,10 @@ final class WorkoutFeedService {
                     .value
             }
 
-            let isoFull = ISO8601DateFormatter()
-            isoFull.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-            let isoBasic = ISO8601DateFormatter()
-
             return rows.compactMap { row in
-                let startDate: Date
-                if let d = isoFull.date(from: row.started_at) {
-                    startDate = d
-                } else if let d = isoBasic.date(from: row.started_at) {
-                    startDate = d
-                } else {
-                    return nil
-                }
+                guard let startDate = Timestamp.date(row.started_at) else { return nil }
 
-                let endDate = row.ended_at.flatMap { isoFull.date(from: $0) ?? isoBasic.date(from: $0) }
+                let endDate = row.ended_at.flatMap(Timestamp.date)
 
                 var runStats: RunStats? = nil
                 if let rd = row.run_details {
@@ -488,4 +485,5 @@ final class WorkoutFeedService {
 extension Notification.Name {
     static let atlasWorkoutsDidSync = Notification.Name("atlasWorkoutsDidSync")
     static let runGoalsDidUpdate = Notification.Name("runGoalsDidUpdate")
+    static let liftGoalsDidUpdate = Notification.Name("liftGoalsDidUpdate")
 }

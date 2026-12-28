@@ -8,6 +8,8 @@ struct HomeHeaderView: View {
 
     let metrics: HealthMetrics?
     let extended: ExtendedHealthMetrics
+    var averages: (hrv: Double?, rhr: Double?) = (nil, nil)
+    var loadFailed = false
     let isLoadingMetrics: Bool
     let onConnectHealth: () -> Void
     let onSettingsTap: () -> Void
@@ -20,7 +22,7 @@ struct HomeHeaderView: View {
                 Spacer()
                 Button(action: onSettingsTap) {
                     Image(systemName: "gearshape")
-                        .font(.system(size: 16, weight: .medium))
+                        .font(Theme.Font.rounded(16, weight: .medium))
                 }
                 .buttonStyle(.glass)
                 .buttonBorderShape(.circle)
@@ -32,6 +34,7 @@ struct HomeHeaderView: View {
             RecoveryMetricsCubes(
                 metrics: metrics,
                 extended: extended,
+                averages: averages, loadFailed: loadFailed,
                 isLoading: isLoadingMetrics,
                 onConnectHealth: onConnectHealth
             )

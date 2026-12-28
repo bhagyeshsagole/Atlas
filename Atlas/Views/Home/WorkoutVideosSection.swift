@@ -1,431 +1,127 @@
 import SwiftUI
 
-// MARK: - MediaLibraryView
-// Vertically-stacked media sections. Each section supports YouTube, Spotify,
-// SoundCloud, Apple Music, and Apple Podcasts. Up to 6 sections total.
-// Users can rename and delete sections; long-press a card to remove it.
-
+/// Links to videos, music and podcasts in up to six sections.
 struct MediaLibraryView: View {
-
     let userId: UUID
     @Bindable var service: MediaLibraryService
-    var onAddWorkoutGroup: (() -> Void)? = nil
-
-    @State private var showAddSection = false
-    @State private var newSectionName = ""
-    @State private var renamingSection: MediaSection? = nil
-    @State private var renameText = ""
-    @State private var addingItemToSection: MediaSection? = nil
+    var onAddWorkoutGroup: (() -> Void)?
+    @State private var asksName = false
+    @State private var name = ""
+    @State private var renaming: MediaSection?
+    @State private var adding: MediaSection?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
-            ForEach(service.sections) { section in
-                mediaSectionView(section)
-            }
-
+        VStack(alignment: .leading, spacing: AtlasDesign.Space.section) {
+            ForEach(service.sections) { section($0) }
             if service.canAddSection {
-                addSectionButton
-            }
-        }
-        // Add new section
-        .alert("New Section", isPresented: $showAddSection) {
-            TextField("Section name", text: $newSectionName)
-                .autocorrectionDisabled()
-            Button("Add") {
-                let name = newSectionName.trimmingCharacters(in: .whitespaces)
-                guard !name.isEmpty else { return }
-                service.addSection(name: name)
-                newSectionName = ""
-            }
-            Button("Cancel", role: .cancel) { newSectionName = "" }
-        } message: {
-            Text("Name this media section.")
-        }
-        // Rename section
-        .alert("Rename Section", isPresented: Binding(
-            get: { renamingSection != nil },
-            set: { if !$0 { renamingSection = nil } }
-        )) {
-            TextField("Name", text: $renameText)
-                .autocorrectionDisabled()
-            Button("Rename") {
-                if let s = renamingSection {
-                    let name = renameText.trimmingCharacters(in: .whitespaces)
-                    if !name.isEmpty { service.renameSection(id: s.id, name: name) }
+                Menu("Add a section") {
+                    Button("For videos and music", systemImage: "play.rectangle") { (name, asksName) = ("", true) }
+                    if let onAddWorkoutGroup { Button("A group of workouts", systemImage: "folder", action: onAddWorkoutGroup) }
                 }
-                renamingSection = nil
+                .buttonStyle(ChipStyle())
             }
-            Button("Cancel", role: .cancel) { renamingSection = nil }
-        } message: {
-            Text("Enter a new name for this section.")
         }
-        // Add media item
-        .sheet(item: $addingItemToSection) { section in
-            AddMediaItemSheet(section: section, service: service)
-                .presentationBackground(Theme.background)
-                .presentationDetents([.medium])
-                .presentationDragIndicator(.visible)
+        .alert("New section", isPresented: $asksName) {
+            TextField("Name", text: $name)
+            Button("Add") { if !name.trimmed.isEmpty { service.addSection(name: name.trimmed) } }
+            Button("Cancel", role: .cancel) {}
         }
+        .alert("Rename section", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } }), presenting: renaming) { section in
+            TextField("Name", text: $name)
+            Button("Rename") { if !name.trimmed.isEmpty { service.renameSection(id: section.id, name: name.trimmed) } }
+            Button("Cancel", role: .cancel) {}
+        }
+        .sheet(item: $adding) { AddMediaItemSheet(section: $0, service: service).presentationDetents([.medium, .large]) }
     }
 
-    // MARK: - Section View
-
-    private func mediaSectionView(_ section: MediaSection) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            // Header
-            HStack {
-                Text(section.name)
-                    .font(Theme.Font.title2)
-                    .foregroundStyle(Theme.textPrimary)
-
-                Spacer()
-
-                // Rename / delete menu
-                Menu {
-                    Button {
-                        renameText = section.name
-                        renamingSection = section
-                    } label: {
-                        Label("Rename", systemImage: "pencil")
-                    }
-
-                    if service.sections.count > 1 {
-                        Button(role: .destructive) {
-                            service.deleteSection(id: section.id)
-                        } label: {
-                            Label("Delete Section", systemImage: "trash")
-                        }
-                    }
-                } label: {
-                    Image(systemName: "ellipsis.circle")
-                        .font(.system(size: 18, weight: .medium))
-                        .foregroundStyle(Theme.textSecondary)
-                }
-                .buttonStyle(.plain)
-
-                // Add item button
-                Button {
-                    addingItemToSection = section
-                } label: {
-                    ZStack {
-                        Circle().fill(Theme.accent).frame(width: 32, height: 32)
-                        Image(systemName: "plus")
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(.white)
-                    }
-                }
-                .buttonStyle(.plain)
-            }
-
-            // Content
+    private func section(_ section: MediaSection) -> some View {
+        AtlasSection(section.name) {
             if section.items.isEmpty {
-                emptyCard(for: section)
+                Text("Keep links to videos, music and podcasts here.").foregroundStyle(AtlasDesign.Ink.secondary)
             } else {
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 12) {
-                        ForEach(section.items) { item in
-                            MediaItemCard(item: item) {
-                                service.deleteItem(id: item.id, from: section.id)
-                            }
-                        }
+                    HStack(alignment: .top, spacing: AtlasDesign.Space.related) {
+                        ForEach(section.items) { item in MediaItemCard(item: item) { service.deleteItem(id: item.id, from: section.id) } }
                     }
-                    .padding(.horizontal, 1)
                 }
+                .scrollClipDisabled()
+            }
+            Button("Add a link") { adding = section }.buttonStyle(ChipStyle())
+        } more: {
+            OptionsMenu("Options for \(section.name)") {
+                Button("Rename", systemImage: "pencil") { (name, renaming) = (section.name, section) }
+                if service.sections.count > 1 { Button("Delete section", systemImage: "trash", role: .destructive) { service.deleteSection(id: section.id) } }
             }
         }
-    }
-
-    private func emptyCard(for section: MediaSection) -> some View {
-        Button { addingItemToSection = section } label: {
-            ZStack {
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .fill(Color(hex: "1C1C1E"))
-                    .frame(width: 280, height: 160)
-                VStack(spacing: 10) {
-                    Image(systemName: "plus.circle")
-                        .font(.system(size: 28, weight: .light))
-                        .foregroundStyle(Theme.textSecondary)
-                    Text("Add to \(section.name)")
-                        .font(Theme.Font.callout)
-                        .foregroundStyle(Theme.textSecondary)
-                }
-            }
-        }
-        .buttonStyle(.plain)
-    }
-
-    // MARK: - Add Section Button
-
-    private var addSectionButton: some View {
-        Menu {
-            Button {
-                newSectionName = ""
-                showAddSection = true
-            } label: { Label("Media Section", systemImage: "play.rectangle") }
-            if let onAddWorkoutGroup {
-                Button(action: onAddWorkoutGroup) {
-                    Label("Workout Group", systemImage: "folder.fill")
-                }
-            }
-        } label: {
-            HStack(spacing: Theme.Spacing.sm) {
-                Image(systemName: "plus.circle.fill")
-                    .font(.system(size: 20))
-                    .foregroundStyle(Theme.accent)
-                Text("Add Section")
-                    .font(Theme.Font.callout)
-                    .foregroundStyle(Theme.accent)
-                Spacer()
-            }
-            .padding(.vertical, Theme.Spacing.sm)
-        }
-        .buttonStyle(.plain)
     }
 }
-
-// MARK: - MediaItemCard
 
 private struct MediaItemCard: View {
     let item: MediaItem
     let onDelete: () -> Void
+    @Environment(\.openURL) private var openURL
+    @ScaledMetric private var width = 220.0
 
     var body: some View {
-        Button {
-            if let url = item.openURL {
-                UIApplication.shared.open(url)
-            }
-        } label: {
-            cardContent
-        }
-        .buttonStyle(.plain)
-        .contextMenu {
-            Button(role: .destructive) {
-                onDelete()
-            } label: {
-                Label("Remove", systemImage: "trash")
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var cardContent: some View {
-        if item.platform == .youtube, let thumbURL = item.thumbnailURL {
-            youtubeCard(thumbURL: thumbURL)
-        } else {
-            platformCard
-        }
-    }
-
-    private func youtubeCard(thumbURL: String) -> some View {
-        ZStack(alignment: .bottom) {
-            CachedThumbnailImage(urlString: thumbURL) { platformCardBackground }
-                .frame(width: 280, height: 160)
-                .clipped()
-
-            LinearGradient(
-                colors: [.clear, .black.opacity(0.75)],
-                startPoint: .center,
-                endPoint: .bottom
-            )
-
-            HStack(spacing: 6) {
-                Image(systemName: item.platform.icon)
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(item.platform.accentColor)
-                Text(item.title)
-                    .font(Theme.Font.callout)
-                    .foregroundStyle(.white)
-                    .lineLimit(2)
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 12)
-            .padding(.bottom, 10)
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .frame(width: 280, height: 160)
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-    }
-
-    private var platformCard: some View {
-        ZStack {
-            platformCardBackground
-
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(spacing: 6) {
-                    Image(systemName: item.platform.icon)
-                        .font(.system(size: 22, weight: .semibold))
-                        .foregroundStyle(item.platform.accentColor)
-                    Text(item.platform.displayName)
-                        .font(Theme.Font.micro)
-                        .fontWeight(.bold)
-                        .foregroundStyle(item.platform.accentColor.opacity(0.8))
+        Button { if let url = item.openURL { openURL(url) } } label: {
+            VStack(alignment: .leading, spacing: AtlasDesign.Space.tight) {
+                Group {
+                    if item.platform == .youtube, let address = item.thumbnailURL { CachedThumbnailImage(urlString: address) { plain } } else { plain }
                 }
-                Spacer()
-                Text(item.title)
-                    .font(Theme.Font.callout)
-                    .foregroundStyle(.white)
-                    .lineLimit(3)
-                    .multilineTextAlignment(.leading)
+                .frame(width: min(width, 300), height: min(width, 300) * 0.56).clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                Text(item.title).font(.subheadline.weight(.medium)).lineLimit(2).multilineTextAlignment(.leading)
+                Text(item.platform.displayName).font(.footnote).foregroundStyle(AtlasDesign.Ink.secondary)
             }
-            .padding(14)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            .frame(width: min(width, 300), alignment: .leading).contentShape(Rectangle())
         }
-        .frame(width: 280, height: 160)
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .buttonStyle(PressStyle())
+        .contextMenu { Button("Remove", systemImage: "trash", role: .destructive, action: onDelete) }
+        .accessibilityElement(children: .combine).accessibilityAction(named: "Remove", onDelete)
     }
 
-    private var platformCardBackground: some View {
-        LinearGradient(
-            colors: item.platform.cardGradient,
-            startPoint: .topLeading,
-            endPoint: .bottomTrailing
-        )
-        .overlay(
-            item.platform.accentColor.opacity(0.04)
-        )
+    private var plain: some View {
+        AtlasDesign.Ink.recessed.overlay { Image(systemName: item.platform.icon).font(.title).foregroundStyle(AtlasDesign.Ink.secondary) }
     }
 }
-
-// MARK: - AddMediaItemSheet
 
 private struct AddMediaItemSheet: View {
     let section: MediaSection
     @Bindable var service: MediaLibraryService
-
     @Environment(\.dismiss) private var dismiss
-    @State private var urlText   = ""
-    @State private var titleText = ""
-    @State private var isAdding  = false
-    @State private var errorMessage: String? = nil
+    @State private var link = ""
+    @State private var title = ""
+    @State private var isAdding = false
+    @State private var problem: String?
 
-    private var detectedPlatform: MediaPlatform? {
-        let trimmed = urlText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return nil }
-        return MediaPlatform.detect(from: trimmed)
-    }
+    private var platform: MediaPlatform? { link.trimmed.isEmpty ? nil : MediaPlatform.detect(from: link.trimmed) }
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: Theme.Spacing.lg) {
-                Spacer().frame(height: Theme.Spacing.sm)
-
-                // Platform preview
-                if let platform = detectedPlatform {
-                    HStack(spacing: Theme.Spacing.sm) {
-                        Image(systemName: platform.icon)
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundStyle(platform.accentColor)
-                        Text(platform.displayName)
-                            .font(Theme.Font.callout)
-                            .foregroundStyle(platform.accentColor)
-                        Spacer()
-                    }
-                    .padding(Theme.Spacing.sm)
-                    .background(
-                        RoundedRectangle(cornerRadius: Theme.Radius.sm, style: .continuous)
-                            .fill(platform.accentColor.opacity(0.1))
-                    )
-                }
-
-                // URL field
-                VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                    Text("PASTE LINK")
-                        .font(Theme.Font.micro)
-                        .foregroundStyle(Theme.textSecondary)
-
-                    TextField("YouTube, Spotify, SoundCloud, Apple Music…", text: $urlText)
-                        .font(Theme.Font.callout)
-                        .foregroundStyle(Theme.textPrimary)
-                        .padding(Theme.Spacing.md)
-                        .background(
-                            RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
-                                .fill(Color(hex: "1C1C1E"))
-                        )
-                        .autocorrectionDisabled()
-                        .textInputAutocapitalization(.never)
-                        .keyboardType(.URL)
-                }
-
-                // Optional title (required for non-YouTube)
-                VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                    HStack {
-                        Text("TITLE")
-                            .font(Theme.Font.micro)
-                            .foregroundStyle(Theme.textSecondary)
-                        if detectedPlatform == .youtube {
-                            Text("· auto-fetched for YouTube")
-                                .font(Theme.Font.micro)
-                                .foregroundStyle(Theme.textSecondary.opacity(0.5))
-                        }
-                    }
-                    TextField("Optional, leave blank to auto-detect", text: $titleText)
-                        .font(Theme.Font.callout)
-                        .foregroundStyle(Theme.textPrimary)
-                        .padding(Theme.Spacing.md)
-                        .background(
-                            RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
-                                .fill(Color(hex: "1C1C1E"))
-                        )
-                        .autocorrectionDisabled()
-                }
-
-                if let err = errorMessage {
-                    Text(err)
-                        .font(Theme.Font.caption)
-                        .foregroundStyle(Theme.readinessRed)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-
-                // Add button
-                Button {
-                    guard !urlText.isEmpty else { return }
-                    isAdding = true
-                    errorMessage = nil
-                    Task {
-                        defer { isAdding = false }
-                        do {
-                            try await service.addItem(
-                                to: section.id,
-                                urlString: urlText,
-                                customTitle: titleText.isEmpty ? nil : titleText
-                            )
-                            dismiss()
-                        } catch {
-                            errorMessage = error.localizedDescription
-                        }
-                    }
-                } label: {
-                    HStack(spacing: Theme.Spacing.xs) {
-                        if isAdding {
-                            ProgressView().tint(.white).scaleEffect(0.85)
-                        } else {
-                            Image(systemName: "plus")
-                                .font(.system(size: 14, weight: .semibold))
-                        }
-                        Text(isAdding ? "Adding…" : "Add to \(section.name)")
-                            .font(Theme.Font.rounded(15, weight: .semibold))
-                    }
-                    .foregroundStyle(.white)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 50)
-                    .background(
-                        Capsule().fill(urlText.isEmpty ? Theme.accent.opacity(0.4) : Theme.accent)
-                    )
-                }
-                .buttonStyle(.plain)
-                .disabled(urlText.isEmpty || isAdding)
-
-                Spacer()
+            AtlasForm {
+                Section {
+                    TextField("Paste a link", text: $link).autocorrectionDisabled().textInputAutocapitalization(.never).keyboardType(.URL).textContentType(.URL)
+                    TextField(platform == .youtube ? "Title, or leave it empty for the video’s own" : "Title", text: $title)
+                } footer: { Text(platform.map { "This opens in \($0.displayName)." } ?? "Works with YouTube, Spotify, SoundCloud, Apple Music and Apple Podcasts.") }
+                if let problem { Label(problem, systemImage: "exclamationmark.triangle").font(.footnote) }
             }
-            .padding(.horizontal, Theme.Spacing.md)
-            .atlasBackground()
-            .navigationTitle("Add to \(section.name)")
-            .navigationBarTitleDisplayMode(.inline)
+            .navigationTitle("Add to \(section.name)").navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .navigationBarLeading) {
-                    Button("Cancel") { dismiss() }.tint(Theme.accent)
-                }
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) { if isAdding { ProgressView() } else { Button("Add", action: add).disabled(link.trimmed.isEmpty) } }
             }
+        }
+        .tint(AtlasDesign.Ink.primary)
+        .presentationBackground { AtlasRoom(isCalm: true) }
+    }
+
+    private func add() {
+        (isAdding, problem) = (true, nil)
+        Task {
+            defer { isAdding = false }
+            do {
+                try await service.addItem(to: section.id, urlString: link, customTitle: title.isEmpty ? nil : title)
+                dismiss()
+            } catch { problem = error.localizedDescription }
         }
     }
 }
@@ -462,7 +158,7 @@ private struct CachedThumbnailImage<Failure: View>: View {
             } else if didFail {
                 failureContent()
             } else {
-                Color(hex: "1C1C1E").shimmer()
+                AtlasDesign.Ink.recessed
             }
         }
         .task(id: urlString) {
@@ -493,43 +189,5 @@ private struct CachedThumbnailImage<Failure: View>: View {
         } catch {
             if !Task.isCancelled { didFail = true }
         }
-    }
-}
-
-// MARK: - Shimmer
-
-private struct ShimmerModifier: ViewModifier {
-    @State private var phase: CGFloat = -1
-
-    func body(content: Content) -> some View {
-        content
-            .overlay(
-                GeometryReader { geo in
-                    LinearGradient(
-                        colors: [
-                            Color.white.opacity(0),
-                            Color.white.opacity(0.08),
-                            Color.white.opacity(0),
-                        ],
-                        startPoint: .leading,
-                        endPoint: .trailing
-                    )
-                    .frame(width: geo.size.width * 2)
-                    .offset(x: phase * geo.size.width * 2)
-                }
-                .clipped()
-                .allowsHitTesting(false)
-            )
-            .onAppear {
-                withAnimation(.linear(duration: 1.4).repeatForever(autoreverses: false)) {
-                    phase = 1
-                }
-            }
-    }
-}
-
-private extension View {
-    func shimmer() -> some View {
-        modifier(ShimmerModifier())
     }
 }

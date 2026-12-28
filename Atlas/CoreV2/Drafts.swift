@@ -110,6 +110,7 @@ struct Drafts {
 
     /// Removes everything this device saved for a deleted account.
     static func erase(_ owner: UUID) {
+        IntroHistory.erase(owner)
         for kind in Kind.allCases {
             ProtectedFileStore.remove(key: key(kind, owner))
             ProtectedFileStore.remove(key: key(kind, owner) + ProtectedFileStore.damagedSuffix)

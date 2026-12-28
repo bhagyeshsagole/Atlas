@@ -8,6 +8,8 @@ struct RecoveryMetricsCubes: View {
 
     let metrics: HealthMetrics?
     let extended: ExtendedHealthMetrics
+    var averages: (hrv: Double?, rhr: Double?) = (nil, nil)
+    var loadFailed = false
     let isLoading: Bool
     let onConnectHealth: () -> Void
 
@@ -17,17 +19,17 @@ struct RecoveryMetricsCubes: View {
 
     var body: some View {
         VStack(spacing: Theme.Spacing.sm) {
-            if isLoading {
+            if isLoading && metrics == nil {
                 loadingRow
-            } else if let m = metrics {
+            } else if let m = metrics, let score = m.readiness {
                 Button { showReadinessDetail = true } label: {
-                    ReadinessBadge(score: m.readinessScore)
+                    ReadinessBadge(score: score)
                 }
                 .buttonStyle(.plain)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityLabel("Readiness")
-                .accessibilityValue(m.readinessScore.label)
-                .accessibilityHint("Shows why your readiness is rated this way")
+                .accessibilityValue(score.label)
+                .accessibilityHint("Shows how your measurements compare")
 
                 metricLayout {
                     metricCube(
@@ -55,18 +57,18 @@ struct RecoveryMetricsCubes: View {
                         tintColor: Theme.metricHRV
                     )
                 }
-            } else {
+            } else if !loadFailed {
                 connectPrompt
             }
         }
         .sheet(isPresented: $showDashboard) {
             HealthDashboardSheet(metrics: metrics, extended: extended)
-                .presentationBackground(Theme.background)
+                .presentationBackground { AtlasRoom() }
         }
         .sheet(isPresented: $showReadinessDetail) {
             if let m = metrics {
-                ReadinessDetailSheet(metrics: m, extended: extended)
-                    .presentationBackground(Theme.background)
+                ReadinessDetailSheet(metrics: m, averages: averages)
+                    .presentationBackground { AtlasRoom() }
             }
         }
     }
@@ -82,41 +84,35 @@ struct RecoveryMetricsCubes: View {
         tintColor: Color
     ) -> some View {
         Button { showDashboard = true } label: {
-            GlassEffectContainer {
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(alignment: .firstTextBaseline, spacing: 0) {
-                        Text(value)
-                            .font(Theme.Font.rounded(28, weight: .bold))
-                            .foregroundStyle(tintColor)
-                            .lineLimit(1)
-                        Spacer()
+            VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+                HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.xxs) {
+                    Text(value == "--" ? "N/A" : value)
+                        .font(.title2.bold().monospacedDigit())
+                        .foregroundStyle(value == "--" ? Theme.textSecondary : tintColor)
+                    if value != "--", trend != .stable {
                         trendArrow(trend, favorableIsUp: favorableIsUp)
                     }
-                    Text(label.uppercased())
-                        .font(Theme.Font.micro)
-                        .fontWeight(.bold)
-                        .foregroundStyle(Theme.textSecondary)
                 }
-                .padding(.horizontal, Theme.Spacing.sm)
-                .padding(.vertical, Theme.Spacing.sm)
-                .frame(maxWidth: .infinity, minHeight: 72, alignment: .leading)
-                .glassEffect(
-                    .regular.tint(tintColor.opacity(0.07)),
-                    in: RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
-                )
+                Text(label)
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(Theme.textPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
+            .padding(Theme.Spacing.sm)
+            .frame(maxWidth: .infinity, minHeight: 94, alignment: .topLeading)
+            .background(Theme.cardBackground, in: .rect(cornerRadius: Theme.Radius.md))
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(label)
-        .accessibilityValue("\(value == "--" ? "Unavailable" : "\(value) \(spokenUnit)"), \(trendDescription(trend))")
+        .accessibilityValue(value == "--" ? "Unavailable" : "\(value) \(spokenUnit), \(trendDescription(trend))")
         .accessibilityHint("Shows all health metrics")
     }
 
     private var metricLayout: AnyLayout {
-        dynamicTypeSize >= .accessibility1
+        dynamicTypeSize >= .xxLarge
             ? AnyLayout(VStackLayout(spacing: Theme.Spacing.sm))
-            : AnyLayout(HStackLayout(spacing: Theme.Spacing.sm))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: Theme.Spacing.xs))
     }
 
     private func trendDescription(_ trend: TrendDirection) -> String {
@@ -142,12 +138,12 @@ struct RecoveryMetricsCubes: View {
             switch trend {
             case .up:     return "arrow.up"
             case .down:   return "arrow.down"
-            case .stable: return "arrow.right"
+            case .stable: return "minus"
             }
         }()
 
         return Image(systemName: symbol)
-            .font(.system(size: 10, weight: .bold))
+            .font(.caption.bold())
             .foregroundStyle(arrowColor)
     }
 
@@ -168,27 +164,21 @@ struct RecoveryMetricsCubes: View {
     // MARK: - Connect prompt
 
     private var connectPrompt: some View {
-        Button(action: onConnectHealth) {
-            HStack(spacing: Theme.Spacing.sm) {
-                Image(systemName: "heart.text.square")
-                    .font(.system(size: 18))
-                    .foregroundStyle(Theme.textSecondary)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Connect Apple Health")
-                        .font(Theme.Font.headline)
-                        .foregroundStyle(Theme.textPrimary)
-                    Text("See recovery metrics and readiness score")
-                        .font(Theme.Font.micro)
-                        .foregroundStyle(Theme.textSecondary)
-                }
-                Spacer()
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 12))
-                    .foregroundStyle(Theme.textSecondary)
-            }
-            .padding(Theme.Spacing.md)
-            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous))
+        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+            Text("No recovery data today")
+                .font(.headline)
+            Text("Atlas needs sleep, resting heart rate or heart rate variability from Apple Health to rate your recovery.")
+                .font(.subheadline)
+                .foregroundStyle(Theme.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Button("Connect Apple Health", action: onConnectHealth)
+                .buttonStyle(.borderedProminent)
+                .tint(Theme.accent)
+                .foregroundStyle(Theme.textPrimary)
+                .controlSize(.large)
+            Button("View health history") { showDashboard = true }
+                .frame(minHeight: 44)
         }
-        .buttonStyle(.plain)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

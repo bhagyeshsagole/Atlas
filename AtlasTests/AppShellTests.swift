@@ -5,44 +5,68 @@ import Testing
 @MainActor
 @Suite("F-019…F-026 what runs behind the tabs", .serialized)
 struct AppShellTests {
-    private final class Count { var starts: [UUID] = [], refreshes = 0 }
+    private final class Count { var loads: [AppShell.Part] = [], refreshes: [AppShell.Part] = [] }
 
-    private func shell(_ count: Count = Count(), account: UUID = UUID()) -> AppShell {
-        AppShell(account: account, work: .init(start: { count.starts.append($0) }, refresh: { _ in count.refreshes += 1 }))
+    private func shell(_ count: Count = Count(), account: UUID = UUID(), today: @escaping () async -> Void = {}) -> AppShell {
+        AppShell(account: account, work: .init(load: { part, _ in
+            count.loads.append(part)
+            if part == .today { await today() }
+        }, refresh: { part, _ in count.refreshes.append(part) }))
+    }
+
+    private func wait(until isDone: () -> Bool) async throws {
+        for _ in 0..<400 where !isDone() { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(isDone())
     }
 
     @Test("A visited tab stays, and the others wait for their first visit")
     func visited() {
         let shell = self.shell()
-        #expect(shell.tab == .home && shell.visited == [.home])
-        shell.tab = .stats
-        shell.tab = .home
-        #expect(shell.visited == [.home, .stats])
-        #expect(AppShell.Tab.allCases.map(\.rawValue) == [0, 1, 2, 3, 4], "Links and widgets hold these numbers")
+        #expect(shell.tab == .today && shell.visited == [.today])
+        shell.tab = .progress
+        shell.tab = .today
+        #expect(shell.visited == [.today, .progress])
     }
 
-    @Test("Each request opens its tab or sheet once", arguments: [
-        (AppDeepLinkRouter.Action.openTab(4), AppShell.Tab.stats, nil),
-        (.openTab(9), .nutrition, nil),
-        (.openProfile, .nutrition, AppShell.Sheet.profile),
-        (.startWorkout(type: "run"), .nutrition, .startWorkout(type: "run")),
-        (.openHistory(type: "lift"), .history, nil),
-        (.search(term: "bench"), .history, nil),
-        (.logMeal, .home, .logMeal),
-        (.logMealPhoto, .home, .logMeal)
-    ] as [(AppDeepLinkRouter.Action, AppShell.Tab, AppShell.Sheet?)])
-    func follow(action: AppDeepLinkRouter.Action, tab: AppShell.Tab, sheet: AppShell.Sheet?) {
+    @Test("Each request opens its tab, page or sheet once", arguments: [
+        (AppDeepLinkRouter.Action.openTab(0), AppTab.today, nil, nil),
+        (.openTab(1), .progress, .history, nil),
+        (.openTab(2), .today, .nutrition, nil),
+        (.openTab(3), .today, .friends, nil),
+        (.openTab(4), .progress, nil, nil),
+        (.openTab(9), .goals, nil, nil),
+        (.openProfile, .goals, nil, AppShell.Sheet.profile),
+        (.startWorkout(type: "run"), .goals, nil, .startWorkout(type: "run")),
+        (.openHistory(type: "lift"), .progress, .history, nil),
+        (.search(term: "bench"), .progress, .history, nil),
+        (.logMeal, .today, nil, .logMeal),
+        (.logMealPhoto, .today, nil, .logMeal)
+    ] as [(AppDeepLinkRouter.Action, AppTab, AppShell.Page?, AppShell.Sheet?)])
+    func follow(action: AppDeepLinkRouter.Action, tab: AppTab, page: AppShell.Page?, sheet: AppShell.Sheet?) {
         let shell = self.shell(), router = AppDeepLinkRouter(), history = HistoryRouter.shared
         defer { history.pendingFilterType = nil }
-        shell.tab = .nutrition
+        shell.tab = .goals
         router.pendingAction = action
         shell.follow(router, history)
-        #expect(shell.tab == tab && shell.sheet == sheet && router.pendingAction == nil)
+        #expect(shell.tab == tab && shell.page == page && shell.sheet == sheet && router.pendingAction == nil)
         if case .search(let term) = action { #expect(router.pendingSearchTerm == term) }
         if case .openHistory(let type) = action { #expect(history.pendingFilterType == type) }
-        shell.sheet = nil
+        (shell.sheet, shell.page) = (nil, nil)
         shell.follow(router, history)
-        #expect(shell.sheet == nil)
+        #expect(shell.sheet == nil && shell.page == nil)
+    }
+
+    @Test("Every place in the app opens in its tab from its link", arguments: [
+        Route.Feature.recovery, .journal, .timeline, .hangboard, .projects, .pyramid, .shoes, .gear, .swimTest, .season, .wrapped, .sharing, .whoop, .checkIn, .digest, .challenges,
+        .strength, .sports, .goals, .goal(UUID()), .project(UUID()), .race(UUID()), .checklist(UUID()), .studio(workout: nil), .studio(workout: UUID()), .challenge(UUID()), .invite(UUID()), .exercise(UUID()),
+        .friend(UUID()), .log(.water), .log(.caffeine), .logWeight
+    ])
+    func feature(_ place: Route.Feature) {
+        let shell = self.shell(), router = AppDeepLinkRouter()
+        shell.page = .friends
+        #expect(router.route(place.url))
+        shell.follow(router, HistoryRouter.shared)
+        #expect(shell.tab == place.home && shell.page == nil && router.pendingFeature == place)
     }
 
     @Test("Stats can open History")
@@ -51,23 +75,43 @@ struct AppShellTests {
         defer { history.pendingFilterType = nil }
         history.openHistory(type: "run")
         shell.follow(AppDeepLinkRouter(), history)
-        #expect(shell.tab == .history && history.requestedTab == nil && history.pendingFilterType == "run")
+        #expect(shell.tab == .progress && shell.page == .history && history.requestedTab == nil && history.pendingFilterType == "run")
     }
 
-    @Test("A launch reads once, and coming back reads again after 15 seconds")
-    func refresh() async throws {
-        let account = UUID(), count = Count(), shell = self.shell(count, account: account)
+    @Test("Today loads alone, and a tab reads on its first visit")
+    func order() async throws {
+        let count = Count(), gate = AsyncStream.makeStream(of: Void.self)
+        let shell = self.shell(count) { for await _ in gate.stream { break } }
         let run = Task { await shell.run() }
-        while count.starts.isEmpty { try await Task.sleep(for: .milliseconds(5)) }
-        #expect(count.starts == [account])
+        defer { run.cancel() }
+        try await wait { !count.loads.isEmpty }
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(count.loads == [.today])
+        gate.continuation.yield()
+        try await wait { count.loads.count == 3 }
+        #expect(Set(count.loads) == [.today, .home, .people])
+        shell.tab = .progress
+        try await wait { count.loads.contains(.stats) }
+        await shell.need(.history)
+        await shell.need(.history)
+        #expect(count.loads.count == 5 && count.refreshes.isEmpty)
+    }
+
+    @Test("Coming back reads what is visible again after 15 seconds, and a hidden tab reads nothing")
+    func refresh() async throws {
+        let count = Count(), shell = self.shell(count)
+        let run = Task { await shell.run() }
+        try await wait { count.loads.count == 3 }
         await shell.becameActive()
-        #expect(count.refreshes == 0)
+        #expect(count.refreshes.isEmpty)
         await shell.becameActive(now: .now.addingTimeInterval(20))
         await shell.becameActive(now: .now.addingTimeInterval(25))
-        #expect(count.refreshes == 1)
+        #expect(Set(count.refreshes) == [.today, .home] && count.refreshes.count == 2)
+        shell.tab = .goals
+        await shell.becameActive(now: .now.addingTimeInterval(60))
+        #expect(count.refreshes.filter { $0 == .home }.count == 1 && count.refreshes.filter { $0 == .today }.count == 2)
         run.cancel()
         await run.value
-        #expect(count.starts.count == 1)
     }
 
     @Test("Each account keeps its own pinned groups")

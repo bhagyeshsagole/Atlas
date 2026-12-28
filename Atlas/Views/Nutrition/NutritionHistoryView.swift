@@ -48,7 +48,7 @@ struct NutritionHistoryView: View {
                     HStack {
                         HStack(spacing: 5) {
                             Image(systemName: "calendar")
-                                .font(.system(size: 10, weight: .semibold))
+                                .font(Theme.Font.rounded(10, weight: .semibold))
                                 .foregroundStyle(Theme.textSecondary)
                             Text("THIS WEEK")
                                 .font(Theme.Font.micro)
@@ -60,7 +60,7 @@ struct NutritionHistoryView: View {
                                 .font(Theme.Font.micro)
                                 .foregroundStyle(Theme.accent)
                             Image(systemName: "chevron.right")
-                                .font(.system(size: 9, weight: .semibold))
+                                .font(Theme.Font.rounded(9, weight: .semibold))
                                 .foregroundStyle(Theme.accent)
                         }
                     }
@@ -73,13 +73,13 @@ struct NutritionHistoryView: View {
                     }
                 }
                 .padding(Theme.Spacing.md)
-                .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous))
+                .atlasCard()
             }
         }
         .buttonStyle(.plain)
         .sheet(isPresented: $showCalendar) {
             NutritionCalendarSheet(userId: userId, goals: goals)
-                .presentationBackground(Theme.background)
+                .presentationBackground { AtlasRoom() }
         }
         .task {
             guard !previewMode else { return }
@@ -95,8 +95,8 @@ struct NutritionHistoryView: View {
         let isFuture = day > cal.startOfDay(for: Date())
         let status = weekData[day] ?? .noData
         let calories = weekCalories[day] ?? 0
-        let calTarget = Double(goals?.daily_calorie_target ?? 2200)
-        let fill = isFuture ? 0.0 : min(Double(calories) / max(calTarget, 1), 1.0)
+        let calTarget = Double(goals?.daily_calorie_target ?? 0)
+        let fill = isFuture || calTarget == 0 ? 0.0 : min(Double(calories) / max(calTarget, 1), 1.0)
 
         let dayLetter: String = DateFormatter.cached("EEEEE").string(from: day)
         let dayNumber: String = DateFormatter.cached("d").string(from: day)
@@ -106,7 +106,7 @@ struct NutritionHistoryView: View {
 
         return VStack(spacing: 4) {
             Text(dayLetter)
-                .font(.system(size: 9, weight: .semibold))
+                .font(Theme.Font.rounded(9, weight: .semibold))
                 .foregroundStyle(isToday ? Theme.accent : Theme.textSecondary)
 
             ZStack {
@@ -129,7 +129,7 @@ struct NutritionHistoryView: View {
                 }
 
                 Text(dayNumber)
-                    .font(.system(size: 10, weight: isToday ? .bold : .medium))
+                    .font(Theme.Font.rounded(10, weight: isToday ? .bold : .medium))
                     .foregroundStyle(isToday ? Theme.accent : (isFuture ? Theme.textSecondary.opacity(0.3) : Theme.textPrimary))
             }
         }
@@ -221,7 +221,7 @@ struct NutritionCalendarSheet: View {
                     calendarGrid
 
                     // Legend
-                    legendRow
+                    if goals != nil { legendRow }
 
                     Spacer().frame(height: 60)
                 }
@@ -241,7 +241,7 @@ struct NutritionCalendarSheet: View {
                 set: { selectedDay = $0?.date }
             )) { item in
                 DayNutritionSheet(date: item.date, userId: userId, goals: goals)
-                    .presentationBackground(Color.black)
+                    .presentationBackground { AtlasRoom() }
                     .onDisappear {
                         guard !previewMode else { return }
                         Task { await loadMonth() }
@@ -263,7 +263,7 @@ struct NutritionCalendarSheet: View {
                     shiftMonth(by: -1)
                 } label: {
                     Image(systemName: "chevron.left")
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(Theme.Font.rounded(14, weight: .semibold))
                         .foregroundStyle(Theme.accent)
                         .frame(width: 36, height: 36)
                 }
@@ -290,7 +290,7 @@ struct NutritionCalendarSheet: View {
                     shiftMonth(by: 1)
                 } label: {
                     Image(systemName: "chevron.right")
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(Theme.Font.rounded(14, weight: .semibold))
                         .foregroundStyle(canGoForward ? Theme.accent : Theme.textSecondary.opacity(0.3))
                         .frame(width: 36, height: 36)
                 }
@@ -299,7 +299,7 @@ struct NutritionCalendarSheet: View {
             }
             .padding(.horizontal, Theme.Spacing.md)
             .padding(.vertical, Theme.Spacing.sm)
-            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous))
+            .atlasCard()
         }
     }
 
@@ -318,7 +318,7 @@ struct NutritionCalendarSheet: View {
                 HStack(spacing: 0) {
                     ForEach(["M", "T", "W", "T", "F", "S", "S"], id: \.self) { letter in
                         Text(letter)
-                            .font(.system(size: 11, weight: .semibold))
+                            .font(Theme.Font.rounded(11, weight: .semibold))
                             .foregroundStyle(Theme.textSecondary)
                             .frame(maxWidth: .infinity)
                     }
@@ -343,7 +343,7 @@ struct NutritionCalendarSheet: View {
                 }
                 .padding(.bottom, Theme.Spacing.sm)
             }
-            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous))
+            .atlasCard()
         }
     }
 
@@ -391,13 +391,13 @@ struct NutritionCalendarSheet: View {
                         }
 
                         Text(dayNumber)
-                            .font(.system(size: 13, weight: isToday ? .bold : .medium))
+                            .font(Theme.Font.rounded(13, weight: isToday ? .bold : .medium))
                             .foregroundStyle(textColor)
                     }
 
                     if !isFuture && calories > 0 {
                         Text("\(calories)")
-                            .font(.system(size: 8, weight: .medium))
+                            .font(Theme.Font.rounded(8, weight: .medium))
                             .foregroundStyle(textColor.opacity(0.8))
                             .monospacedDigit()
                     } else {
@@ -478,7 +478,7 @@ private extension Array {
 
 private func dayStatus(logs: [FoodLog], goals: NutritionGoals?, isToday: Bool) -> NutritionDayStatus {
     guard !logs.isEmpty else { return .noData }
-    if isToday { return .inProgress }
+    if isToday || goals == nil { return .inProgress }
     let calories = logs.compactMap(\.calories).reduce(0, +)
     let protein  = logs.compactMap(\.protein_g).reduce(0.0, +)
     let calTarget  = goals?.daily_calorie_target ?? 2200

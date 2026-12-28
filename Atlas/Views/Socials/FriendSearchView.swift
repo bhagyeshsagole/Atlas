@@ -20,120 +20,52 @@ struct FriendSearchView: View {
 
     var body: some View {
         NavigationStack {
-            ZStack { Theme.background.ignoresSafeArea()
-                VStack(spacing: Theme.Spacing.lg) {
-                    // Search bar
-                    HStack(spacing: Theme.Spacing.sm) {
-                        Image(systemName: "magnifyingglass")
-                            .foregroundStyle(Theme.textSecondary)
-                        TextField("Search by @username", text: $query)
-                            .autocorrectionDisabled()
-                            .textInputAutocapitalization(.never)
-                            .onSubmit { Task { await search() } }
-                        if searching {
-                            ProgressView().scaleEffect(0.8).tint(Theme.accent)
+            AtlasForm {
+                Section {
+                    HStack {
+                        Image(systemName: "magnifyingglass").foregroundStyle(AtlasDesign.Ink.secondary).accessibilityHidden(true)
+                        TextField("Username", text: $query).autocorrectionDisabled().textInputAutocapitalization(.never).submitLabel(.search).onSubmit { Task { await search() } }
+                        if searching { ProgressView() }
+                    }
+                } footer: { Text(error ?? "Type the whole username, at least three letters.") }
+                if let profile = result {
+                    Section {
+                        HStack(spacing: 12) {
+                            PersonBadge(initial: profile.initial)
+                            Text(profile.displayTitle).font(.headline)
+                            Spacer()
+                            Button(sent ? "Sent" : "Add") { Task { await sendRequest(to: profile) } }.buttonStyle(ChipStyle(isOn: !sent)).disabled(sending || sent || profile.id == userId)
                         }
+                        .frame(minHeight: 44)
                     }
-                    .padding(Theme.Spacing.sm)
-                    .background(Theme.cardBackground, in: RoundedRectangle(cornerRadius: Theme.Radius.md))
-                    .padding(.horizontal, Theme.Spacing.md)
-
-                    if let error {
-                        Text(error)
-                            .font(Theme.Font.micro)
-                            .foregroundStyle(Theme.readinessRed)
-                            .padding(.horizontal)
-                    }
-
-                    if let profile = result {
-                        GlassEffectContainer {
-                            HStack(spacing: Theme.Spacing.md) {
-                                Circle()
-                                    .fill(Theme.accent.opacity(0.2))
-                                    .frame(width: 44, height: 44)
-                                    .overlay(Text(profile.initial)
-                                        .font(Theme.Font.rounded(18, weight: .bold))
-                                        .foregroundStyle(Theme.accent))
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text(profile.displayTitle)
-                                        .font(Theme.Font.headline)
-                                        .foregroundStyle(Theme.textPrimary)
-                                    if let name = profile.display_name {
-                                        Text(name)
-                                            .font(Theme.Font.caption)
-                                            .foregroundStyle(Theme.textSecondary)
-                                    }
-                                }
-                                Spacer()
-                                Button {
-                                    Task { await sendRequest(to: profile) }
-                                } label: {
-                                    if sending {
-                                        ProgressView().scaleEffect(0.8).tint(.black)
-                                    } else if sent {
-                                        Label("Sent", systemImage: "checkmark")
-                                            .font(Theme.Font.caption)
-                                            .fontWeight(.semibold)
-                                    } else {
-                                        Text("Add")
-                                            .font(Theme.Font.caption)
-                                            .fontWeight(.bold)
-                                    }
-                                }
-                                .padding(.horizontal, Theme.Spacing.sm)
-                                .padding(.vertical, 6)
-                                .background(sent ? Theme.readinessGreen : Theme.accent,
-                                            in: RoundedRectangle(cornerRadius: Theme.Radius.sm))
-                                .foregroundStyle(.black)
-                                .disabled(sending || sent || profile.id == userId)
-                            }
-                            .padding(Theme.Spacing.md)
-                            .glassEffect(.regular.tint(Theme.accent.opacity(0.05)),
-                                         in: RoundedRectangle(cornerRadius: Theme.Radius.md))
-                        }
-                        .padding(.horizontal, Theme.Spacing.md)
-                    } else if !query.isEmpty && !searching {
-                        Text("No user found for \(displayQuery)")
-                            .font(Theme.Font.callout)
-                            .foregroundStyle(Theme.textSecondary)
-                    }
-
-                    Spacer()
                 }
-                .padding(.top, Theme.Spacing.md)
             }
-            .navigationTitle("Find Friends")
-            .navigationBarTitleDisplayMode(.inline)
+            .navigationTitle("Find a friend").navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                        .foregroundStyle(Theme.accent)
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Search") { Task { await search() } }
-                        .foregroundStyle(Theme.accent)
-                        .disabled(query.count < 3)
-                }
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) { Button("Search") { Task { await search() } }.disabled(query.count < 3 || searching) }
             }
         }
+        .tint(AtlasDesign.Ink.primary)
     }
 
     private func search() async {
-        guard query.count >= 3 else { return }
+        guard query.count >= 3, !searching else { return }
+        let requested = query
         searching = true
+        defer { searching = false }
         error = nil
-        result = nil
         sent = false
-        result = try? await SocialService.shared.searchUser(username: query)
-        if result == nil { error = "No user found." }
-        searching = false
-    }
-
-    private var displayQuery: String {
-        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        let withoutHandle = trimmed.hasPrefix("@") ? String(trimmed.dropFirst()) : trimmed
-        guard let first = withoutHandle.first else { return trimmed }
-        return String(first).uppercased() + String(withoutHandle.dropFirst())
+        do {
+            let profile = try await SocialService.shared.searchUser(username: requested)
+            guard requested == query else { return }
+            result = profile
+            if profile == nil { error = "No one has that username." }
+        } catch {
+            if requested == query && !error.isCancellation {
+                self.error = "Couldn’t search for that username. Check your connection and search again."
+            }
+        }
     }
 
     private func sendRequest(to profile: FriendProfile) async {
@@ -142,7 +74,7 @@ struct FriendSearchView: View {
             try await SocialService.shared.sendFriendRequest(to: profile.id, fromUserId: userId)
             sent = true
         } catch {
-            self.error = "Couldn't send request. They may already be a friend."
+            self.error = "Couldn’t send the request. This person may already be a friend."
         }
         sending = false
     }

@@ -2,45 +2,45 @@ import SwiftUI
 import UIKit
 
 // MARK: - Atlas Design System
-// Apple Fitness-inspired dark theme.
-// Pure black background, dark gray cards, metric-specific accent colors.
 
 enum Theme {
+    /// The room is a picture, `AtlasRoom`. This is its base tone, for the few places that need one flat color.
+    static var background: Color { Look.shared.tokens.base }
+    static let cardBackground = Color.white.opacity(0.34)
+    static let cardBackgroundElevated = Color.white.opacity(0.5)
+    static let surfaceGlass = Color.clear
+    static let textPrimary = AtlasDesign.Ink.primary
+    static let textSecondary = AtlasDesign.Ink.secondary
+    static let textTertiary = AtlasDesign.Ink.secondary
+    /// Words on a dark button.
+    static let onAccent = Color.white
 
-    // MARK: - Background
-    static let background             = Color.black
-    static let cardBackground         = Color(hex: "1C1C1E")
-    static let cardBackgroundElevated = Color(hex: "2C2C2E")
-    static let surfaceGlass           = Color.clear
+    // Every sport and value takes its color from the person's set. Cool is what they did, warm how the body answered.
+    static var accent: Color { DotRole.goalStep.ink }
+    static let accentSecondary = AtlasDesign.Ink.primary
+    static var accentRunning: Color { DotRole.goalStep.ink }
+    static var accentLifting: Color { DotRole.training.ink }
+    static var accentStretching: Color { DotRole.sleep.ink }
+    static var accentClimbing: Color { DotRole.protein.ink }
+    static var accentSwimming: Color { DotRole.energy.ink }
+    static var accentCycling: Color { DotRole.goalStep.ink }
+    static var accentYoga: Color { DotRole.sleep.ink }
+    static var accentHiking: Color { DotRole.training.ink }
+    static var highlight: Color { DotRole.goalStep.ink }
 
-    // MARK: - Accents
-    static let accent         = Color(hex: "0A84FF")   // System blue (primary action)
-    static let accentRunning  = Color(hex: "0A84FF")   // Blue for running
-    static let accentLifting    = Color(hex: "30D158")   // Green for lifting
-    static let accentStretching = Color(hex: "BF5AF2")   // Purple for stretching
-    static let accentClimbing   = Color(hex: "C8A97E")   // Tan for bouldering/climbing
-    static let accentSecondary  = Color.white
+    static var metricSleep: Color { DotRole.sleep.ink }
+    static var metricRHR: Color { DotRole.pulse.ink }
+    static var metricHRV: Color { DotRole.hrv.ink }
+    static var metricCalories: Color { DotRole.energy.ink }
+    static var metricActiveCals: Color { DotRole.energy.ink }
+    static var metricProtein: Color { DotRole.protein.ink }
+    static var metricCarbs: Color { DotRole.goalStep.ink }
+    static var metricFat: Color { DotRole.sleep.ink }
+    static var metricSteps: Color { DotRole.training.ink }
 
-    // MARK: - Metric Colors
-    static let metricSleep    = Color(hex: "64D2FF")   // Cyan — sleep
-    static let metricRHR      = Color(hex: "FF375F")   // Pink — resting heart rate
-    static let metricHRV      = Color(hex: "BF5AF2")   // Purple — HRV
-    static let metricCalories   = Color(hex: "FF3B30")   // Red — calories
-    static let metricActiveCals = Color(hex: "FF9F0A")  // Orange — active calories
-    static let metricProtein    = Color(hex: "30D158")   // Green — protein
-    static let metricCarbs      = Color(hex: "FF9F0A")   // Orange — carbohydrates
-    static let metricFat        = Color(hex: "BF5AF2")   // Purple — fat
-    static let metricSteps      = Color(hex: "64D2FF")   // Cyan — steps
-
-    // MARK: - Readiness
-    static let readinessGreen  = Color(hex: "30D158")  // System green
-    static let readinessYellow = Color(hex: "FFD60A")  // System yellow
-    static let readinessRed    = Color(hex: "FF375F")  // System pink/red
-
-    // MARK: - Text
-    static let textPrimary   = Color.white
-    static let textSecondary = Color(hex: "8E8E93")
-    static let textTertiary  = Color(hex: "636366")
+    static let readinessGreen = AtlasDesign.Ink.success
+    static let readinessYellow = Tone(0x6B3F12).color
+    static let readinessRed = AtlasDesign.Ink.warning
 
     // MARK: - Typography
     enum Font {
@@ -72,12 +72,14 @@ enum Theme {
             }
         }
 
-        /// SF Pro Rounded — headings, large numbers, hero displays.
+        /// Headings and numbers. Large ones are light with digits of one width, the rest is never heavier than semibold.
         static func rounded(_ size: CGFloat, weight: UIFont.Weight = .regular) -> SwiftUI.Font {
-            scaled(size, weight: weight, design: .rounded, relativeTo: relativeStyle(for: size))
+            let calm = size >= 30 ? UIFont.Weight.light : weight.rawValue > UIFont.Weight.semibold.rawValue ? .semibold : weight
+            let font = scaled(size, weight: calm, design: .default, relativeTo: relativeStyle(for: size))
+            return size >= 24 ? font.monospacedDigit() : font
         }
 
-        /// SF Pro — body, captions, labels.
+        /// Body, captions and labels.
         static func body(_ size: CGFloat, weight: UIFont.Weight = .regular) -> SwiftUI.Font {
             scaled(size, weight: weight, design: .default, relativeTo: relativeStyle(for: size))
         }
@@ -171,16 +173,11 @@ enum Haptics {
 
 // MARK: - View Modifiers
 
-/// Pure black full-screen background
-struct AtlasBackground: ViewModifier {
-    func body(content: Content) -> some View {
-        content
-            .background(Theme.background.ignoresSafeArea())
-    }
-}
-
 extension View {
-    func atlasBackground() -> some View {
-        modifier(AtlasBackground())
+    func atlasBackground() -> some View { atlasRoom() }
+
+    /// A group on the older pages: one flat, light sheet without glass, border or shadow.
+    func atlasCard(_ radius: CGFloat = Theme.Radius.lg) -> some View {
+        background(Theme.cardBackground, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
     }
 }

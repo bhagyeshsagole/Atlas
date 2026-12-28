@@ -191,6 +191,17 @@ final class WorkoutLoggerService {
     @ObservationIgnored var onSnapshot: (() -> Void)?
     var isSaved: Bool { savedWorkoutId != nil }
 
+    /// A run without exercises, which has its own page.
+    var isPlainRun: Bool { workoutType == "run" && exercises.isEmpty && templateId == nil && attachToWorkoutId == nil }
+
+    /// The session is in the log of this device, and the queue sends it.
+    func markSaved(seconds: Int) {
+        stopTimer()
+        elapsedSeconds = seconds
+        savedWorkoutId = sessionEntityId
+        saveSnapshot()
+    }
+
     func saveSnapshot() { onSnapshot?() }
 
     var snapshot: SessionSnapshot {

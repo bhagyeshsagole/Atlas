@@ -273,18 +273,7 @@ struct HealthWorkoutLedger: WorkoutImport.Ledger {
 
     // MARK: - ISO helpers
 
-    private func parseISO(_ value: String) -> Date? {
-        let full = ISO8601DateFormatter()
-        full.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let d = full.date(from: value) { return d }
-        let basic = ISO8601DateFormatter()
-        basic.formatOptions = [.withInternetDateTime]
-        return basic.date(from: value)
-    }
+    private func parseISO(_ value: String) -> Date? { Timestamp.date(value) }
 
-    private func isoString(_ date: Date) -> String {
-        let f = ISO8601DateFormatter()
-        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return f.string(from: date)
-    }
+    private func isoString(_ date: Date) -> String { Timestamp.text(date) }
 }

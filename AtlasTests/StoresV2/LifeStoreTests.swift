@@ -213,6 +213,19 @@ struct SocialStoreTests {
         // The athlete said no on WHOOP's page.
         await stores.wearable.finishSignIn(try #require(URL(string: "atlas://whoop?error=access_denied")))
         #expect(stores.wearable.connection == .notConnected)
+        // WHOOP refused for another reason. That may not look like nothing happened.
+        await stores.wearable.finishSignIn(try #require(URL(string: "atlas://whoop?error=server_error")))
+        #expect(stores.wearable.connection == .failed(.other))
+    }
+
+    @Test func whoopSaysWhenNobodyElseCanConnect() async throws {
+        let rig = Rig(), stores = rig.stores()
+        await rig.backend.answer("whoop-connect") { _ in Data(#"{"full":true}"#.utf8) }
+        #expect(await stores.wearable.startSignIn() == nil)
+        #expect(stores.wearable.connection == .full)
+        await rig.backend.answer("whoop-connect") { _ in Data("{}".utf8) }
+        #expect(await stores.wearable.startSignIn() == nil)
+        #expect(stores.wearable.connection == .failed(.unreadable))
     }
 }
 

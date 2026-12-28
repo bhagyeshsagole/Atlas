@@ -32,15 +32,13 @@ final class ScreenshotUITests: XCTestCase {
 
     @MainActor
     func testCaptureStoreScreenshots() throws {
-        capture("01-Home")
-        navigate(toTab: "Nutrition", then: "02-Nutrition")
-        navigate(toTab: "History", then: "03-History")
-        navigate(toTab: "Stats", then: "04-Stats")
-        navigate(toTab: "Socials", then: "05-Socials")
+        capture("01-Today")
+        navigate(toTab: "Goals", then: "02-Goals")
+        navigate(toTab: "Progress", then: "03-Progress")
     }
 
-    /// Taps a tab by its accessibility label (Home / History / Nutrition /
-    /// Socials / Stats), then captures. No-ops the tap if the tab is absent.
+    /// Taps a tab by its accessibility label (Today / Goals / Progress),
+    /// then captures. No-ops the tap if the tab is absent.
     private func navigate(toTab label: String, then name: String) {
         let button = app.buttons[label]
         if button.waitForExistence(timeout: 5) {

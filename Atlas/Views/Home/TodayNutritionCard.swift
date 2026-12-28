@@ -20,7 +20,7 @@ struct TodayNutritionCard: View {
                         .foregroundStyle(Theme.textPrimary)
                     Spacer()
                     Image(systemName: "chevron.right")
-                        .font(.system(size: 12, weight: .semibold))
+                        .font(Theme.Font.rounded(12, weight: .semibold))
                         .foregroundStyle(Theme.textSecondary.opacity(0.6))
                 }
 
@@ -30,11 +30,14 @@ struct TodayNutritionCard: View {
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, Theme.Spacing.sm)
                 } else {
-                    // ── Calorie range display ─────────────────────────
-                    calorieDisplay
-
-                    // ── Protein progress bar ──────────────────────────
-                    proteinBar
+                    if !summary.logs.isEmpty {
+                        if goals != nil {
+                            calorieDisplay
+                            proteinBar
+                        } else {
+                            LoggedNutrients(logs: summary.logs, brief: true)
+                        }
+                    }
 
                     // ── Logged Meals ──────────────────────────────────
                     if !summary.logs.isEmpty {
@@ -69,7 +72,7 @@ struct TodayNutritionCard: View {
                 }
             }
             .padding(Theme.Spacing.md)
-            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous))
+            .atlasCard()
         }
     }
 
@@ -194,7 +197,7 @@ private struct AnimatedProgressBar: View {
                     .fill(LinearGradient(colors: colors, startPoint: .leading, endPoint: .trailing))
                     .frame(width: geo.size.width * max(0.02, displayFraction), height: 14)
             }
-            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .atlasCard(Theme.Radius.sm)
         }
         .frame(height: 14)
         .onAppear {
@@ -216,7 +219,7 @@ private struct AnimatedProgressBar: View {
 
 #Preview {
     ZStack {
-        Theme.background.ignoresSafeArea()
+        AtlasRoom()
         TodayNutritionCard(
             summary: DailyNutritionSummary(
                 totalCalories: 1450,

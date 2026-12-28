@@ -45,7 +45,7 @@ struct Welcome: View {
                     .frame(maxWidth: .infinity)
                 }
                 .scrollBounceBehavior(.basedOnSize)
-                .background(AtlasDesign.Ink.background)
+                .atlasRoom()
             }
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(isPresented: $emailPresented) {

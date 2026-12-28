@@ -55,3 +55,17 @@ struct ActiveDisciplines: Codable, Equatable, Sendable {
         defaults.set(try? JSONEncoder().encode(self), forKey: Self.key(account))
     }
 }
+
+extension Discipline {
+    /// A speed that no person holds, so the distance or the time was mistyped. Saved, it would stay a false best for good.
+    /// The limits are a little faster than the sprint world records on foot and in the pool, and 80 km/h on a bike.
+    func isTooFast(_ meters: Double, in seconds: Int) -> Bool {
+        let least: Double? = switch self {
+        case .running: 95
+        case .swimming: 390
+        case .cycling, .triathlon: 45
+        case .lifting, .bouldering, .ropeClimbing: nil
+        }
+        return least.map { meters > 0 && Double(seconds) / (meters / 1_000) < $0 } ?? false
+    }
+}

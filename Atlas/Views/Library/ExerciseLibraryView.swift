@@ -60,7 +60,7 @@ struct ExerciseLibraryView: View {
                 AddExerciseSheet(userId: userId) {
                     Task { await ExerciseService.shared.loadExercises(userId: userId) }
                 }
-                .presentationBackground(Theme.background)
+                .presentationBackground { AtlasRoom() }
             }
             .task {
                 await ExerciseService.shared.loadExercises(userId: userId)
@@ -138,7 +138,7 @@ struct ExerciseLibraryView: View {
                                 .fill(Theme.accent.opacity(0.18))
                                 .frame(width: 36, height: 36)
                             Image(systemName: "plus")
-                                .font(.system(size: 16, weight: .semibold))
+                                .font(Theme.Font.rounded(16, weight: .semibold))
                                 .foregroundStyle(Theme.accent)
                         }
                         VStack(alignment: .leading, spacing: 2) {
@@ -151,7 +151,7 @@ struct ExerciseLibraryView: View {
                         }
                         Spacer()
                         Image(systemName: "chevron.right")
-                            .font(.system(size: 12, weight: .semibold))
+                            .font(Theme.Font.rounded(12, weight: .semibold))
                             .foregroundStyle(Theme.textSecondary)
                     }
                     .padding(.vertical, Theme.Spacing.xs)
@@ -167,7 +167,7 @@ struct ExerciseLibraryView: View {
                 Section {
                     VStack(spacing: Theme.Spacing.sm) {
                         Image(systemName: "dumbbell")
-                            .font(.system(size: 36))
+                            .font(Theme.Font.rounded(36))
                             .foregroundStyle(Theme.textSecondary)
                         Text("No exercises found")
                             .font(Theme.Font.callout)
@@ -231,7 +231,7 @@ private struct ExerciseRow: View {
                 Spacer()
                 if isAlreadyAdded {
                     Image(systemName: "checkmark.circle.fill")
-                        .font(.system(size: 18, weight: .semibold))
+                        .font(Theme.Font.rounded(18, weight: .semibold))
                         .foregroundStyle(Theme.accentLifting)
                 } else {
                     Text(exercise.categoryDisplay)
@@ -296,7 +296,7 @@ private struct AddExerciseSheet: View {
                             } else {
                                 Text("Save Exercise")
                                     .font(Theme.Font.headline)
-                                    .foregroundStyle(Theme.background)
+                                    .foregroundStyle(Theme.onAccent)
                             }
                             Spacer()
                         }

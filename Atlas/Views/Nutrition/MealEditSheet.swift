@@ -27,18 +27,10 @@ struct MealEditSheet: View {
     @State private var loggedAt: Date
 
     @State private var isSaving = false
+    @State private var confirmUnusual = false
     @State private var showDeleteConfirm = false
     @State private var errorMessage: String? = nil
     @State private var permissionPrompt: MealPermissionPrompt?
-
-    private let mealTypes: [(id: String, label: String)] = [
-        ("breakfast",    "Breakfast"),
-        ("lunch",        "Lunch"),
-        ("dinner",       "Dinner"),
-        ("snack",        "Snack"),
-        ("pre_workout",  "Pre-WO"),
-        ("post_workout", "Post-WO"),
-    ]
 
     init(log: FoodLog, userId: UUID, onSaved: @escaping () -> Void) {
         self.log    = log
@@ -47,45 +39,40 @@ struct MealEditSheet: View {
         _selectedMealType = State(initialValue: log.meal_type)
         _description      = State(initialValue: log.description)
         _caloriesText     = State(initialValue: log.calories.map(String.init) ?? "")
-        _proteinText      = State(initialValue: log.protein_g.map { String(Int($0)) } ?? "")
-        _carbsText        = State(initialValue: log.carbs_g.map { String(Int($0)) } ?? "")
-        _fatText          = State(initialValue: log.fat_g.map { String(Int($0)) } ?? "")
-        _fiberText        = State(initialValue: log.fiber_g.map { String(Int($0)) } ?? "")
-        _sugarText        = State(initialValue: log.sugar_g.map { String(Int($0)) } ?? "")
-        _sodiumText       = State(initialValue: log.sodium_mg.map { String(Int($0)) } ?? "")
-        _saturatedFatText = State(initialValue: log.saturated_fat_g.map { String(Int($0)) } ?? "")
+        _proteinText      = State(initialValue: log.protein_g.map { MealNumbers.text($0) } ?? "")
+        _carbsText        = State(initialValue: log.carbs_g.map { MealNumbers.text($0) } ?? "")
+        _fatText          = State(initialValue: log.fat_g.map { MealNumbers.text($0) } ?? "")
+        _fiberText        = State(initialValue: log.fiber_g.map { MealNumbers.text($0) } ?? "")
+        _sugarText        = State(initialValue: log.sugar_g.map { MealNumbers.text($0) } ?? "")
+        _sodiumText       = State(initialValue: log.sodium_mg.map { MealNumbers.text($0) } ?? "")
+        _saturatedFatText = State(initialValue: log.saturated_fat_g.map { MealNumbers.text($0) } ?? "")
         _aiNote           = State(initialValue: log.ai_analysis ?? "")
         _loggedAt         = State(initialValue: log.loggedAtDate ?? Date())
     }
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(spacing: Theme.Spacing.md) {
-                    Spacer().frame(height: Theme.Spacing.xs)
-                    mealTypePicker
-                    descriptionCard
-                    if service.isEstimating {
-                        estimateLoadingCard
-                    } else {
-                        nutritionCard
-                    }
-                    timeCard
-                    if let err = errorMessage {
-                        Text(err)
-                            .font(Theme.Font.caption)
-                            .foregroundStyle(Theme.readinessRed)
-                            .padding(.horizontal)
-                    }
-                    deleteButton
-                    Spacer().frame(height: 80)
+            AtlasPage(spacing: AtlasDesign.Space.group) {
+                MealChoice(selection: $selectedMealType)
+                whatYouAte
+                if service.isEstimating {
+                    HStack(spacing: 12) { ProgressView(); Text("Estimating from your words").foregroundStyle(AtlasDesign.Ink.secondary) }.frame(maxWidth: .infinity).padding()
+                } else {
+                    nutrition
                 }
-                .padding(.horizontal, Theme.Spacing.md)
+                DatePicker("Time", selection: $loggedAt, displayedComponents: [.hourAndMinute]).frame(minHeight: 48)
+                if let err = errorMessage { Text(err).font(.subheadline).foregroundStyle(AtlasDesign.Ink.warning) }
+                Button("Delete meal", systemImage: "trash", role: .destructive) { showDeleteConfirm = true }.foregroundStyle(AtlasDesign.Ink.warning).buttonStyle(WordsStyle())
             }
-            .atlasBackground()
-            .navigationTitle("Edit Meal")
+            .alert("Check these amounts", isPresented: $confirmUnusual) {
+                Button("Save changes") { Task { await save(confirmed: true) } }
+                Button("Review amounts", role: .cancel) {}
+            } message: {
+                Text("One or more amounts are high for a single meal. Check for an extra digit.")
+            }
+            .navigationTitle("Edit meal")
             .navigationBarTitleDisplayMode(.inline)
-            .presentationBackground(Theme.background)
+            .presentationBackground { AtlasRoom() }
             .onChange(of: speech.transcript) { _, transcript in
                 description = transcript
             }
@@ -101,19 +88,9 @@ struct MealEditSheet: View {
                 )
             }
             .toolbar {
-                ToolbarItem(placement: .navigationBarLeading) {
-                    Button("Cancel") { dismiss() }.tint(Theme.accent)
-                }
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    Button { Task { await save() } } label: {
-                        if isSaving || service.isEstimating {
-                            ProgressView().tint(Theme.accent)
-                        } else {
-                            Text("Save").font(Theme.Font.headline)
-                        }
-                    }
-                    .disabled(isSaving || service.isEstimating)
-                    .tint(Theme.accent)
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(isSaving ? "Saving" : "Save") { Task { await save() } }.fontWeight(.semibold).disabled(isSaving || service.isEstimating)
                 }
             }
             .confirmationDialog("Delete this meal?", isPresented: $showDeleteConfirm, titleVisibility: .visible) {
@@ -127,106 +104,34 @@ struct MealEditSheet: View {
                 Button("Cancel", role: .cancel) {}
             }
         }
+        .tint(AtlasDesign.Ink.primary)
     }
 
-    // MARK: - Meal Type Picker
-
-    private var mealTypePicker: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: Theme.Spacing.xs) {
-                ForEach(mealTypes, id: \.id) { meal in
-                    Button {
-                        withAnimation(.bouncy) { selectedMealType = meal.id }
-                    } label: {
-                        Text(meal.label)
-                            .font(Theme.Font.rounded(13, weight: .semibold))
-                            .foregroundStyle(selectedMealType == meal.id ? Theme.accentSecondary : Theme.textSecondary)
-                            .padding(.horizontal, Theme.Spacing.sm)
-                            .padding(.vertical, 8)
-                    }
-                    .buttonStyle(.plain)
-                    .background(
-                        Capsule().fill(selectedMealType == meal.id
-                            ? Theme.accent.opacity(0.22)
-                            : Color.white.opacity(0.06))
-                    )
-                    .overlay(
-                        Capsule().stroke(selectedMealType == meal.id
-                            ? Theme.accent.opacity(0.5)
-                            : Color.clear, lineWidth: 1)
-                    )
-                }
-            }
-            .padding(.horizontal, 2)
-        }
-    }
-
-    // MARK: - Description Card
-
-    private var descriptionCard: some View {
-        GlassEffectContainer {
-            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                Text("WHAT DID YOU EAT?")
-                    .font(Theme.Font.micro)
-                    .foregroundStyle(Theme.textSecondary)
-                TextField("e.g. chicken breast 250g with rice", text: $description, axis: .vertical)
-                    .font(Theme.Font.callout)
-                    .foregroundStyle(Theme.textPrimary)
-                    .lineLimit(3...6)
-                    .tint(Theme.accent)
-
+    private var whatYouAte: some View {
+        AtlasPanel {
+            VStack(alignment: .leading, spacing: AtlasDesign.Space.inset) {
+                TextField("What did you eat? Foods and portions", text: $description, axis: .vertical).font(.title3).lineLimit(2...6)
                 if speech.isRecording {
-                    HStack(spacing: 6) {
-                        Circle()
-                            .fill(Theme.readinessRed)
-                            .frame(width: 7, height: 7)
-                        Text("Listening...")
-                            .font(Theme.Font.micro)
-                            .foregroundStyle(Theme.textSecondary)
-                        Spacer()
-                    }
+                    Label("Listening", systemImage: "waveform").font(.subheadline).foregroundStyle(AtlasDesign.Ink.secondary)
                 } else if let speechError = speech.errorMessage {
-                    Text(speechError)
-                        .font(Theme.Font.micro)
-                        .foregroundStyle(Theme.readinessRed)
+                    Text(speechError).font(.subheadline).foregroundStyle(AtlasDesign.Ink.warning)
                 }
-
-                HStack(spacing: Theme.Spacing.xs) {
+                HStack(spacing: AtlasDesign.Space.tight) {
                     Button {
                         dismissKeyboard()
-                        if speech.isRecording {
-                            speech.cancelRecording()
-                        } else {
-                            gateVoicePermission()
-                        }
-                    } label: {
-                        Label(speech.isRecording ? "Stop" : "Talk", systemImage: speech.isRecording ? "stop.fill" : "mic.fill")
-                            .font(Theme.Font.callout)
-                            .foregroundStyle(speech.isRecording ? Theme.readinessRed : Theme.accentSecondary)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, Theme.Spacing.xs)
-                    }
-                    .buttonStyle(.glass)
-                    .tint(speech.isRecording ? Theme.readinessRed : Theme.accent)
-                    .disabled(service.isEstimating)
-
-                    Button {
+                        if speech.isRecording { speech.cancelRecording() } else { gateVoicePermission() }
+                    } label: { Label(speech.isRecording ? "Stop" : "Talk", systemImage: speech.isRecording ? "stop.fill" : "mic").labelStyle(.iconOnly) }
+                    .buttonStyle(ChipStyle(isOn: speech.isRecording))
+                    Spacer(minLength: 0)
+                    Button("Estimate with AI") {
                         dismissKeyboard()
                         Task { await runEstimate() }
-                    } label: {
-                        Label("Estimate with AI", systemImage: "sparkles")
-                            .font(Theme.Font.callout)
-                            .foregroundStyle(Theme.accentSecondary)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, Theme.Spacing.xs)
                     }
-                    .buttonStyle(.glass)
-                    .tint(Theme.accent)
-                    .disabled(description.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || service.isEstimating || speech.isRecording)
+                    .buttonStyle(ChipStyle(isOn: true))
+                    .disabled(description.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || speech.isRecording)
                 }
+                .disabled(service.isEstimating)
             }
-            .padding(Theme.Spacing.md)
-            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous))
         }
     }
 
@@ -261,179 +166,27 @@ struct MealEditSheet: View {
         }
     }
 
-    // MARK: - Nutrition Card
+    // MARK: - Nutrition
 
-    private var nutritionCard: some View {
-        GlassEffectContainer {
-            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                HStack {
-                    Text("NUTRITION")
-                        .font(Theme.Font.micro)
-                        .foregroundStyle(Theme.textSecondary)
-                    Spacer()
-                    if !aiNote.isEmpty {
-                        Label("AI filled", systemImage: "sparkles")
-                            .font(Theme.Font.micro)
-                            .foregroundStyle(Theme.accent.opacity(0.7))
+    private var nutrition: some View {
+        AtlasSection("Nutrition") {
+            if !aiItems.isEmpty {
+                VStack(spacing: 0) {
+                    ForEach(aiItems.indices, id: \.self) { index in
+                        let item = aiItems[index]
+                        AtlasRow(item.name, detail: "\(item.quantity.isEmpty ? "" : item.quantity + ", ")\(Int(item.protein_g.rounded())) g protein, \(Int(item.carbs_g.rounded())) g carbs, \(Int(item.fat_g.rounded())) g fat", value: "\(item.calories) kcal")
                     }
                 }
-                if !aiItems.isEmpty {
-                    aiItemsTable
-                    Divider().background(Theme.textSecondary.opacity(0.12))
-                }
-                HStack(spacing: Theme.Spacing.sm) {
-                    macroField("Calories", text: $caloriesText, unit: "kcal", color: Theme.metricCalories)
-                    macroField("Protein",  text: $proteinText,  unit: "g",    color: Theme.metricProtein)
-                }
-                HStack(spacing: Theme.Spacing.sm) {
-                    macroField("Carbs", text: $carbsText, unit: "g", color: Theme.metricCarbs)
-                    macroField("Fat",   text: $fatText,   unit: "g", color: Theme.metricFat)
-                }
-                if !aiNote.isEmpty {
-                    Text(aiNote)
-                        .font(Theme.Font.caption)
-                        .foregroundStyle(Theme.textSecondary)
-                        .padding(.top, 2)
-                }
             }
-            .padding(Theme.Spacing.md)
-            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous))
-        }
-    }
-
-    // MARK: - AI Items Breakdown Table
-
-    private var aiItemsTable: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 0) {
-                    Text("Item").font(Theme.Font.micro).foregroundStyle(Theme.textSecondary).frame(width: 120, alignment: .leading)
-                    Text("Qty").font(Theme.Font.micro).foregroundStyle(Theme.textSecondary).frame(width: 52, alignment: .trailing)
-                    Text("Cal").font(Theme.Font.micro).foregroundStyle(Theme.metricCalories).frame(width: 44, alignment: .trailing)
-                    Text("Pro").font(Theme.Font.micro).foregroundStyle(Theme.metricProtein).frame(width: 40, alignment: .trailing)
-                    Text("Carbs").font(Theme.Font.micro).foregroundStyle(Theme.metricCarbs).frame(width: 44, alignment: .trailing)
-                    Text("Fat").font(Theme.Font.micro).foregroundStyle(Theme.metricFat).frame(width: 36, alignment: .trailing)
-                }
-                .padding(.bottom, 2)
-
-                Divider().background(Theme.textSecondary.opacity(0.15))
-
-                ForEach(aiItems.indices, id: \.self) { idx in
-                    let item = aiItems[idx]
-                    HStack(spacing: 0) {
-                        Text(item.name)
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(Theme.textPrimary)
-                            .lineLimit(1)
-                            .frame(width: 120, alignment: .leading)
-                        Text(item.quantity)
-                            .font(.system(size: 12))
-                            .foregroundStyle(Theme.textSecondary)
-                            .frame(width: 52, alignment: .trailing)
-                        Text("\(item.calories)")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(Theme.metricCalories)
-                            .frame(width: 44, alignment: .trailing)
-                        Text(String(format: "%.0fg", item.protein_g))
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(Theme.metricProtein)
-                            .frame(width: 40, alignment: .trailing)
-                        Text(String(format: "%.0fg", item.carbs_g))
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(Theme.metricCarbs)
-                            .frame(width: 44, alignment: .trailing)
-                        Text(String(format: "%.0fg", item.fat_g))
-                            .font(.system(size: 12))
-                            .foregroundStyle(Theme.metricFat)
-                            .frame(width: 36, alignment: .trailing)
-                    }
-                    .padding(.vertical, 2)
-                }
+            VStack(spacing: 0) {
+                NutrientField(label: "Energy", text: $caloriesText, unit: "kcal")
+                NutrientField(label: "Protein", text: $proteinText, unit: "g")
+                NutrientField(label: "Carbs", text: $carbsText, unit: "g")
+                NutrientField(label: "Fat", text: $fatText, unit: "g")
+                NutrientField(label: "Fiber", text: $fiberText, unit: "g")
             }
+            if !aiNote.isEmpty { Text("Estimated. \(aiNote)").font(.footnote).foregroundStyle(AtlasDesign.Ink.secondary) }
         }
-    }
-
-    // MARK: - Estimating Card
-
-    private var estimateLoadingCard: some View {
-        GlassEffectContainer {
-            HStack(spacing: Theme.Spacing.sm) {
-                ProgressView()
-                    .tint(Theme.accentSecondary)
-                    .scaleEffect(0.95)
-                Text("Estimating nutrition...")
-                    .font(Theme.Font.callout)
-                    .foregroundStyle(Theme.accentSecondary)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(Theme.Spacing.md)
-            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous))
-        }
-    }
-
-    // MARK: - Time Card
-
-    private var timeCard: some View {
-        GlassEffectContainer {
-            HStack(spacing: Theme.Spacing.md) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("TIME LOGGED")
-                        .font(Theme.Font.micro)
-                        .foregroundStyle(Theme.textSecondary)
-                    Text("Or drag the time label in the timeline.")
-                        .font(.system(size: 10))
-                        .foregroundStyle(Theme.textSecondary.opacity(0.6))
-                }
-                Spacer()
-                DatePicker("", selection: $loggedAt, displayedComponents: [.hourAndMinute])
-                    .labelsHidden()
-                    .tint(Theme.accent)
-                    .colorScheme(.dark)
-            }
-            .padding(Theme.Spacing.md)
-            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous))
-        }
-    }
-
-    // MARK: - Delete Button
-
-    private var deleteButton: some View {
-        Button { showDeleteConfirm = true } label: {
-            HStack(spacing: 8) {
-                Image(systemName: "trash")
-                    .font(.system(size: 14, weight: .medium))
-                Text("Delete Meal")
-                    .font(Theme.Font.rounded(15, weight: .semibold))
-            }
-            .foregroundStyle(Theme.readinessRed)
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 14)
-            .background(
-                Theme.readinessRed.opacity(0.1),
-                in: RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
-            )
-        }
-        .buttonStyle(.plain)
-    }
-
-    // MARK: - Macro Field
-
-    private func macroField(_ label: String, text: Binding<String>, unit: String, color: Color) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 3) {
-                Text(label).font(Theme.Font.micro).foregroundStyle(Theme.textSecondary)
-                Text(unit).font(Theme.Font.micro).foregroundStyle(color.opacity(0.7))
-            }
-            TextField("0", text: text)
-                .keyboardType(.numberPad)
-                .font(Theme.Font.rounded(18, weight: .semibold))
-                .foregroundStyle(Theme.textPrimary)
-                .tint(color)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 10)
-                .background(color.opacity(0.06), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        }
-        .frame(maxWidth: .infinity)
     }
 
     // MARK: - AI Estimate Action
@@ -447,49 +200,57 @@ struct MealEditSheet: View {
         if let est {
             withAnimation(.easeOut(duration: 0.25)) {
                 caloriesText     = "\(est.calories)"
-                proteinText      = String(format: "%.0f", est.protein_g)
-                carbsText        = String(format: "%.0f", est.carbs_g)
-                fatText          = String(format: "%.0f", est.fat_g)
-                fiberText        = String(format: "%.0f", est.fiber_g)
-                sugarText        = String(format: "%.0f", est.sugar_g)
-                sodiumText       = String(format: "%.0f", est.sodium_mg)
-                saturatedFatText = String(format: "%.0f", est.saturated_fat_g)
+                proteinText      = MealNumbers.text(est.protein_g)
+                carbsText        = MealNumbers.text(est.carbs_g)
+                fatText          = MealNumbers.text(est.fat_g)
+                fiberText        = MealNumbers.text(est.fiber_g)
+                sugarText        = MealNumbers.text(est.sugar_g)
+                sodiumText       = MealNumbers.text(est.sodium_mg)
+                saturatedFatText = MealNumbers.text(est.saturated_fat_g)
                 aiNote           = est.brief_note
                 aiItems          = est.items
             }
         } else {
-            errorMessage = service.lastEstimateError ?? "Could not estimate. Check your connection and try again."
+            errorMessage = service.lastEstimateError ?? "Couldn’t get an estimate. Check your connection and try again."
         }
     }
 
     // MARK: - Save
 
-    private func save() async {
+    private func save(confirmed: Bool = false) async {
+        guard !isSaving else { return }
+        guard let numbers = MealNumbers(calories: caloriesText, protein: proteinText,
+                                        carbs: carbsText, fat: fatText, fiber: fiberText),
+              [sugarText, sodiumText, saturatedFatText].allSatisfy({ MealNumbers.validAmount($0) }) else {
+            errorMessage = "Use whole calories and nonnegative amounts for each nutrient."
+            return
+        }
+        if numbers.unusual && !confirmed { confirmUnusual = true; return }
         isSaving = true
         defer { isSaving = false }
         let trimmed = description.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { errorMessage = "Description can't be empty."; return }
+        guard !trimmed.isEmpty else { errorMessage = "Write what you ate first."; return }
         do {
             try await service.updateMeal(
                 id: log.id,
                 userId: userId,
                 mealType: selectedMealType,
                 description: trimmed,
-                calories: Int(caloriesText),
-                proteinG: Double(proteinText),
-                carbsG: Double(carbsText),
-                fatG: Double(fatText),
-                fiberG: Double(fiberText),
-                sugarG: Double(sugarText),
-                sodiumMg: Double(sodiumText),
-                saturatedFatG: Double(saturatedFatText),
+                calories: numbers.macros.calories,
+                proteinG: TypedNumber.value(proteinText),
+                carbsG: TypedNumber.value(carbsText),
+                fatG: TypedNumber.value(fatText),
+                fiberG: TypedNumber.value(fiberText),
+                sugarG: TypedNumber.value(sugarText),
+                sodiumMg: TypedNumber.value(sodiumText),
+                saturatedFatG: TypedNumber.value(saturatedFatText),
                 aiAnalysis: aiNote.isEmpty ? nil : aiNote,
                 loggedAt: loggedAt
             )
             onSaved()
             dismiss()
         } catch {
-            errorMessage = "Failed to save. Please try again."
+            errorMessage = "Couldn’t save the meal. Tap Save to try again."
         }
     }
 

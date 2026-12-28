@@ -70,6 +70,12 @@ enum ClaudeProxyError: Error {
     case invalidResponse
     case httpError(statusCode: Int, data: Data)
 
+    /// The account used its AI requests for the day. Trying again helps only tomorrow.
+    static func isDailyLimit(_ error: any Error) -> Bool {
+        guard case ClaudeProxyError.httpError(429, let data) = error else { return false }
+        return (try? JSONDecoder().decode(JSONValue.self, from: data))?["code"]?.text == "daily_limit"
+    }
+
     /// Safe to log. A response body can repeat what the athlete wrote about a meal.
     static func summary(of error: any Error) -> String {
         switch error {
@@ -143,6 +149,14 @@ actor ClaudeProxyClient {
         try await invoke(body: request)
     }
 
+    func invoke(_ request: AskRequest) async throws -> Data {
+        try await invoke(body: request)
+    }
+
+    func invoke(_ request: LogRequest) async throws -> Data {
+        try await invoke(body: request)
+    }
+
     #if DEBUG
     func debugHistory() -> [DebugClaudeProxyLog] { debugLogs.reversed() }
 
@@ -205,7 +219,10 @@ actor ClaudeProxyClient {
         if let accessToken, accessToken.split(separator: ".").count == 3 {
             request.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
         }
-        request.httpBody = try JSONEncoder().encode(body)
+        let encoder = JSONEncoder()
+        // Swift orders the keys at random, and a new order would miss Anthropic's cache.
+        encoder.outputFormatting = .sortedKeys
+        request.httpBody = try encoder.encode(body)
 
         let startedAt = Date()
         let (data, response) = try await transport(request)

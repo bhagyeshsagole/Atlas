@@ -1,8 +1,6 @@
 import SwiftUI
 
 // MARK: - TintedMetricCard
-// A card with near-black background + subtle colored gradient overlay.
-// Elements inside should use the tint color at higher opacity for contrast.
 
 struct TintedMetricCard<Content: View>: View {
 
@@ -13,20 +11,7 @@ struct TintedMetricCard<Content: View>: View {
     var body: some View {
         content()
             .padding(Theme.Spacing.md)
-            .background {
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .fill(Color.black)
-                    .overlay {
-                        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                            .fill(
-                                LinearGradient(
-                                    colors: [tint.opacity(0.16), tint.opacity(0.06)],
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
-                                )
-                            )
-                    }
-            }
+            .background(Theme.cardBackground, in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
             .overlay {
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                     .stroke(tint.opacity(0.20), lineWidth: 0.5)
@@ -53,11 +38,11 @@ struct TintedStatCell: View {
             if !unit.isEmpty {
                 Text(unit)
                     .font(Theme.Font.micro)
-                    .foregroundStyle(tint.opacity(0.5))
+                    .foregroundStyle(Theme.textSecondary)
             }
             Text(label)
                 .font(Theme.Font.micro)
-                .foregroundStyle(tint.opacity(0.6))
+                .foregroundStyle(Theme.textSecondary)
                 .multilineTextAlignment(.center)
         }
         .frame(maxWidth: .infinity)

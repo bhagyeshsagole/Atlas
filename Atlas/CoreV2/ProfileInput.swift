@@ -3,8 +3,19 @@ import Foundation
 /// Body measurements the athlete types, in the unit they chose. Nil means the text can't be saved as it is.
 /// An empty field is for the form to handle, because it clears the value.
 enum ProfileInput {
+    /// Centimeters, or feet and inches such as 5'9", 5 ft 9 or 6'.
     static func heightCm(_ text: String, locale: Locale = .current) -> Double? {
-        TypedNumber.value(text, locale: locale).flatMap { (50...300) ~= $0 ? $0 : nil }
+        if let parts = text.trimmed.lowercased().wholeMatch(of: /([1-9])\s*(?:'|’|′|ft|feet)\s*(?:(\d{1,2})\s*(?:"|”|″|''|in|inches)?)?/) {
+            let inches = parts.output.2.flatMap { Double($0) } ?? 0
+            guard inches < 12, let feet = Double(parts.output.1) else { return nil }
+            let cm = ((feet * 12 + inches) * 25.4).rounded() / 10
+            return (50...300) ~= cm ? cm : nil
+        }
+        return TypedNumber.value(text, locale: locale).flatMap { (50...300) ~= $0 ? $0 : nil }
+    }
+
+    static func birthYear(_ text: String, now: Date = .now) -> Int? {
+        Int(text.trimmed).flatMap { (1_900...Calendar(identifier: .gregorian).component(.year, from: now)) ~= $0 ? $0 : nil }
     }
 
     /// `current` is the saved weight. Text that still shows it returns it unchanged, so saving a name doesn't move the

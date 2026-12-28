@@ -24,7 +24,7 @@ struct SetPhrase: Equatable, Sendable {
         if let rpe = take(#"(?:at\s+)?(?:an?\s+)?rpe\s*(?:of\s*)?"# + number) ?? take("@\\s*(10|[5-9](?:\\.5)?)(?=\\s)"), let value = Double(rpe[0]) {
             guard let spare = StrengthSet.rir(rpe: value) else { return nil }
             rir = spare
-        } else if let spare = take(#"(\d+)\s*(?:reps?\s+)?(?:rir|in reserve|in the tank|left)"#) {
+        } else if let spare = take(#"\brir\s*(?:of\s*)?(\d+)"#) ?? take(#"(\d+)\s*(?:reps?\s+)?(?:rir|in reserve|in the tank|left)"#) {
             rir = Double(spare[0])
         }
         unit = defaultUnit

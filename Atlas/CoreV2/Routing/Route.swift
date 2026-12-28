@@ -12,17 +12,26 @@ enum Route: Equatable, Sendable {
     case feature(Feature)
 
     enum Feature: Hashable, Sendable {
-        case recovery, journal, timeline, hangboard, projects, pyramid, shoes, gear, swimTest, season, wrapped, sharing, whoop, checkIn, digest, challenges, strength, sports
-        case project(UUID), race(UUID), checklist(UUID), studio(workout: UUID?), challenge(UUID), invite(UUID), exercise(UUID), friend(UUID)
+        case recovery, journal, timeline, hangboard, projects, pyramid, shoes, gear, swimTest, season, wrapped, sharing, whoop, checkIn, digest, challenges, strength, sports, goals
+        case project(UUID), race(UUID), checklist(UUID), studio(workout: UUID?), challenge(UUID), invite(UUID), exercise(UUID), friend(UUID), goal(UUID)
         case log(IntakeEntry.Kind), logWeight
 
-        /// The tab to show behind it.
+        /// The tab to show behind it, by the numbers of the five earlier tabs.
         var tab: Int {
             switch self {
-            case .recovery, .journal, .timeline, .log, .logWeight, .sports, .whoop: 0
+            case .recovery, .journal, .timeline, .log, .logWeight, .sports, .whoop, .goals, .goal: 0
             case .hangboard, .projects, .project, .pyramid, .shoes, .gear, .swimTest, .season, .race, .checklist, .studio, .strength, .exercise: 1
             case .sharing, .checkIn, .digest, .challenges, .challenge, .invite, .friend: 3
             case .wrapped: 4
+            }
+        }
+
+        /// The one of the three tabs that it belongs to.
+        var home: AppTab {
+            switch self {
+            case .recovery, .journal, .timeline, .log, .logWeight, .sports, .whoop, .hangboard, .sharing, .checkIn, .digest, .challenges, .challenge, .invite, .friend: .today
+            case .projects, .project, .race, .checklist, .season, .goals, .goal: .goals
+            case .pyramid, .shoes, .gear, .swimTest, .studio, .strength, .exercise, .wrapped: .progress
             }
         }
 
@@ -38,6 +47,7 @@ enum Route: Equatable, Sendable {
             case .invite(let id): link("invite", id)
             case .exercise(let id): link("strength", id)
             case .friend(let id): link("friend", id)
+            case .goal(let id): link("goals", id)
             case .log(let kind): link("log/\(kind.rawValue)")
             case .logWeight: link("log/weight")
             default: link(Self.plain.first { $0.value == self }?.key ?? "timeline")
@@ -47,7 +57,7 @@ enum Route: Equatable, Sendable {
         private static let plain: [String: Feature] = [
             "recovery": .recovery, "journal": .journal, "timeline": .timeline, "hangboard": .hangboard, "projects": .projects, "pyramid": .pyramid, "shoes": .shoes,
             "gear": .gear, "swim-test": .swimTest, "season": .season, "wrapped": .wrapped, "sharing": .sharing, "whoop": .whoop, "check-in": .checkIn, "digest": .digest,
-            "challenges": .challenges, "strength": .strength, "sports": .sports,
+            "challenges": .challenges, "strength": .strength, "sports": .sports, "goals": .goals,
         ]
 
         /// Nil for a place or an ID that this version doesn't know.
@@ -62,6 +72,7 @@ enum Route: Equatable, Sendable {
             case ("invite", let id?): self = .invite(id)
             case ("strength", let id?): self = .exercise(id)
             case ("friend", let id?): self = .friend(id)
+            case ("goals", let id?): self = .goal(id)
             case ("log/weight", nil): self = .logWeight
             case (let path, nil) where path.hasPrefix("log/"):
                 guard let kind = IntakeEntry.Kind(rawValue: String(path.dropFirst(4))) else { return nil }

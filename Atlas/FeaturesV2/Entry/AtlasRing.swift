@@ -12,4 +12,13 @@ struct AtlasRing: View {
             .frame(width: diameter, height: diameter)
             .accessibilityHidden(true)
     }
+
+    /// The same mark for the bar at the bottom, which only takes an image.
+    static let icon: UIImage = {
+        let side: CGFloat = 25, line = side * 5 / 38
+        return UIGraphicsImageRenderer(size: CGSize(width: side, height: side)).image { context in
+            context.cgContext.setLineWidth(line)
+            context.cgContext.strokeEllipse(in: CGRect(x: line / 2, y: line / 2, width: side - line, height: side - line))
+        }.withRenderingMode(.alwaysTemplate)
+    }()
 }

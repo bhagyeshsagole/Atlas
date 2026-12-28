@@ -48,16 +48,25 @@ struct AtlasApp: App {
     private let climbingSessionManager = ClimbingSessionManager.shared
 
     init() {
+        Speed.begin(.start)
+        Look.shared.followDisplay()
         ErrorMonitoring.configure()
         ReviewPromptManager.shared.beginSession()
         // Set delegate early so notification taps are handled even on cold launch
         UNUserNotificationCenter.current().delegate = NotificationService.shared
+        OpenAtlasTool.open = { _ = AppDeepLinkRouter.shared.route($0) }
         ChangeRestIntent.change = { WorkoutSessionManager.shared.changeRest(by: $0) }
     }
 
     var body: some Scene {
         WindowGroup {
-            RootView()
+            Group {
+                #if DEBUG
+                if let page = Stage.page { StageRoot(page: page) } else { RootView() }
+                #else
+                RootView()
+                #endif
+            }
                 .environment(auth)
                 .environment(preferences)
                 .environment(sessionManager)
@@ -66,7 +75,6 @@ struct AtlasApp: App {
                 #if DEBUG
                 .atlasDebugMenuTrigger()
                 #endif
-                .preferredColorScheme(auth.isAuthenticated && auth.onboardingComplete ? .dark : nil)
                 .onOpenURL { url in
                     handleIncomingURL(url)
                 }
@@ -96,41 +104,5 @@ struct AtlasApp: App {
     private func handleIncomingURL(_ url: URL) {
         guard !AppDeepLinkRouter.shared.route(url) else { return }
         auth.handleAuthRedirect(url)
-    }
-}
-
-private struct PasswordRecoverySheet: View {
-    let auth: AuthViewModel
-    @State private var password = ""
-    @State private var confirmation = ""
-
-    var body: some View {
-        NavigationStack {
-            VStack(spacing: Theme.Spacing.md) {
-                Text("Set a new password for your Atlas account.")
-                    .font(Theme.Font.callout).foregroundStyle(Theme.textSecondary)
-                SecureField("New password", text: $password)
-                    .textContentType(.newPassword).padding(14)
-                    .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
-                SecureField("Confirm password", text: $confirmation)
-                    .textContentType(.newPassword).padding(14)
-                    .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
-                Button("Update Password") {
-                    Task { await auth.updateRecoveredPassword(password) }
-                }
-                .font(Theme.Font.headline).foregroundStyle(.black)
-                .frame(maxWidth: .infinity).frame(height: 50)
-                .background(.white, in: Capsule())
-                .disabled(password.count < 6 || password != confirmation || auth.isLoading)
-                .opacity(password.count < 6 || password != confirmation ? 0.5 : 1)
-                if let error = auth.errorMessage {
-                    Text(error).font(Theme.Font.caption).foregroundStyle(Theme.readinessRed)
-                }
-                Spacer()
-            }
-            .padding(Theme.Spacing.lg)
-            .atlasBackground()
-            .navigationTitle("New Password")
-        }
     }
 }

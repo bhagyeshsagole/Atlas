@@ -17,7 +17,7 @@ struct SurfaceDataTests {
     func links() {
         let id = UUID()
         let places: [Route.Feature] = [.recovery, .journal, .timeline, .hangboard, .projects, .pyramid, .shoes, .gear, .swimTest, .season, .wrapped, .sharing, .whoop, .checkIn, .digest,
-                                       .challenges, .strength, .sports, .project(id), .race(id), .checklist(id), .studio(workout: id), .studio(workout: nil), .challenge(id), .invite(id),
+                                       .challenges, .strength, .sports, .goals, .goal(id), .project(id), .race(id), .checklist(id), .studio(workout: id), .studio(workout: nil), .challenge(id), .invite(id),
                                        .exercise(id), .friend(id), .log(.water), .log(.caffeine), .log(.electrolytes), .log(.supplement), .logWeight]
         for place in places { #expect(Route(place.url) == .feature(place)) }
         for text in ["atlas://go/unknown", "atlas://go/race", "atlas://go/race?id=1", "atlas://go/log/wine", "atlas://go/recovery?id=1"] { #expect(Route(URL(string: text)!) == nil) }
@@ -39,6 +39,9 @@ struct SurfaceDataTests {
         #expect(!glance.actions.isEmpty)
         #expect(glance.waterMl == nil)
         #expect(glance.isCurrent(at: PreviewScene.noon) && !glance.isCurrent(at: PreviewScene.noon.addingTimeInterval(86_400)))
+        let day = try #require(glance.day)
+        #expect((3...5).contains(day.corners.count) && day.corners.first?.name == "sleep" && day.signs.allSatisfy { (0...1).contains($0.share) } && !day.signs.isEmpty)
+        #expect(try JSONDecoder().decode(AthleteGlance.self, from: Data(#"{"asOf":0,"muscles":[],"actions":[]}"#.utf8)).day == nil)
         let new = try #require(await session(.dayOne).glance(at: PreviewScene.noon))
         #expect(new.recovery == nil && new.streakWeeks == nil && new.load == nil && new.muscles.isEmpty)
         #expect(await session(.halfTriathlon).glance(at: PreviewScene.noon)?.race?.name == "Lake 70.3")
@@ -52,6 +55,36 @@ struct SurfaceDataTests {
         #expect(try JSONDecoder().decode(WidgetSnapshot.self, from: JSONEncoder().encode(old)).athlete == nil)
         let state = #"{"activityKind":"workout","currentExercise":"Squat","totalSets":1,"totalReps":5,"setsCompleted":1,"totalSetsPlanned":2,"currentExerciseSets":[],"exerciseLog":[],"climbSends":0,"climbAttempts":0,"recentClimbs":[]}"#
         #expect(try JSONDecoder().decode(WorkoutActivityAttributes.ContentState.self, from: Data(state.utf8)).timer == nil)
+    }
+
+    @Test("A widget says what it knows about this day, and nothing about it after midnight")
+    func widgetWords() throws {
+        let now = Date(timeIntervalSince1970: 1_797_000_000), next = now.addingTimeInterval(86_400)
+        let day = AthleteGlance.Day(corners: [.init(name: "sleep", share: 0.9, isDone: true, isOver: false), .init(name: "energy", share: 1, isDone: false, isOver: true), .init(name: "protein", share: nil, isDone: false, isOver: false)], signs: [], isComplete: false)
+        #expect(day.spoken == "Sleep done, Energy above the target, Protein not logged yet")
+        #expect(day.sentence == "1 of 3 corners done.")
+        var snapshot = WidgetSnapshot(generatedAt: now, weeklyStreak: 4, last7Days: [], monthDays: [], templates: [], nutrition7d: [], nutrition30d: [])
+        #expect(snapshot.streak(at: next) == 4)
+        snapshot.athlete = AthleteGlance(asOf: now, day: day, streakWeeks: 6)
+        #expect(snapshot.today(at: now)?.day == day && snapshot.streak(at: now) == 6)
+        #expect(snapshot.today(at: next) == nil && snapshot.streak(at: next) == nil)
+        for name in DayShape.Kind.allCases.map(\.rawValue) + BodyResponse.Sign.allCases.map(\.rawValue) { #expect(DotRole(glance: name) != nil, "\(name) has no color in the widgets") }
+        // The same picture whether or not there is something to light.
+        #expect(DotPicture.glance(nil, palette: DotPalette(colors: .duskGold)).dots.allSatisfy { $0.lit == 0 })
+    }
+
+    @Test("The Lock Screen names the last set in the person's unit, and a timer it can't trust stays away")
+    func liveSession() {
+        typealias Row = WorkoutActivityAttributes.ContentState.SetRow
+        var state = WorkoutActivityAttributes.ContentState(currentExercise: "Squat", totalSets: 1, totalReps: 5, setsCompleted: 1, totalSetsPlanned: 2, currentExerciseSets: [Row(setNumber: 1, weightLb: 220.46226, reps: 5, isDone: true), Row(setNumber: 2, isDone: false)],
+                                                           exerciseLog: [.init(exerciseName: "Squat", sets: 1, reps: 5), .init(exerciseName: "Row", sets: 0, reps: 0)], timer: SessionTimer(kind: .rest, startedAt: .now, endsAt: .now.addingTimeInterval(60)))
+        #expect(LiveSession(name: "Legs", startedAt: .now, state: state).lastSet == "220.5 lb, 5 reps")
+        state.usesKilograms = true
+        let session = LiveSession(name: "Legs", startedAt: .now, state: state)
+        #expect(session.lastSet == "100 kg, 5 reps" && session.next == "Row" && session.totals == "1 set, 5 reps" && session.timer != nil)
+        #expect(LiveSession(name: "Legs", startedAt: .now, state: state, isStale: true).timer == nil)
+        state.currentExerciseSets = [Row(setNumber: 1, weightLb: nil, reps: 12, isDone: true)]
+        #expect(LiveSession(name: "Legs", startedAt: .now, state: state).lastSet == "Body weight, 12 reps")
     }
 
     @Test("The hang timer on the Lock Screen ends when the clock says")

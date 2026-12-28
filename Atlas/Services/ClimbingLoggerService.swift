@@ -101,8 +101,6 @@ final class ClimbingLoggerService {
         isSaving = true
         defer { isSaving = false }
 
-        let iso = ISO8601DateFormatter()
-        iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
 
         // 1. Insert workout row (iso still used for climbing_logs timestamps) (same field types as WorkoutLoggerService to avoid encoding issues)
         struct WorkoutInsert: Encodable {
@@ -142,7 +140,7 @@ final class ClimbingLoggerService {
                     grade: climb.grade,
                     attempts: climb.attempts,
                     result: climb.result.rawValue,
-                    logged_at: iso.string(from: climb.loggedAt)
+                    logged_at: Timestamp.text(climb.loggedAt)
                 )
             }
             try await supabase.from("climbing_logs").upsert(logs, onConflict: "id").execute()

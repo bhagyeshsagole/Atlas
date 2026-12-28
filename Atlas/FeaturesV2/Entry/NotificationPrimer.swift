@@ -11,15 +11,13 @@ struct NotificationPrimer: View {
     private var service: NotificationService { .shared }
 
     var body: some View {
-        PermissionPage(title: "Atlas alerts",
+        PermissionPage(picture: .reminders([service.morningHour, service.eveningHour], palette: Look.shared.palette), title: "Atlas alerts",
                        introduction: "In Atlas Settings, you can change reminder times and choose which alerts to receive.") {
-            PermissionDetail("Morning check-in", icon: "sunrise",
+            PermissionDetail("Morning check-in", icon: "sunrise", role: .sleep,
                              text: "Review your recovery at \(time(service.morningHour, service.morningMinute)) before you train.")
-            Divider()
-            PermissionDetail("Evening meals", icon: "fork.knife",
+            PermissionDetail("Evening meals", icon: "fork.knife", role: .energy,
                              text: "Get a reminder at \(time(service.eveningHour, service.eveningMinute)) if you haven’t logged a meal that day.")
-            Divider()
-            PermissionDetail("After a workout", icon: "figure.strengthtraining.traditional",
+            PermissionDetail("After a workout", icon: "dumbbell", role: .training,
                              text: "When Atlas detects a Health workout without a matching log, it waits 30 seconds before asking you to add sets.")
         } note: {
             switch consent {

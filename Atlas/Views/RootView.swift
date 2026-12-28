@@ -1,883 +1,357 @@
-import SwiftUI
 import Auth
-import UserNotifications
-import UIKit
-import AppIntents
-
-enum MainTabBarMetrics {
-    static let expandedHeight: CGFloat = 64
-    static let expandedHorizontalPadding: CGFloat = 18
-    static let bottomPadding: CGFloat = 10
-    static let contentReserve: CGFloat = 96
-    static let floatingControlBottomPadding: CGFloat = expandedHeight + bottomPadding + 18
-    static let compactScale: CGFloat = 0.83
-}
-
-private struct MainTabBarClearanceKey: EnvironmentKey {
-    static let defaultValue: CGFloat = 0
-}
-
-extension EnvironmentValues {
-    var mainTabBarClearance: CGFloat {
-        get { self[MainTabBarClearanceKey.self] }
-        set { self[MainTabBarClearanceKey.self] = newValue }
-    }
-}
+import SwiftUI
 
 struct RootView: View {
+    @Environment(AthleteSession.self) private var session
 
     var body: some View {
-        LaunchGate { MainTabView() }
+        LaunchGate { SignedInView() }
+            .onChange(of: session.stores?.preferences.colors, initial: true) { _, colors in if let colors { Look.shared.colors = colors } }
     }
 }
-
-// MARK: - SplashView
 
 struct SplashView: View {
+    var body: some View { AtlasRoom() }
+}
+
+/// Everything behind the sign-in. A new account gets a new shell.
+private struct SignedInView: View {
+    @Environment(AuthViewModel.self) private var auth
+
     var body: some View {
-        Theme.background.ignoresSafeArea()
+        if case .authenticated(let user) = auth.authState {
+            MainTabView(account: user.id).id(user.id)
+        } else {
+            AtlasRoom()
+        }
     }
 }
 
-// MARK: - MainTabView
+// MARK: - Three tabs
 
 private struct MainTabView: View {
-
-    @Environment(AuthViewModel.self) private var auth
-    @Environment(WorkoutSessionManager.self) private var sessionManager
-    @Environment(ClimbingSessionManager.self) private var climbingSessionManager
+    let account: UUID
+    @State private var shell: AppShell
+    @State private var surface = ShellSurface()
+    @State private var links = AppDeepLinkRouter.shared
+    @State private var history = HistoryRouter.shared
+    @Environment(AthleteSession.self) private var session
+    @Environment(WorkoutSessionManager.self) private var workout
+    @Environment(ClimbingSessionManager.self) private var climb
     @Environment(\.scenePhase) private var scenePhase
 
-    @State private var selectedTab: Int = 0
-    @State private var showDeepLinkedProfile = false
-    @State private var homeVM = HomeViewModel()
-    @State private var progressVM = ProgressViewModel()
-    @State private var prewarmedUserId: UUID?
-    @State private var lastForegroundRefresh: Date?
-    // Keep visited tabs alive without introducing a native tab bar behind our custom one.
-    @State private var activatedTabs: Set<Int> = [0]
-    // Tab index constants
-    private static let tabHome      = 0
-    private static let tabHistory   = 1
-    private static let tabNutrition = 2
-    private static let tabSocials   = 3
-    private static let tabStats     = 4
-    // Deep-link state from notifications
-    @State private var showMealLogFromNotif = false
-    // Stale session recovery
-    @State private var showStaleSessionAlert = false
-    @State private var isTabBarCompact = false
-    @State private var deepLinkRouter = AppDeepLinkRouter.shared
-    @State private var showDeepLinkedWorkoutPicker = false
-    @State private var deepLinkedWorkoutType: String?
-    @State private var deepLinkedTemplateID: UUID?
-    @State private var deepLinkedWorkoutGroupID: UUID?
-    @State private var whatsNewRelease: WhatsNewRelease?
-    @State private var whatsNewTracker = WhatsNewVersionTracker()
-
-    private var msgService    = MessagesService.shared
-    private var socialService = SocialService.shared
-    private let historyRouter = HistoryRouter.shared
-
-    private var userId: UUID? {
-        guard case .authenticated(let user) = auth.authState else { return nil }
-        return user.id
+    init(account: UUID) {
+        self.account = account
+        _shell = State(initialValue: AppShell(account: account))
     }
 
     var body: some View {
-        ZStack(alignment: .top) {
-            tabPages
-                .background(Color.black.ignoresSafeArea())
-                .environment(\.mainTabBarClearance, MainTabBarMetrics.floatingControlBottomPadding)
-                .safeAreaInset(edge: .bottom, spacing: 0) {
-                    Color.clear
-                        .frame(height: MainTabBarMetrics.contentReserve)
-                        .allowsHitTesting(false)
-                }
-            .onChange(of: selectedTab) { _, newTab in
-                activatedTabs.insert(newTab)
-                withAnimation(.smooth(duration: 0.22)) {
-                    isTabBarCompact = false
-                }
-            }
-            .onChange(of: historyRouter.requestedTab) { _, tab in
-                guard let tab else { return }
-                selectedTab = tab
-                historyRouter.requestedTab = nil
-            }
-
-            MainTabBarOverlay(selectedTab: $selectedTab, isCompact: isTabBarCompact)
-                .zIndex(90)
-
-            MessageBannerHost { selectedTab = Self.tabSocials }
-                .zIndex(99)
-
-            // ── Floating workout pill ────────────────────────────────────
-            if sessionManager.isSessionActive && !sessionManager.isWorkoutPresented {
-                WorkoutPill()
-                    .transition(.move(edge: .top).combined(with: .opacity))
-                    .zIndex(100)
-            }
-
-            if climbingSessionManager.isSessionActive && !climbingSessionManager.isSessionPresented {
-                ClimbingPill()
-                    .transition(.move(edge: .top).combined(with: .opacity))
-                    .zIndex(101)
-            }
+        TabView(selection: place) {
+            Tab("Today", systemImage: "pentagon", value: BarPlace.tab(.today)) { TodayTab() }
+            Tab("Goals", systemImage: "flag", value: BarPlace.tab(.goals)) { GoalsTab() }
+            Tab("Progress", systemImage: "chart.bar", value: BarPlace.tab(.progress)) { ProgressTab() }
+            Tab(value: BarPlace.atlas, role: .besideTheTabs) { AtlasRoom() } label: { Label { Text("Atlas") } icon: { Image(uiImage: AtlasRing.icon) } }
         }
-        // ── Active workout full-screen cover (at app level) ──────────────
-        .fullScreenCover(isPresented: Bindable(sessionManager).isWorkoutPresented) {
-            if let logger = sessionManager.activeLogger {
-                if logger.workoutType == "stretch" {
-                    ActiveStretchingView(
-                        logger: logger,
-                        userId: userId ?? UUID()
-                    ) {
-                        sessionManager.endSession()
-                    }
-                } else {
-                    ActiveWorkoutView(
-                        logger: logger,
-                        userId: userId ?? UUID()
-                    ) {
-                        sessionManager.endSession()
-                    }
-                    .background(Color.black.ignoresSafeArea())
-                }
-            }
-        }
-        .fullScreenCover(isPresented: Bindable(climbingSessionManager).isSessionPresented) {
-            if let logger = climbingSessionManager.activeLogger {
-                ActiveBouldingView(
-                    logger: logger,
-                    userId: userId ?? UUID()
-                ) {
-                    climbingSessionManager.endSession()
-                    if let id = userId {
-                        Task {
-                            await WorkoutFeedService.shared.refresh(userId: id)
-                            await homeVM.refresh(userId: id)
-                        }
-                    }
-                }
-                .background(Color.black.ignoresSafeArea())
-            }
-        }
-        .fullScreenCover(isPresented: $showDeepLinkedWorkoutPicker, onDismiss: {
-            deepLinkedWorkoutType = nil
-            deepLinkedTemplateID = nil
-            deepLinkedWorkoutGroupID = nil
-        }) {
-            if let id = userId {
-                WorkoutPickerSheet(
-                    userId: id,
-                    initialWorkoutType: deepLinkedWorkoutType,
-                    initialTemplateId: deepLinkedTemplateID,
-                    initialTemplateGroupId: deepLinkedWorkoutGroupID
-                )
-                .presentationBackground(Theme.background)
-            }
-        }
-        .sheet(isPresented: $showDeepLinkedProfile) {
-            if let id = userId {
-                ProfileSettingsView(userId: id)
-                    .presentationBackground(Theme.background)
-            }
-        }
-        .sheet(item: $whatsNewRelease, onDismiss: {
-            whatsNewTracker.markCurrentVersionShown()
-        }) { release in
-            WhatsNewView(release: release) {
-                whatsNewTracker.markCurrentVersionShown()
-                whatsNewRelease = nil
-            }
-            .presentationBackground(Theme.background)
-        }
-        .animation(.spring(duration: 0.4), value: sessionManager.isSessionActive)
-        .animation(.spring(duration: 0.4), value: sessionManager.isWorkoutPresented)
-        .animation(.spring(duration: 0.4), value: climbingSessionManager.isSessionActive)
-        .animation(.spring(duration: 0.4), value: climbingSessionManager.isSessionPresented)
+        .tint(AtlasDesign.Ink.primary)
+        .tabBarMinimizeBehavior(surface.isFirstPage && !surface.scrolled.contains(shell.tab) ? .never : .onScrollDown)
+        .modifier(SessionAccessory(isShown: surface.panel == nil && isTraining))
+        .sheet(isPresented: $surface.showsAtlas) { AtlasSheetRoot() }
+        .overlay(alignment: .top) { MessageBannerHost { shell.tab = .today; shell.page = .friends } }
+        .environment(shell)
+        .environment(surface)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height + $0.safeAreaInsets.top + $0.safeAreaInsets.bottom } action: { surface.height = $0 }
+        .modifier(AthleteShell(tab: shell.tab, showing: $surface.showsFeature) { shell.sheet = .startWorkout() })
+        .modifier(SessionScreens(account: account, shell: shell))
+        .modifier(ShellSheets(account: account, shell: shell))
+        .modifier(StaleSessions())
+        .modifier(ReleaseNotes(isBlocked: isBusy))
         .onAppear {
-            wireNotificationDeepLinks()
-            consumePendingDeepLink()
+            shell.follow()
+            NotificationLinks.connect(shell)
             VitalsMonitor.shared.disableMonitoring()
             NotificationService.shared.scheduleAllIfAuthorized()
-            if sessionManager.hasStalePersisted {
-                showStaleSessionAlert = true
-            }
         }
-        .task {
-            guard case .authenticated(let user) = auth.authState else { return }
-            let uid = user.id.uuidString.lowercased()
-            await msgService.start(userId: uid)
-            await socialService.load(userId: uid)
-            await SocialNotificationService.shared.start(userId: uid)
-        }
-        .task(id: userId) {
-            guard let id = userId else { return }
-            if prewarmedUserId != id {
-                prewarmedUserId = id
-                await prewarmAppData(userId: id)
-            }
-            await runForegroundSyncLoop(userId: id)
-        }
-        .task(id: whatsNewPresentationBlocked) {
-            guard !whatsNewPresentationBlocked else { return }
-            try? await Task.sleep(for: .milliseconds(900))
-            guard !Task.isCancelled, !whatsNewPresentationBlocked else { return }
-            guard let release = LocalWhatsNewProvider.release(for: whatsNewTracker.currentVersion) else { return }
-            if whatsNewTracker.shouldShow() {
-                whatsNewRelease = release
-            }
-        }
+        .task(id: account) { await shell.run() }
         .onChange(of: scenePhase) { _, phase in
             ScreenAwake.shared.update()
-            guard phase == .active, let id = userId else { return }
-            AthleteSession.shared.becameActive()
-            Task { await refreshForegroundDataIfNeeded(userId: id, minimumInterval: 15) }
+            if phase == .background { session.updateWidgets() }
+            guard phase == .active else { return }
+            Task { await shell.becameActive() }
         }
-        .onChange(of: deepLinkRouter.pendingAction) { _, _ in
-            consumePendingDeepLink()
-        }
-        .background {
-            TabBarScrollDirectionInstaller(
-                isCompact: $isTabBarCompact,
-                rescanToken: selectedTab
-            )
-            .allowsHitTesting(false)
-        }
-        // Stale session recovery alert
-        .alert(
-            "Resume \"\(sessionManager.staleName)\"?",
-            isPresented: $showStaleSessionAlert
-        ) {
-            Button("Resume") {
-                sessionManager.resumeStalePersisted()
-            }
-            Button("Discard", role: .destructive) {
-                sessionManager.clearPersisted()
-                WorkoutLoggerService.clearSnapshot()
-            }
-        } message: {
-            Text("You have a workout session from over 4 hours ago. Would you like to resume or discard it?")
-        }
+        // The panel would cover the way back to a session that keeps running.
+        .onChange(of: isTraining) { _, isOn in if isOn { surface.panel = nil } }
+        .onChange(of: links.pendingAction) { _, _ in shell.follow() }
+        .onChange(of: history.requestedTab) { _, _ in shell.follow() }
     }
 
-    private var whatsNewPresentationBlocked: Bool {
-        deepLinkRouter.pendingAction != nil
-            || showDeepLinkedProfile
-            || showDeepLinkedWorkoutPicker
-            || showMealLogFromNotif
-            || showStaleSessionAlert
-            || sessionManager.isWorkoutPresented
-            || climbingSessionManager.isSessionPresented
+    /// The Atlas button isn't a page. It opens the sheet, and the tab stays where it is.
+    private var place: Binding<BarPlace> {
+        Binding { .tab(shell.tab) } set: { place in if case .tab(let tab) = place { shell.tab = tab } else { surface.showsAtlas = true } }
     }
 
-    private var tabPages: some View {
-        ZStack {
-            if shouldRender(Self.tabHome) {
-                tabPage(Self.tabHome) {
-                    HomeView(vm: homeVM, showMealLogOnAppear: $showMealLogFromNotif)
-                }
-            }
+    private var isTraining: Bool { workout.isSessionActive || climb.isSessionActive }
 
-            if shouldRender(Self.tabHistory) {
-                tabPage(Self.tabHistory) { LogView() }
-            }
-
-            if shouldRender(Self.tabNutrition) {
-                tabPage(Self.tabNutrition) { NutritionView() }
-            }
-
-            if shouldRender(Self.tabSocials) {
-                tabPage(Self.tabSocials) { SocialsView() }
-            }
-
-            if shouldRender(Self.tabStats) {
-                tabPage(Self.tabStats) {
-                    NavigationStack { StatsView(vm: progressVM) }
-                }
-            }
-        }
-    }
-
-    private func shouldRender(_ tab: Int) -> Bool {
-        activatedTabs.contains(tab) || selectedTab == tab
-    }
-
-    private func tabPage<Content: View>(_ tab: Int, @ViewBuilder content: () -> Content) -> some View {
-        content()
-            .background(Color.black.ignoresSafeArea())
-            .opacity(selectedTab == tab ? 1 : 0)
-            .allowsHitTesting(selectedTab == tab)
-            .accessibilityHidden(selectedTab != tab)
-            .zIndex(selectedTab == tab ? 1 : 0)
-    }
-
-    private func wireNotificationDeepLinks() {
-        let svc = NotificationService.shared
-
-        svc.onMorningTap = {
-            selectedTab = 0
-        }
-
-        svc.onEveningTap = {
-            selectedTab = 0
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
-                showMealLogFromNotif = true
-            }
-        }
-
-        svc.onPostWorkoutTap = { _ in
-            selectedTab = 1
-        }
-
-        svc.onFriendWorkoutTap = { friendId, workoutId in
-            selectedTab = 3
-            socialService.pendingDeepLink = .friendWorkout(friendId: friendId, workoutId: workoutId)
-        }
-
-        svc.onFriendMealTap = { friendId in
-            selectedTab = 3
-            socialService.pendingDeepLink = .friendNutrition(friendId: friendId)
-        }
-
-        svc.onFriendRequestTap = {
-            selectedTab = 3
-            socialService.pendingDeepLink = .friendRequests
-        }
-
-        svc.onCoachMessageTap = {
-            selectedTab = 3
-            socialService.pendingDeepLink = .coachMessages
-        }
-    }
-
-    private func consumePendingDeepLink() {
-        guard let action = deepLinkRouter.pendingAction else { return }
-        deepLinkRouter.pendingAction = nil
-
-        switch action {
-        case .openTab(let tab):
-            selectedTab = tab
-        case .startWorkout(let type):
-            deepLinkedWorkoutType = type
-            deepLinkedTemplateID = nil
-            deepLinkedWorkoutGroupID = nil
-            showDeepLinkedWorkoutPicker = true
-        case .startTemplate(let id):
-            deepLinkedWorkoutType = nil
-            deepLinkedTemplateID = id
-            deepLinkedWorkoutGroupID = nil
-            showDeepLinkedWorkoutPicker = true
-        case .openWorkoutGroup(let id):
-            deepLinkedWorkoutType = nil
-            deepLinkedTemplateID = nil
-            deepLinkedWorkoutGroupID = id
-            showDeepLinkedWorkoutPicker = true
-        case .openProfile:
-            showDeepLinkedProfile = true
-        case .openHistory(let type):
-            if let type { historyRouter.openHistory(type: type) }
-            selectedTab = 1
-        case .search(let term):
-            deepLinkRouter.pendingSearchTerm = term
-            selectedTab = 1
-        case .logMeal, .logMealPhoto:
-            // .logMealPhoto carries an attached photo in the router; HomeView reads
-            // it when it opens the meal-log sheet and passes it through as the
-            // initial photo, so both actions funnel through the same presentation.
-            selectedTab = 0
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
-                showMealLogFromNotif = true
-            }
-        }
-    }
-
-    private func prewarmAppData(userId: UUID) async {
-        async let home: () = homeVM.loadAll(userId: userId)
-        async let history: () = WorkoutFeedService.shared.loadFeedIfNeeded(userId: userId)
-        async let nutrition: () = NutritionService.shared.loadTodayIfNeeded(userId: userId)
-        async let stats: () = prewarmStats(userId: userId)
-        _ = await (home, history, nutrition, stats)
-    }
-
-    private func prewarmStats(userId: UUID) async {
-        await progressVM.loadIfNeeded(userId: userId)
-        await progressVM.loadHKRunStats()
-    }
-
-    private func runForegroundSyncLoop(userId: UUID) async {
-        while !Task.isCancelled {
-            try? await Task.sleep(nanoseconds: 90_000_000_000)
-            guard !Task.isCancelled else { return }
-            await refreshForegroundDataIfNeeded(userId: userId, minimumInterval: 60)
-        }
-    }
-
-    private func refreshForegroundDataIfNeeded(userId: UUID, minimumInterval: TimeInterval) async {
-        if let lastForegroundRefresh,
-           Date().timeIntervalSince(lastForegroundRefresh) < minimumInterval {
-            return
-        }
-        lastForegroundRefresh = Date()
-
-        async let home: () = homeVM.refresh(userId: userId)
-        async let history: () = WorkoutFeedService.shared.refresh(userId: userId)
-        _ = await (home, history)
-        AtlasShortcuts.updateAppShortcutParameters()
+    /// Anything that the release notes shouldn't cover.
+    private var isBusy: Bool {
+        links.pendingAction != nil || links.pendingFeature != nil || surface.isBusy || shell.sheet != nil
+            || workout.hasStalePersisted || climb.staleDraft != nil || workout.isWorkoutPresented || climb.isSessionPresented
     }
 }
 
-// MARK: - WorkoutPill
-// Floating indicator shown on all tabs when a session is alive but minimised.
+/// What the bar at the bottom holds: the three tabs, and Atlas in a circle of its own.
+private enum BarPlace: Hashable { case tab(AppTab), atlas }
 
-private struct MainTabBarOverlay: View {
-    @Binding var selectedTab: Int
-    let isCompact: Bool
-    private var messages = MessagesService.shared
-    private var social = SocialService.shared
+private extension TabRole {
+    /// Before iOS 27 only the search role stands beside the tabs.
+    static var besideTheTabs: TabRole { if #available(iOS 27, *) { .prominent } else { .search } }
+}
+
+/// What is open on the first screen. The bar above the tabs steps back for it.
+@MainActor @Observable
+final class ShellSurface {
+    /// The part of the pentagon whose panel is open.
+    var panel: DayPart?
+    /// The first page of a tab, where the tabs stay large until someone scrolls.
+    var isFirstPage = true
+    var showsAtlas = false
+    var showsFeature = false
+    var showsDaySheet = false
+    /// The tabs whose first page isn't at its top.
+    var scrolled: Set<AppTab> = []
+    /// The whole window, with everything that floats over it.
+    var height: CGFloat = 0
+    var isBusy: Bool { panel != nil || showsFeature || showsDaySheet || showsAtlas }
+}
+
+/// The tabs shrink while someone scrolls down and are back at the top of a tab's first page.
+/// On their own they can stay small after the way back from another page.
+struct TabsAtTop: ViewModifier {
+    let tab: AppTab
+    @Environment(ShellSurface.self) private var surface: ShellSurface?
+
+    func body(content: Content) -> some View {
+        content.onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top < 24 } action: { _, isAtTop in
+            if isAtTop { surface?.scrolled.remove(tab) } else { surface?.scrolled.insert(tab) }
+        }
+    }
+}
+
+/// A running session stays above the tabs, on every page.
+private struct SessionAccessory: ViewModifier {
+    let isShown: Bool
+
+    func body(content: Content) -> some View {
+        if #available(iOS 26.1, *) {
+            content.tabViewBottomAccessory(isEnabled: isShown) { CurrentSessionBar() }
+        } else {
+            // iOS 26.0 can't take the bar away again without building the tabs anew, so it floats over them.
+            content.overlay(alignment: .bottom) { if isShown { CurrentSessionBar().padding(.horizontal, AtlasDesign.Space.gutter).padding(.bottom, 64) } }
+        }
+    }
+}
+
+// MARK: - Covers and sheets
+
+/// The running workout, stretch or climb over the whole screen.
+private struct SessionScreens: ViewModifier {
+    let account: UUID
+    let shell: AppShell
+    @Environment(WorkoutSessionManager.self) private var workout
+    @Environment(ClimbingSessionManager.self) private var climb
+
+    func body(content: Content) -> some View {
+        content
+            .fullScreenCover(isPresented: Bindable(workout).isWorkoutPresented) {
+                if let logger = workout.activeLogger {
+                    if logger.workoutType == "stretch" {
+                        ActiveStretchingView(logger: logger, userId: account, onFinish: end)
+                    } else if logger.isPlainRun, let stores = AthleteSession.shared.stores, stores.account == account {
+                        RunSession(logger: logger, stores: stores, onFinished: end)
+                    } else {
+                        ActiveWorkoutView(logger: logger, userId: account, onFinished: end).atlasRoom()
+                    }
+                }
+            }
+            .fullScreenCover(isPresented: Bindable(climb).isSessionPresented) {
+                if let logger = climb.activeLogger {
+                    ActiveBouldingView(logger: logger, userId: account) {
+                        climb.endSession()
+                        Task { await shell.refresh() }
+                    }
+                    .atlasRoom()
+                }
+            }
+    }
+
+    /// The page underneath shows the finished workout at once.
+    private func end() {
+        workout.endSession()
+        Task { await shell.refresh() }
+    }
+}
+
+private struct ShellSheets: ViewModifier {
+    let account: UUID
+    @Bindable var shell: AppShell
+
+    /// The workout picker covers the screen. The others are sheets.
+    private var picker: Binding<AppShell.Sheet?> {
+        Binding { if case .startWorkout = shell.sheet { shell.sheet } else { nil } } set: { if $0 == nil { shell.sheet = nil } }
+    }
+    private var other: Binding<AppShell.Sheet?> {
+        Binding { if case .startWorkout = shell.sheet { nil } else { shell.sheet } } set: { if $0 == nil { shell.sheet = nil } }
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .fullScreenCover(item: picker) { sheet in
+                if case .startWorkout(let type, let template, let group) = sheet {
+                    WorkoutPickerSheet(userId: account, initialWorkoutType: type, initialTemplateId: template, initialTemplateGroupId: group)
+                        .presentationBackground { AtlasRoom() }
+                }
+            }
+            .sheet(item: other) { sheet in
+                switch sheet {
+                case .logMeal: MealEntry(account: account).presentationBackground { AtlasRoom(isCalm: true) }
+                case .profile: ProfileSettingsView(userId: account).presentationBackground { AtlasRoom(isCalm: true) }
+                case .startWorkout: EmptyView()
+                }
+            }
+    }
+}
+
+/// The meal form with what a link, a Shortcut or the pentagon handed over: a photo, the camera, a text or an earlier day.
+struct MealEntry: View {
+    let account: UUID
+    var day: Date?
+    @State private var photo: UIImage?
+    @State private var usesCamera = false
+    @State private var isReady = false
 
     var body: some View {
-        VStack {
-            Spacer()
-            ResponsiveMainTabBar(
-                selectedTab: $selectedTab,
-                badgeCount: social.incomingRequests.count + social.pendingShares.count + messages.unreadCount,
-                isCompact: isCompact
-            )
-            .padding(.horizontal, MainTabBarMetrics.expandedHorizontalPadding)
-            .padding(.bottom, MainTabBarMetrics.bottomPadding)
+        Group {
+            if isReady {
+                MealLogSheet(userId: account, targetDate: day, initialPhoto: photo, startWithCamera: usesCamera) {
+                    Task {
+                        await NutritionService.shared.loadToday(userId: account)
+                        await AthleteSession.shared.stores?.fuel.load()
+                    }
+                }
+            } else {
+                AtlasRoom(isCalm: true)
+            }
         }
-        .ignoresSafeArea(.keyboard, edges: .bottom)
+        .onAppear {
+            guard !isReady else { return }
+            let links = AppDeepLinkRouter.shared
+            if let data = links.pendingMealPhoto {
+                photo = UIImage(data: data)
+                links.pendingMealPhoto = nil
+            } else if links.pendingMealCameraCapture {
+                usesCamera = true
+                links.pendingMealCameraCapture = false
+            }
+            isReady = true
+        }
+    }
+}
+
+/// Offers a session that was left open for hours. A climb waits until the workout is decided.
+private struct StaleSessions: ViewModifier {
+    @Environment(WorkoutSessionManager.self) private var workout
+    @Environment(ClimbingSessionManager.self) private var climb
+    @State private var asksWorkout = false
+    @State private var asksClimb = false
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear {
+                if workout.hasStalePersisted { asksWorkout = true } else if climb.staleDraft != nil { asksClimb = true }
+            }
+            .alert("Resume \"\(workout.staleName)\"?", isPresented: $asksWorkout) {
+                Button("Resume") { workout.resumeStalePersisted() }
+                Button("Discard", role: .destructive) {
+                    workout.clearPersisted()
+                    WorkoutLoggerService.clearSnapshot()
+                }
+            } message: {
+                Text("This workout has been open for more than 4 hours. Resume it, or discard it?")
+            }
+            .task(id: asksWorkout || workout.isWorkoutPresented) {
+                guard !asksWorkout, !workout.isWorkoutPresented, !workout.hasStalePersisted, climb.staleDraft != nil else { return }
+                await Task.yield()
+                if !Task.isCancelled { asksClimb = true }
+            }
+            .alert("Resume climbing?", isPresented: $asksClimb, presenting: climb.staleDraft) { _ in
+                Button("Resume") { climb.resumeStale() }
+                Button("Discard", role: .destructive) { climb.clearPersisted() }
+            } message: { draft in
+                Text("\(draft.name) started \(draft.startedAt.formatted(date: .abbreviated, time: .shortened)). Climbs logged: \(draft.climbs.count).")
+            }
+    }
+}
+
+/// What changed in this version, once, when nothing else is open.
+private struct ReleaseNotes: ViewModifier {
+    let isBlocked: Bool
+    @State private var release: WhatsNewRelease?
+    @State private var tracker = WhatsNewVersionTracker()
+
+    func body(content: Content) -> some View {
+        content
+            .sheet(item: $release, onDismiss: { tracker.markCurrentVersionShown() }) { item in
+                WhatsNewView(release: item) {
+                    tracker.markCurrentVersionShown()
+                    release = nil
+                }
+                .presentationBackground { AtlasRoom() }
+            }
+            .task(id: isBlocked) {
+                guard !isBlocked else { return }
+                try? await Task.sleep(for: .milliseconds(900))
+                guard !Task.isCancelled, let new = LocalWhatsNewProvider.release(for: tracker.currentVersion), tracker.shouldShow() else { return }
+                release = new
+            }
+    }
+}
+
+// MARK: - Notifications
+
+/// Where the older notifications lead. The newer ones carry a route.
+@MainActor
+private enum NotificationLinks {
+    static func connect(_ shell: AppShell) {
+        let service = NotificationService.shared
+        func social(_ link: SocialDeepLink) {
+            SocialService.shared.pendingDeepLink = link
+            shell.tab = .today
+            shell.page = .friends
+        }
+        service.onMorningTap = { shell.tab = .today }
+        service.onEveningTap = {
+            shell.tab = .today
+            shell.sheet = .logMeal
+        }
+        service.onPostWorkoutTap = { _ in
+            shell.tab = .progress
+            shell.page = .history
+        }
+        service.onFriendWorkoutTap = { social(.friendWorkout(friendId: $0, workoutId: $1)) }
+        service.onFriendMealTap = { social(.friendNutrition(friendId: $0)) }
+        service.onFriendRequestTap = { social(.friendRequests) }
+        service.onCoachMessageTap = { social(.coachMessages) }
     }
 }
 
 private struct MessageBannerHost: View {
     let onTap: () -> Void
-    private var messages = MessagesService.shared
+    private var messages: MessagesService { .shared }
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         if let banner = messages.banner {
             MessageBannerOverlay(banner: banner, onTap: onTap)
-                .animation(.spring(duration: 0.4), value: messages.banner)
+                .animation(reduceMotion ? nil : .smooth(duration: 0.3), value: messages.banner)
         }
     }
-}
-
-private struct WorkoutPill: View {
-
-    @Environment(WorkoutSessionManager.self) private var sessionManager
-
-    // Use a TimelineView for live elapsed-time updates without a stored timer.
-    var body: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { _ in
-            pillContent
-        }
-    }
-
-    private var pillContent: some View {
-        Button {
-            sessionManager.resume()
-        } label: {
-            HStack(spacing: 10) {
-                // Pulsing green dot
-                Circle()
-                    .fill(Color(hex: "30D158"))
-                    .frame(width: 8, height: 8)
-                    .shadow(color: Color(hex: "30D158").opacity(0.8), radius: 4)
-
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(sessionManager.activeLogger?.sessionName ?? "Workout")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .lineLimit(1)
-
-                    Text(sessionManager.elapsedFormatted)
-                        .font(.system(size: 11, weight: .medium).monospacedDigit())
-                        .foregroundStyle(Color(hex: "30D158"))
-                }
-
-                Spacer(minLength: 0)
-
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.6))
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
-            .background(
-                Capsule()
-                    .fill(.ultraThinMaterial)
-                    .overlay(
-                        Capsule()
-                            .stroke(Color(hex: "30D158").opacity(0.4), lineWidth: 1)
-                    )
-            )
-            .shadow(color: .black.opacity(0.35), radius: 12, y: 4)
-        }
-        .buttonStyle(.plain)
-        .padding(.horizontal, 24)
-        .padding(.top, 8)
-        .frame(maxWidth: 320)
-    }
-}
-
-private struct ClimbingPill: View {
-
-    @Environment(ClimbingSessionManager.self) private var climbingSession
-
-    var body: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { _ in
-            Button {
-                climbingSession.resume()
-            } label: {
-                HStack(spacing: 10) {
-                    Circle()
-                        .fill(Theme.accentClimbing)
-                        .frame(width: 8, height: 8)
-                        .shadow(color: Theme.accentClimbing.opacity(0.8), radius: 4)
-
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(climbingSession.activeLogger?.sessionName ?? "Rock Climbing")
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(.white)
-                            .lineLimit(1)
-
-                        Text(climbingSession.elapsedFormatted)
-                            .font(.system(size: 11, weight: .medium).monospacedDigit())
-                            .foregroundStyle(Theme.accentClimbing)
-                    }
-
-                    Spacer(minLength: 0)
-
-                    Text("\(climbingSession.activeLogger?.totalSends ?? 0)S")
-                        .font(.system(size: 12, weight: .bold).monospacedDigit())
-                        .foregroundStyle(.white)
-                    Text("\(climbingSession.activeLogger?.totalAttempts ?? 0)A")
-                        .font(.system(size: 12, weight: .bold).monospacedDigit())
-                        .foregroundStyle(.white.opacity(0.65))
-                }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 10)
-                .background(
-                    Capsule()
-                        .fill(.ultraThinMaterial)
-                        .overlay(
-                            Capsule()
-                                .stroke(Theme.accentClimbing.opacity(0.45), lineWidth: 1)
-                        )
-                )
-                .shadow(color: .black.opacity(0.35), radius: 12, y: 4)
-            }
-            .buttonStyle(.plain)
-            .padding(.horizontal, 24)
-            .padding(.top, 58)
-            .frame(maxWidth: 320)
-        }
-    }
-}
-
-// MARK: - Responsive Main Tab Bar
-
-private struct ResponsiveMainTabBar: View {
-    @Binding var selectedTab: Int
-    let badgeCount: Int
-    let isCompact: Bool
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    private struct Item: Identifiable {
-        let id: Int
-        let title: String
-        let icon: String
-    }
-
-    private var items: [Item] {
-        [
-            Item(id: 0, title: "Home", icon: "house.fill"),
-            Item(id: 1, title: "History", icon: "clock.fill"),
-            Item(id: 2, title: "Nutrition", icon: "fork.knife"),
-            Item(id: 3, title: "Socials", icon: badgeCount > 0 ? "person.2.badge.gearshape.fill" : "person.2.fill"),
-            Item(id: 4, title: "Stats", icon: "chart.line.uptrend.xyaxis")
-        ]
-    }
-
-    var body: some View {
-        HStack(spacing: 0) {
-            ForEach(items) { item in
-                Button {
-                    guard selectedTab != item.id else { return }
-                    Haptics.selection()
-                    withAnimation(reduceMotion ? nil : .snappy(duration: 0.18)) {
-                        selectedTab = item.id
-                    }
-                } label: {
-                    itemView(item)
-                }
-                .buttonStyle(.plain)
-                .frame(maxWidth: .infinity)
-                .accessibilityLabel(item.title)
-                .accessibilityValue(tabAccessibilityValue(item))
-                .accessibilityAddTraits(selectedTab == item.id ? .isSelected : [])
-                .accessibilityInputLabels([item.title, "\(item.title) tab"])
-                .accessibilityShowsLargeContentViewer {
-                    Label(item.title, systemImage: item.icon)
-                }
-            }
-        }
-        .padding(5)
-        .frame(maxWidth: .infinity)
-        .frame(height: MainTabBarMetrics.expandedHeight)
-        .background(.ultraThinMaterial, in: Capsule())
-        .overlay(
-            Capsule()
-                .stroke(Color.white.opacity(0.12), lineWidth: 1)
-        )
-        .shadow(color: .black.opacity(0.36), radius: 16, y: 6)
-        .scaleEffect(isCompact ? MainTabBarMetrics.compactScale : 1, anchor: .bottom)
-        .animation(reduceMotion ? nil : .smooth(duration: 0.24), value: isCompact)
-    }
-
-    private func tabAccessibilityValue(_ item: Item) -> String {
-        var parts: [String] = []
-        if selectedTab == item.id { parts.append("Selected") }
-        if item.id == 3 && badgeCount > 0 {
-            parts.append("\(badgeCount) unread \(badgeCount == 1 ? "notification" : "notifications")")
-        }
-        return parts.joined(separator: ", ")
-    }
-
-    private func itemView(_ item: Item) -> some View {
-        let isSelected = selectedTab == item.id
-
-        return VStack(spacing: 2) {
-            ZStack(alignment: .topTrailing) {
-                Image(systemName: item.icon)
-                    .font(.system(size: isSelected ? 23 : 22, weight: .semibold))
-                    .symbolRenderingMode(.monochrome)
-
-                if item.id == 3 && badgeCount > 0 {
-                    Text("\(min(badgeCount, 9))")
-                        .font(.system(size: 9, weight: .black, design: .rounded))
-                        .foregroundStyle(.white)
-                        .frame(width: 14, height: 14)
-                        .background(Color.red, in: Circle())
-                        .offset(x: 9, y: -6)
-                        .accessibilityHidden(true)
-                }
-            }
-
-            Text(item.title)
-                .font(.system(size: 11, weight: .semibold, design: .rounded))
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-        }
-        .foregroundStyle(.white)
-        .frame(maxWidth: .infinity)
-        .frame(height: 54)
-        .background {
-            if isSelected {
-                Capsule()
-                    .fill(Color.white.opacity(0.16))
-            }
-        }
-        .contentShape(Capsule())
-    }
-}
-
-private struct TabBarScrollDirectionInstaller: UIViewRepresentable {
-    @Binding var isCompact: Bool
-    let rescanToken: Int
-
-    func makeCoordinator() -> Coordinator {
-        Coordinator(isCompact: $isCompact)
-    }
-
-    func makeUIView(context: Context) -> UIView {
-        let view = ProbeView(frame: .zero)
-        view.isUserInteractionEnabled = false
-        view.onMoveToWindow = { [weak view, weak coordinator = context.coordinator] in
-            guard let view else { return }
-            coordinator?.install(from: view, rescanToken: rescanToken)
-        }
-        DispatchQueue.main.async { [weak view, weak coordinator = context.coordinator] in
-            guard let view else { return }
-            coordinator?.install(from: view, rescanToken: rescanToken)
-        }
-        return view
-    }
-
-    func updateUIView(_ uiView: UIView, context: Context) {
-        context.coordinator.isCompact = $isCompact
-        DispatchQueue.main.async {
-            context.coordinator.install(from: uiView, rescanToken: rescanToken)
-        }
-    }
-
-    final class ProbeView: UIView {
-        var onMoveToWindow: (() -> Void)?
-
-        override func didMoveToWindow() {
-            super.didMoveToWindow()
-            DispatchQueue.main.async { [weak self] in
-                self?.onMoveToWindow?()
-            }
-        }
-    }
-
-    @MainActor
-    final class Coordinator: NSObject {
-        private final class WeakScrollView {
-            weak var value: UIScrollView?
-
-            init(_ value: UIScrollView) {
-                self.value = value
-            }
-        }
-
-        var isCompact: Binding<Bool>
-
-        private var observedScrollViews: [ObjectIdentifier: WeakScrollView] = [:]
-        private var lastOffsets: [ObjectIdentifier: CGFloat] = [:]
-        private var downwardDistance: [ObjectIdentifier: CGFloat] = [:]
-        private var upwardDistance: [ObjectIdentifier: CGFloat] = [:]
-        private var lastRescanToken: Int?
-        private var scanGeneration = 0
-
-        init(isCompact: Binding<Bool>) {
-            self.isCompact = isCompact
-        }
-
-        func install(from view: UIView, rescanToken: Int) {
-            guard let window = view.window else { return }
-            if lastRescanToken != rescanToken {
-                lastRescanToken = rescanToken
-                resetAccumulation()
-            }
-            observeScrollViews(in: window)
-            scheduleFollowUpScans(window: window)
-        }
-
-        @objc private func handlePan(_ recognizer: UIPanGestureRecognizer) {
-            guard let scrollView = recognizer.view as? UIScrollView else { return }
-
-            switch recognizer.state {
-            case .began:
-                seedOffset(for: scrollView)
-            case .changed:
-                updateCompactState(from: scrollView, recognizer: recognizer)
-            case .ended, .cancelled, .failed:
-                resetAccumulation(for: scrollView)
-            default:
-                break
-            }
-        }
-
-        private func updateCompactState(from scrollView: UIScrollView, recognizer: UIPanGestureRecognizer) {
-            guard isVerticallyScrollable(scrollView) else { return }
-
-            let translation = recognizer.translation(in: scrollView)
-            guard abs(translation.y) > abs(translation.x) else { return }
-
-            let id = ObjectIdentifier(scrollView)
-            let currentOffset = scrollView.contentOffset.y
-            let previousOffset = lastOffsets[id] ?? currentOffset
-            lastOffsets[id] = currentOffset
-
-            let topOffset = -scrollView.adjustedContentInset.top
-            if currentOffset <= topOffset + 4 {
-                resetAccumulation(for: scrollView)
-                setCompact(false)
-                return
-            }
-
-            let delta = currentOffset - previousOffset
-            guard abs(delta) > 0.6 else { return }
-
-            if delta > 0 {
-                downwardDistance[id, default: 0] += delta
-                upwardDistance[id] = 0
-                if downwardDistance[id, default: 0] >= 18 {
-                    setCompact(true)
-                }
-            } else {
-                upwardDistance[id, default: 0] += abs(delta)
-                downwardDistance[id] = 0
-                if upwardDistance[id, default: 0] >= 12 {
-                    setCompact(false)
-                }
-            }
-        }
-
-        private func setCompact(_ compact: Bool) {
-            guard isCompact.wrappedValue != compact else { return }
-            withAnimation(.smooth(duration: 0.24)) {
-                isCompact.wrappedValue = compact
-            }
-        }
-
-        private func seedOffset(for scrollView: UIScrollView) {
-            let id = ObjectIdentifier(scrollView)
-            lastOffsets[id] = scrollView.contentOffset.y
-            downwardDistance[id] = 0
-            upwardDistance[id] = 0
-        }
-
-        private func resetAccumulation(for scrollView: UIScrollView) {
-            let id = ObjectIdentifier(scrollView)
-            lastOffsets[id] = scrollView.contentOffset.y
-            downwardDistance[id] = 0
-            upwardDistance[id] = 0
-        }
-
-        private func resetAccumulation() {
-            for box in observedScrollViews.values {
-                guard let scrollView = box.value else { continue }
-                resetAccumulation(for: scrollView)
-            }
-        }
-
-        private func isVerticallyScrollable(_ scrollView: UIScrollView) -> Bool {
-            let verticalContent = scrollView.contentSize.height
-                + scrollView.adjustedContentInset.top
-                + scrollView.adjustedContentInset.bottom
-            return verticalContent - scrollView.bounds.height > 24
-        }
-
-        private func observeScrollViews(in root: UIView) {
-            if let scrollView = root as? UIScrollView {
-                observe(scrollView)
-            }
-
-            for subview in root.subviews {
-                observeScrollViews(in: subview)
-            }
-        }
-
-        private func observe(_ scrollView: UIScrollView) {
-            let id = ObjectIdentifier(scrollView)
-            guard observedScrollViews[id]?.value !== scrollView else { return }
-
-            observedScrollViews[id] = WeakScrollView(scrollView)
-            lastOffsets[id] = scrollView.contentOffset.y
-            scrollView.panGestureRecognizer.addTarget(self, action: #selector(handlePan(_:)))
-        }
-
-        private func scheduleFollowUpScans(window: UIWindow) {
-            scanGeneration += 1
-            let generation = scanGeneration
-
-            for delay in [0.12, 0.45, 1.0] {
-                DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self, weak window] in
-                    guard let self, let window, self.scanGeneration == generation else { return }
-                    self.observeScrollViews(in: window)
-                }
-            }
-        }
-    }
-}
-
-#Preview {
-    RootView()
-        .environment(AuthViewModel())
 }

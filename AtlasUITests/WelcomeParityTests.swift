@@ -23,14 +23,11 @@ final class WelcomeParityTests: XCTestCase {
             XCTAssertTrue(app.buttons["entry.apple"].exists)
             XCTAssertFalse(app.tabBars.firstMatch.exists)
             XCTAssertFalse(app.alerts.firstMatch.exists)
-            // The simulator can ignore an appearance change during process launch.
-            // Check the rendered canvas, not just the requested device preference.
-            var shot = XCUIScreen.main.screenshot()
-            for _ in 0..<10 where Self.darkCanvas(shot) != (style == .dark) {
-                try await Task.sleep(for: .milliseconds(250))
-                shot = XCUIScreen.main.screenshot()
-            }
-            XCTAssertEqual(Self.darkCanvas(shot), style == .dark, "Incorrect system appearance for " + name)
+            // The owner decided on December 26, 2026 that Atlas stays light, also when the phone is dark.
+            // A change arrives a moment later, so the page gets time to follow it by mistake.
+            try await Task.sleep(for: .seconds(style == .dark ? 2 : 0.5))
+            let shot = XCUIScreen.main.screenshot()
+            XCTAssertEqual(Self.darkCanvas(shot), false, "The page has to stay light in " + name)
             capture("welcome-" + name, screenshot: shot)
             if !email.isHittable || email.frame.maxY > app.frame.maxY {
                 app.swipeUp()
@@ -40,7 +37,7 @@ final class WelcomeParityTests: XCTestCase {
             XCTAssertLessThanOrEqual(email.frame.maxY, app.frame.maxY)
             XCTAssertTrue(app.buttons["entry.apple"].isHittable)
             let apple = app.buttons["entry.apple"]
-            XCTAssertEqual(Self.darkCanvas(apple.screenshot(), inset: 0.12), style == .light,
+            XCTAssertEqual(Self.darkCanvas(apple.screenshot(), inset: 0.12), true,
                            "Apple button should contrast with the screen in " + name)
             email.tap()
             XCTAssertTrue(app.textFields["Email"].waitForExistence(timeout: 5))

@@ -53,9 +53,11 @@
 		<string>processing</string>
 	</array>
 	<key>NSPhotoLibraryAddUsageDescription</key>
-	<string>Atlas saves your nutrition snapshots to Photos so you can share your progress.</string>
+	<string>Atlas saves meal summaries and workout pictures you choose to share to your photo library.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Atlas uses the camera to photograph your meals and estimate their nutrition.</string>
+	<key>UIUserInterfaceStyle</key>
+	<string>Light</string>
 	<key>UILaunchScreen</key>
 	<dict>
 		<key>UIColorName</key>

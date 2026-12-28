@@ -47,19 +47,11 @@ struct CompactHomeHeaderBar: View {
 
     private func metricsRow(_ m: HealthMetrics) -> some View {
         HStack(spacing: Theme.Spacing.xs) {
-            // Readiness dot + label
-            HStack(spacing: 5) {
-                Circle()
-                    .fill(readinessColor(m.readinessScore))
-                    .frame(width: 8, height: 8)
-                    .shadow(color: readinessColor(m.readinessScore).opacity(0.5), radius: 3)
-                Text(m.readinessScore.label)
-                    .font(Theme.Font.rounded(13, weight: .semibold))
-                    .foregroundStyle(readinessColor(m.readinessScore))
+            if let score = m.readiness {
+                Text(score.label)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(readinessColor(score))
             }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
-            .background(readinessColor(m.readinessScore).opacity(0.12), in: Capsule())
 
             // Metric values
             Text(compactMetricsText(m))

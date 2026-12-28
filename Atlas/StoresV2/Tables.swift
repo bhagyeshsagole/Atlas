@@ -114,11 +114,13 @@ enum Tables {
 
     struct WorkoutWrite: Codable, Equatable, Sendable {
         var id: UUID, userId: UUID, workoutType: String, workoutSubtype: String? = nil, title: String? = nil, startedAt: Date, endedAt: Date, durationSeconds: Int
+        var appleHealthId: String? = nil
         enum CodingKeys: String, CodingKey {
             case id, userId = "user_id", workoutType = "workout_type", workoutSubtype = "workout_subtype", title, startedAt = "started_at", endedAt = "ended_at", durationSeconds = "duration_seconds"
+            case appleHealthId = "apple_health_id"
         }
     }
-    static let workoutWrites = RemoteTable<WorkoutWrite>(name: "workouts", columns: "id,user_id,workout_type,workout_subtype,title,started_at,ended_at,duration_seconds", order: "id")
+    static let workoutWrites = RemoteTable<WorkoutWrite>(name: "workouts", columns: "id,user_id,workout_type,workout_subtype,title,started_at,ended_at,duration_seconds,apple_health_id", order: "id")
 
     struct SetWrite: Codable, Equatable, Sendable {
         var id: UUID, workoutId: UUID, exerciseId: UUID, setNumber: Int, weightKg: Double? = nil, weightLb: Double? = nil, reps: Int? = nil, isWarmup: Bool, isEachHand: Bool
@@ -147,12 +149,14 @@ enum Tables {
     static let runWrites = RemoteTable<RunWrite>(name: "run_details", columns: "workout_id,distance_km,avg_pace_sec_per_km", order: "workout_id", key: "workout_id")
 
     struct MealWrite: Codable, Equatable, Sendable {
-        var id: UUID, userId: UUID, mealType: String, description: String, calories: Int? = nil, proteinG: Double? = nil, carbsG: Double? = nil, fatG: Double? = nil, fiberG: Double? = nil, loggedAt: Date
+        var id: UUID, userId: UUID, mealType: String, description: String, calories: Int? = nil, proteinG: Double? = nil, carbsG: Double? = nil, fatG: Double? = nil, fiberG: Double? = nil
+        var sugarG: Double? = nil, sodiumMg: Double? = nil, saturatedFatG: Double? = nil, aiAnalysis: String? = nil, loggedAt: Date
         enum CodingKeys: String, CodingKey {
-            case id, userId = "user_id", mealType = "meal_type", description, calories, proteinG = "protein_g", carbsG = "carbs_g", fatG = "fat_g", fiberG = "fiber_g", loggedAt = "logged_at"
+            case id, userId = "user_id", mealType = "meal_type", description, calories, proteinG = "protein_g", carbsG = "carbs_g", fatG = "fat_g", fiberG = "fiber_g"
+            case sugarG = "sugar_g", sodiumMg = "sodium_mg", saturatedFatG = "saturated_fat_g", aiAnalysis = "ai_analysis", loggedAt = "logged_at"
         }
     }
-    static let mealWrites = RemoteTable<MealWrite>(name: "food_logs", columns: "id,user_id,meal_type,description,calories,protein_g,carbs_g,fat_g,fiber_g,logged_at", order: "id")
+    static let mealWrites = RemoteTable<MealWrite>(name: "food_logs", columns: "id,user_id,meal_type,description,calories,protein_g,carbs_g,fat_g,fiber_g,sugar_g,sodium_mg,saturated_fat_g,ai_analysis,logged_at", order: "id")
 
     struct NoteRow: Codable, Equatable, Sendable {
         var exerciseId: UUID, userId: UUID, noteText: String
@@ -262,24 +266,51 @@ enum Tables {
 
     struct ConnectionRow: Codable, Equatable, Sendable {
         var provider: String, status: String, connectedAt: Date, lastSyncAt: Date? = nil
-        enum CodingKeys: String, CodingKey { case provider, status, connectedAt = "connected_at", lastSyncAt = "last_sync_at" }
+        /// When the person agreed that Atlas keeps their WHOOP days, and what they allowed on top.
+        var consentedAt: Date? = nil, askAt: Date? = nil, assistantsAt: Date? = nil
+        var heightCm: Double? = nil, weightKg: Double? = nil, maxHeartRate: Double? = nil
+        enum CodingKeys: String, CodingKey {
+            case provider, status, connectedAt = "connected_at", lastSyncAt = "last_sync_at", consentedAt = "consented_at", askAt = "ask_at", assistantsAt = "assistants_at"
+            case heightCm = "height_cm", weightKg = "weight_kg", maxHeartRate = "max_heart_rate"
+        }
     }
-    static let connections = RemoteTable<ConnectionRow>(name: "wearable_connections", columns: "provider,status,connected_at,last_sync_at", order: "provider")
+    static let connections = RemoteTable<ConnectionRow>(name: "wearable_connections", columns: "provider,status,connected_at,last_sync_at,consented_at,ask_at,assistants_at,height_cm,weight_kg,max_heart_rate", order: "provider",
+                                                        older: "provider,status,connected_at,last_sync_at")
 
     struct WearableDayRow: Codable, Equatable, Sendable {
         var provider: String, day: DayStamp, hrvRmssdMs: Double? = nil, restingHeartRate: Double? = nil, recoveryScore: Double? = nil, sleepHours: Double? = nil, respiratoryRate: Double? = nil, isCalibrating: Bool
+        var asleepFrom: Date? = nil, awakeAt: Date? = nil, lightMinutes: Double? = nil, deepMinutes: Double? = nil, remMinutes: Double? = nil, awakeMinutes: Double? = nil, disturbances: Int? = nil
+        /// WHOOP's own scores in percent, next to the hours it asked for.
+        var sleepNeedHours: Double? = nil, sleepPerformance: Double? = nil, sleepConsistency: Double? = nil, sleepEfficiency: Double? = nil
+        var bloodOxygen: Double? = nil, skinTemperatureC: Double? = nil
+        /// Of the day that began with this night.
+        var strain: Double? = nil, energyKcal: Double? = nil, steps: Int? = nil
         enum CodingKeys: String, CodingKey {
             case provider, day, hrvRmssdMs = "hrv_rmssd_ms", restingHeartRate = "resting_heart_rate", recoveryScore = "recovery_score", sleepHours = "sleep_hours"
-            case respiratoryRate = "respiratory_rate", isCalibrating = "is_calibrating"
+            case respiratoryRate = "respiratory_rate", isCalibrating = "is_calibrating", asleepFrom = "asleep_from", awakeAt = "awake_at"
+            case lightMinutes = "light_minutes", deepMinutes = "deep_minutes", remMinutes = "rem_minutes", awakeMinutes = "awake_minutes", disturbances
+            case sleepNeedHours = "sleep_need_hours", sleepPerformance = "sleep_performance", sleepConsistency = "sleep_consistency", sleepEfficiency = "sleep_efficiency"
+            case bloodOxygen = "blood_oxygen", skinTemperatureC = "skin_temperature_c", strain, energyKcal = "energy_kcal", steps
         }
     }
-    static let wearableDays = RemoteTable<WearableDayRow>(name: "wearable_days", columns: "provider,day,hrv_rmssd_ms,resting_heart_rate,recovery_score,sleep_hours,respiratory_rate,is_calibrating", order: "day,provider")
+    static let wearableDays = RemoteTable<WearableDayRow>(name: "wearable_days", columns: "provider,day,hrv_rmssd_ms,resting_heart_rate,recovery_score,sleep_hours,respiratory_rate,is_calibrating,asleep_from,awake_at,light_minutes,deep_minutes,rem_minutes,awake_minutes,disturbances,sleep_need_hours,sleep_performance,sleep_consistency,sleep_efficiency,blood_oxygen,skin_temperature_c,strain,energy_kcal,steps", order: "day,provider",
+                                                          older: "provider,day,hrv_rmssd_ms,resting_heart_rate,recovery_score,sleep_hours,respiratory_rate,is_calibrating")
 
     struct WearableWorkoutRow: Codable, Equatable, Sendable {
         var id: UUID, sport: String? = nil, startedAt: Date, endedAt: Date, strain: Double? = nil, averageHeartRate: Double? = nil, energyKcal: Double? = nil, distanceM: Double? = nil
+        var maxHeartRate: Double? = nil, zoneMinutes: [Double]? = nil, climbedM: Double? = nil
         enum CodingKeys: String, CodingKey {
             case id, sport, startedAt = "started_at", endedAt = "ended_at", strain, averageHeartRate = "average_heart_rate", energyKcal = "energy_kcal", distanceM = "distance_m"
+            case maxHeartRate = "max_heart_rate", zoneMinutes = "zone_minutes", climbedM = "climbed_m"
         }
     }
-    static let wearableWorkouts = RemoteTable<WearableWorkoutRow>(name: "wearable_workouts", columns: "id,sport,started_at,ended_at,strain,average_heart_rate,energy_kcal,distance_m", order: "started_at,id")
+    /// A key for an assistant outside the app. Nobody can read its hash back, so the hash isn't a column here.
+    struct AssistantKeyRow: Codable, Equatable, Identifiable, Sendable {
+        var id: UUID, name: String, sharesHealth: Bool, createdAt: Date, lastUsedAt: Date? = nil
+        enum CodingKeys: String, CodingKey { case id, name, sharesHealth = "shares_health", createdAt = "created_at", lastUsedAt = "last_used_at" }
+    }
+    static let assistantKeys = RemoteTable<AssistantKeyRow>(name: "assistant_keys", columns: "id,name,shares_health,created_at,last_used_at", order: "created_at,id")
+
+    static let wearableWorkouts = RemoteTable<WearableWorkoutRow>(name: "wearable_workouts", columns: "id,sport,started_at,ended_at,strain,average_heart_rate,energy_kcal,distance_m,max_heart_rate,zone_minutes,climbed_m", order: "started_at,id",
+                                                                  older: "id,sport,started_at,ended_at,strain,average_heart_rate,energy_kcal,distance_m")
 }

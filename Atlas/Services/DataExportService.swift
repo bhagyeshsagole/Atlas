@@ -117,7 +117,9 @@ actor DataExportService {
         recent("nudges", .either("from_user", "to_user"), ["created_at", "id"]),
         recent("blocked_people", .column("blocker_id"), ["blocked_id"]),
         // Only these columns are readable. The sign-in tokens never leave the server.
-        recent("wearable_connections", .column("user_id"), ["provider"], columns: "provider,status,connected_at,last_sync_at"),
+        recent("wearable_connections", .column("user_id"), ["provider"], columns: "provider,status,connected_at,last_sync_at,consented_at,ask_at,assistants_at,height_cm,weight_kg,max_heart_rate"),
+        // The hash of a key can't be read, and the key itself was only on the phone.
+        recent("assistant_keys", .column("user_id"), ["created_at", "id"], columns: "id,name,shares_health,created_at,last_used_at"),
         recent("wearable_days", .column("user_id"), ["day", "provider"]),
         recent("wearable_workouts", .column("user_id"), ["started_at", "id"])
     ]
@@ -234,13 +236,11 @@ actor DataExportService {
     // MARK: - Metadata
 
     private func metadata(tableCounts: [String: Int]) -> [String: Any] {
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime]
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "unknown"
         let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "unknown"
         return [
             "app": "Atlas",
-            "generated_at": formatter.string(from: Date()),
+            "generated_at": Date().formatted(.iso8601),
             "app_version": version,
             "build": build,
             "format_version": 2,
@@ -258,7 +258,7 @@ actor DataExportService {
         counts: [String: Int]
     ) throws -> URL {
         let fileManager = FileManager.default
-        let stamp = ISO8601DateFormatter().string(from: Date())
+        let stamp = Date().formatted(.iso8601)
             .replacingOccurrences(of: ":", with: "-")
         let container = fileManager.temporaryDirectory
             .appendingPathComponent(Self.folderPrefix + stamp, isDirectory: true)

@@ -13,6 +13,24 @@
 		AA00110000000000000011AA /* WidgetSnapshotStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00110000000000000010AA /* WidgetSnapshotStore.swift */; };
 		AA00110000000000000013AA /* TimelinePolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00110000000000000012AA /* TimelinePolicy.swift */; };
 		AA00110000000000000015AA /* SnapshotDay.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00110000000000000014AA /* SnapshotDay.swift */; };
+		AA00220000000000000000AA /* ColorSet.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00210000000000000000AA /* ColorSet.swift */; };
+		AA00220000000000000001AA /* DotPalette.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00210000000000000001AA /* DotPalette.swift */; };
+		AA00220000000000000002AA /* DotPicture.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00210000000000000002AA /* DotPicture.swift */; };
+		AA00220000000000000003AA /* DotMotion.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00210000000000000003AA /* DotMotion.swift */; };
+		AA00220000000000000004AA /* DotPainter.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00210000000000000004AA /* DotPainter.swift */; };
+		AA00220000000000000005AA /* PentagonPicture.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00210000000000000005AA /* PentagonPicture.swift */; };
+		AA00220000000000000006AA /* PentagonShape.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00210000000000000006AA /* PentagonShape.swift */; };
+		AA00220000000000000007AA /* RoomPicture.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00210000000000000007AA /* RoomPicture.swift */; };
+		AA00220000000000000008AA /* FoodGlance.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00210000000000000008AA /* FoodGlance.swift */; };
+		AA00220000000000000009AA /* GlanceParts.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00210000000000000009AA /* GlanceParts.swift */; };
+		AA0022000000000000000AAA /* GlancePictures.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0021000000000000000AAA /* GlancePictures.swift */; };
+		AA0022000000000000000BAA /* GlanceStyle.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0021000000000000000BAA /* GlanceStyle.swift */; };
+		AA0022000000000000000CAA /* LiveSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0021000000000000000CAA /* LiveSession.swift */; };
+		AA0022000000000000000DAA /* StartGlance.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0021000000000000000DAA /* StartGlance.swift */; };
+		AA0022000000000000000EAA /* StreakGlance.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0021000000000000000EAA /* StreakGlance.swift */; };
+		AA0022000000000000000FAA /* TodayGlance.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0021000000000000000FAA /* TodayGlance.swift */; };
+		AA00220000000000000010AA /* TrainingGlanceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00210000000000000010AA /* TrainingGlanceView.swift */; };
+		AA00220000000000000011AA /* WeekGlance.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00210000000000000011AA /* WeekGlance.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -71,6 +89,24 @@
 		AA00110000000000000010AA /* WidgetSnapshotStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = WidgetSnapshotStore.swift; path = Atlas/Services/WidgetSnapshotStore.swift; sourceTree = SOURCE_ROOT; };
 		AA00110000000000000014AA /* SnapshotDay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = SnapshotDay.swift; path = Atlas/CoreV2/SnapshotDay.swift; sourceTree = SOURCE_ROOT; };
 		AA00110000000000000012AA /* TimelinePolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = TimelinePolicy.swift; path = Atlas/CoreV2/TimelinePolicy.swift; sourceTree = SOURCE_ROOT; };
+		AA00210000000000000000AA /* ColorSet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ColorSet.swift; path = Atlas/EnginesV2/Day/ColorSet.swift; sourceTree = SOURCE_ROOT; };
+		AA00210000000000000001AA /* DotPalette.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = DotPalette.swift; path = Atlas/DesignSystem/DotPalette.swift; sourceTree = SOURCE_ROOT; };
+		AA00210000000000000002AA /* DotPicture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = DotPicture.swift; path = Atlas/DesignSystem/DotPicture.swift; sourceTree = SOURCE_ROOT; };
+		AA00210000000000000003AA /* DotMotion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = DotMotion.swift; path = Atlas/DesignSystem/DotMotion.swift; sourceTree = SOURCE_ROOT; };
+		AA00210000000000000004AA /* DotPainter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = DotPainter.swift; path = Atlas/DesignSystem/DotPainter.swift; sourceTree = SOURCE_ROOT; };
+		AA00210000000000000005AA /* PentagonPicture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PentagonPicture.swift; path = Atlas/DesignSystem/PentagonPicture.swift; sourceTree = SOURCE_ROOT; };
+		AA00210000000000000006AA /* PentagonShape.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PentagonShape.swift; path = Atlas/DesignSystem/PentagonShape.swift; sourceTree = SOURCE_ROOT; };
+		AA00210000000000000007AA /* RoomPicture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = RoomPicture.swift; path = Atlas/DesignSystem/RoomPicture.swift; sourceTree = SOURCE_ROOT; };
+		AA00210000000000000008AA /* FoodGlance.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = FoodGlance.swift; path = Atlas/WidgetsV2/FoodGlance.swift; sourceTree = SOURCE_ROOT; };
+		AA00210000000000000009AA /* GlanceParts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = GlanceParts.swift; path = Atlas/WidgetsV2/GlanceParts.swift; sourceTree = SOURCE_ROOT; };
+		AA0021000000000000000AAA /* GlancePictures.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = GlancePictures.swift; path = Atlas/WidgetsV2/GlancePictures.swift; sourceTree = SOURCE_ROOT; };
+		AA0021000000000000000BAA /* GlanceStyle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = GlanceStyle.swift; path = Atlas/WidgetsV2/GlanceStyle.swift; sourceTree = SOURCE_ROOT; };
+		AA0021000000000000000CAA /* LiveSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LiveSession.swift; path = Atlas/WidgetsV2/LiveSession.swift; sourceTree = SOURCE_ROOT; };
+		AA0021000000000000000DAA /* StartGlance.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = StartGlance.swift; path = Atlas/WidgetsV2/StartGlance.swift; sourceTree = SOURCE_ROOT; };
+		AA0021000000000000000EAA /* StreakGlance.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = StreakGlance.swift; path = Atlas/WidgetsV2/StreakGlance.swift; sourceTree = SOURCE_ROOT; };
+		AA0021000000000000000FAA /* TodayGlance.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = TodayGlance.swift; path = Atlas/WidgetsV2/TodayGlance.swift; sourceTree = SOURCE_ROOT; };
+		AA00210000000000000010AA /* TrainingGlanceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = TrainingGlanceView.swift; path = Atlas/WidgetsV2/TrainingGlanceView.swift; sourceTree = SOURCE_ROOT; };
+		AA00210000000000000011AA /* WeekGlance.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = WeekGlance.swift; path = Atlas/WidgetsV2/WeekGlance.swift; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -161,6 +197,24 @@
 				AA00110000000000000010AA /* WidgetSnapshotStore.swift */,
 				AA00110000000000000014AA /* SnapshotDay.swift */,
 				AA00110000000000000012AA /* TimelinePolicy.swift */,
+				AA00210000000000000000AA /* ColorSet.swift */,
+				AA00210000000000000001AA /* DotPalette.swift */,
+				AA00210000000000000002AA /* DotPicture.swift */,
+				AA00210000000000000003AA /* DotMotion.swift */,
+				AA00210000000000000004AA /* DotPainter.swift */,
+				AA00210000000000000005AA /* PentagonPicture.swift */,
+				AA00210000000000000006AA /* PentagonShape.swift */,
+				AA00210000000000000007AA /* RoomPicture.swift */,
+				AA00210000000000000008AA /* FoodGlance.swift */,
+				AA00210000000000000009AA /* GlanceParts.swift */,
+				AA0021000000000000000AAA /* GlancePictures.swift */,
+				AA0021000000000000000BAA /* GlanceStyle.swift */,
+				AA0021000000000000000CAA /* LiveSession.swift */,
+				AA0021000000000000000DAA /* StartGlance.swift */,
+				AA0021000000000000000EAA /* StreakGlance.swift */,
+				AA0021000000000000000FAA /* TodayGlance.swift */,
+				AA00210000000000000010AA /* TrainingGlanceView.swift */,
+				AA00210000000000000011AA /* WeekGlance.swift */,
 			);
 			name = "Recovered References";
 			sourceTree = "<group>";
@@ -462,6 +516,24 @@
 				AA00110000000000000011AA /* WidgetSnapshotStore.swift in Sources */,
 				AA00110000000000000015AA /* SnapshotDay.swift in Sources */,
 				AA00110000000000000013AA /* TimelinePolicy.swift in Sources */,
+				AA00220000000000000000AA /* ColorSet.swift in Sources */,
+				AA00220000000000000001AA /* DotPalette.swift in Sources */,
+				AA00220000000000000002AA /* DotPicture.swift in Sources */,
+				AA00220000000000000003AA /* DotMotion.swift in Sources */,
+				AA00220000000000000004AA /* DotPainter.swift in Sources */,
+				AA00220000000000000005AA /* PentagonPicture.swift in Sources */,
+				AA00220000000000000006AA /* PentagonShape.swift in Sources */,
+				AA00220000000000000007AA /* RoomPicture.swift in Sources */,
+				AA00220000000000000008AA /* FoodGlance.swift in Sources */,
+				AA00220000000000000009AA /* GlanceParts.swift in Sources */,
+				AA0022000000000000000AAA /* GlancePictures.swift in Sources */,
+				AA0022000000000000000BAA /* GlanceStyle.swift in Sources */,
+				AA0022000000000000000CAA /* LiveSession.swift in Sources */,
+				AA0022000000000000000DAA /* StartGlance.swift in Sources */,
+				AA0022000000000000000EAA /* StreakGlance.swift in Sources */,
+				AA0022000000000000000FAA /* TodayGlance.swift in Sources */,
+				AA00220000000000000010AA /* TrainingGlanceView.swift in Sources */,
+				AA00220000000000000011AA /* WeekGlance.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -509,7 +581,7 @@
 				INFOPLIST_KEY_CFBundleDisplayName = Atlas;
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "Atlas uses Face ID to confirm it's you before permanently deleting your account.";
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
-				INFOPLIST_KEY_NSHealthShareUsageDescription = "Atlas reads your resting heart rate, HRV, sleep, steps, and workouts to calculate your daily readiness score and training load.";
+				INFOPLIST_KEY_NSHealthShareUsageDescription = "Atlas uses sleep, breathing rate, heart rate, resting heart rate, heart rate variability, weight, steps, energy and workouts to show recovery and training trends. Your sex, date of birth and height set the app’s colors, rankings and safe weight goals.";
 				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "Atlas saves meals and nutrition totals to Apple Health so your food log stays in sync.";
 				INFOPLIST_KEY_NSSupportsLiveActivities = YES;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
@@ -521,7 +593,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.0;
+				MARKETING_VERSION = 2.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.bhagyesh.Atlas.dev;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
@@ -552,7 +624,7 @@
 				INFOPLIST_KEY_CFBundleDisplayName = Atlas;
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "Atlas uses Face ID to confirm it's you before permanently deleting your account.";
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
-				INFOPLIST_KEY_NSHealthShareUsageDescription = "Atlas reads your resting heart rate, HRV, sleep, steps, and workouts to calculate your daily readiness score and training load.";
+				INFOPLIST_KEY_NSHealthShareUsageDescription = "Atlas uses sleep, breathing rate, heart rate, resting heart rate, heart rate variability, weight, steps, energy and workouts to show recovery and training trends. Your sex, date of birth and height set the app’s colors, rankings and safe weight goals.";
 				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "Atlas saves meals and nutrition totals to Apple Health so your food log stays in sync.";
 				INFOPLIST_KEY_NSSupportsLiveActivities = YES;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
@@ -564,7 +636,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.0;
+				MARKETING_VERSION = 2.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.bhagyesh.Atlas.dev;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
@@ -639,7 +711,7 @@
 				SDKROOT = iphoneos;
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
-				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_OPTIMIZATION_LEVEL = "$(ATLAS_OPTIMIZATION:default=-Onone)";
 			};
 			name = Debug;
 		};
@@ -711,7 +783,7 @@
 				DEVELOPMENT_TEAM = 29NWGYP6F4;
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 27.0;
-				MARKETING_VERSION = 1.0;
+				MARKETING_VERSION = 2.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.bhagyesh.AtlasTests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = NO;
@@ -733,7 +805,7 @@
 				DEVELOPMENT_TEAM = 29NWGYP6F4;
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 27.0;
-				MARKETING_VERSION = 1.0;
+				MARKETING_VERSION = 2.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.bhagyesh.AtlasTests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = NO;
@@ -753,7 +825,7 @@
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = 29NWGYP6F4;
 				GENERATE_INFOPLIST_FILE = YES;
-				MARKETING_VERSION = 1.0;
+				MARKETING_VERSION = 2.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.bhagyesh.AtlasUITests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = NO;
@@ -774,7 +846,7 @@
 				DEVELOPMENT_TEAM = 29NWGYP6F4;
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 27.0;
-				MARKETING_VERSION = 1.0;
+				MARKETING_VERSION = 2.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.bhagyesh.AtlasIntentUITests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = NO;
@@ -794,7 +866,7 @@
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = 29NWGYP6F4;
 				GENERATE_INFOPLIST_FILE = YES;
-				MARKETING_VERSION = 1.0;
+				MARKETING_VERSION = 2.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.bhagyesh.AtlasUITests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = NO;
@@ -815,7 +887,7 @@
 				DEVELOPMENT_TEAM = 29NWGYP6F4;
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 27.0;
-				MARKETING_VERSION = 1.0;
+				MARKETING_VERSION = 2.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.bhagyesh.AtlasIntentUITests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = NO;
@@ -839,7 +911,7 @@
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Atlas/Resources/Widget/WidgetInfo.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 1.0;
+				MARKETING_VERSION = 2.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.bhagyesh.Atlas.dev.WorkoutWidget;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
@@ -863,7 +935,7 @@
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Atlas/Resources/Widget/WidgetInfo.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 1.0;
+				MARKETING_VERSION = 2.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.bhagyesh.Atlas.dev.WorkoutWidget;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;

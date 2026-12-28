@@ -22,15 +22,6 @@ struct Milestone: Identifiable, Codable, Sendable, Hashable {
     let subtitle: String
     let iconName: String
 
-    /// Accent for the badge, derived from the kind so it reads as one of the
-    /// three achievement families. Uses existing Theme tokens.
-    var tint: Color {
-        switch kind {
-        case .workoutCount: return Theme.accentLifting          // green
-        case .prCount:      return Theme.readinessYellow        // gold
-        case .streakWeeks:  return Color(hex: "FF9F0A")         // streak orange (matches StreakDetailSheet)
-        }
-    }
 }
 
 // MARK: - Catalog
@@ -38,28 +29,28 @@ struct Milestone: Identifiable, Codable, Sendable, Hashable {
 extension Milestone {
 
     static let workoutMilestones: [Milestone] = [
-        Milestone(id: "workouts-1",   kind: .workoutCount, threshold: 1,   title: "First Rep",         subtitle: "You logged your first workout.",       iconName: "figure.strengthtraining.traditional"),
-        Milestone(id: "workouts-10",  kind: .workoutCount, threshold: 10,  title: "Getting Going",     subtitle: "10 workouts in the books.",            iconName: "flame.fill"),
-        Milestone(id: "workouts-25",  kind: .workoutCount, threshold: 25,  title: "Building Momentum", subtitle: "25 workouts logged.",                  iconName: "bolt.fill"),
-        Milestone(id: "workouts-50",  kind: .workoutCount, threshold: 50,  title: "Halfway to 100",    subtitle: "50 workouts and counting.",            iconName: "dumbbell.fill"),
-        Milestone(id: "workouts-100", kind: .workoutCount, threshold: 100, title: "Century",           subtitle: "100 workouts. Serious consistency.",   iconName: "100.circle.fill"),
-        Milestone(id: "workouts-250", kind: .workoutCount, threshold: 250, title: "Iron Habit",        subtitle: "250 workouts logged.",                 iconName: "trophy.fill"),
-        Milestone(id: "workouts-500", kind: .workoutCount, threshold: 500, title: "Unbreakable",       subtitle: "500 workouts. Elite dedication.",      iconName: "crown.fill"),
+        Milestone(id: "workouts-1", kind: .workoutCount, threshold: 1, title: "First workout", subtitle: "This is where your log starts.", iconName: "dumbbell"),
+        Milestone(id: "workouts-10", kind: .workoutCount, threshold: 10, title: "10 workouts", subtitle: "Each pentagon is one you logged.", iconName: "dumbbell"),
+        Milestone(id: "workouts-25", kind: .workoutCount, threshold: 25, title: "25 workouts", subtitle: "Each dot is one you logged.", iconName: "dumbbell"),
+        Milestone(id: "workouts-50", kind: .workoutCount, threshold: 50, title: "50 workouts", subtitle: "Each dot is one you logged.", iconName: "dumbbell"),
+        Milestone(id: "workouts-100", kind: .workoutCount, threshold: 100, title: "100 workouts", subtitle: "Each dot is one you logged.", iconName: "trophy"),
+        Milestone(id: "workouts-250", kind: .workoutCount, threshold: 250, title: "250 workouts", subtitle: "Each dot is one you logged.", iconName: "trophy"),
+        Milestone(id: "workouts-500", kind: .workoutCount, threshold: 500, title: "500 workouts", subtitle: "Each dot is one you logged.", iconName: "trophy"),
     ]
 
     static let prMilestones: [Milestone] = [
-        Milestone(id: "pr-1",   kind: .prCount, threshold: 1,   title: "First PR",        subtitle: "Your first personal record.",       iconName: "trophy.fill"),
-        Milestone(id: "pr-10",  kind: .prCount, threshold: 10,  title: "Record Breaker",  subtitle: "10 personal records set.",          iconName: "medal.fill"),
-        Milestone(id: "pr-25",  kind: .prCount, threshold: 25,  title: "Relentless",      subtitle: "25 PRs and still climbing.",        iconName: "star.fill"),
-        Milestone(id: "pr-50",  kind: .prCount, threshold: 50,  title: "PR Machine",      subtitle: "50 personal records.",              iconName: "flame.fill"),
-        Milestone(id: "pr-100", kind: .prCount, threshold: 100, title: "Century of PRs",  subtitle: "100 personal records. Incredible.", iconName: "crown.fill"),
+        Milestone(id: "pr-1", kind: .prCount, threshold: 1, title: "First record", subtitle: "Your heaviest set so far on one exercise.", iconName: "medal"),
+        Milestone(id: "pr-10", kind: .prCount, threshold: 10, title: "10 records", subtitle: "Each pentagon is a set that beat your best.", iconName: "medal"),
+        Milestone(id: "pr-25", kind: .prCount, threshold: 25, title: "25 records", subtitle: "Each dot is a set that beat your best.", iconName: "medal"),
+        Milestone(id: "pr-50", kind: .prCount, threshold: 50, title: "50 records", subtitle: "Each dot is a set that beat your best.", iconName: "medal"),
+        Milestone(id: "pr-100", kind: .prCount, threshold: 100, title: "100 records", subtitle: "Each dot is a set that beat your best.", iconName: "medal"),
     ]
 
     static let streakMilestones: [Milestone] = [
-        Milestone(id: "streak-4",  kind: .streakWeeks, threshold: 4,  title: "One Month Strong",  subtitle: "4 weeks without missing.",         iconName: "flame.fill"),
-        Milestone(id: "streak-12", kind: .streakWeeks, threshold: 12, title: "Quarter Locked In", subtitle: "12-week training streak.",         iconName: "calendar"),
-        Milestone(id: "streak-26", kind: .streakWeeks, threshold: 26, title: "Half-Year Habit",   subtitle: "26 weeks of consistency.",         iconName: "checkmark.seal.fill"),
-        Milestone(id: "streak-52", kind: .streakWeeks, threshold: 52, title: "A Full Year",       subtitle: "52 weeks of showing up.",          iconName: "crown.fill"),
+        Milestone(id: "streak-4", kind: .streakWeeks, threshold: 4, title: "4 weeks in a row", subtitle: "You trained in every one of them.", iconName: "calendar"),
+        Milestone(id: "streak-12", kind: .streakWeeks, threshold: 12, title: "12 weeks in a row", subtitle: "You trained in every one of them.", iconName: "calendar"),
+        Milestone(id: "streak-26", kind: .streakWeeks, threshold: 26, title: "Half a year in a row", subtitle: "You trained in every one of these weeks.", iconName: "calendar"),
+        Milestone(id: "streak-52", kind: .streakWeeks, threshold: 52, title: "A full year", subtitle: "You trained in every one of these weeks.", iconName: "calendar"),
     ]
 
     static let catalog: [Milestone] = workoutMilestones + prMilestones + streakMilestones

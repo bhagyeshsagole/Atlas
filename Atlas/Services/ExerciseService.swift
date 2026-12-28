@@ -235,10 +235,10 @@ final class ExerciseService {
                 || combined.contains("pgrst205")
                 || combined.contains("template_groups")
                 || combined.contains("template_group_items") {
-                return "Workout folders are not installed in Supabase yet. Run the template-groups migration, then try again."
+                return "Workout folders are unavailable right now. Try again later."
             }
             if combined.contains("42501") || combined.contains("row-level security") {
-                return "Atlas could not save this folder because your database session does not have permission. Sign in again and retry."
+                return "Couldn’t save this folder. Sign in again and retry."
             }
         }
         return "Atlas could not save the workout folder. Check your connection and try again."
@@ -591,7 +591,7 @@ final class ExerciseService {
                     workout_type: old.workout_type,
                     workout_subtype: old.workout_subtype,
                     created_at: old.created_at,
-                    updated_at: ISO8601DateFormatter().string(from: Date())
+                    updated_at: Date().formatted(.iso8601)
                 )
             }
             invalidateTemplateDetailCache(templateId: templateId)

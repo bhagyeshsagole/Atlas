@@ -22,10 +22,16 @@ struct Rig {
     let directory = FileManager.default.temporaryDirectory.appending(path: "stores-\(UUID().uuidString)")
     let defaults = UserDefaults(suiteName: "stores-\(UUID().uuidString)")!
 
-    func stores(_ health: MemoryHealth = MemoryHealth(), account: UUID = me) -> AthleteStores {
+    func stores(_ health: MemoryHealth = MemoryHealth(), account: UUID = me, weeklyTarget: Int = 4, calendar: Calendar = chicago) -> AthleteStores {
         let clock = clock
-        return AthleteStores(account: account, backend: backend, health: health, directory: directory, defaults: defaults, calendar: chicago, now: { clock.now })
+        return AthleteStores(account: account, backend: backend, health: health, directory: directory, defaults: defaults, calendar: calendar, weeklyTarget: { weeklyTarget }, now: { clock.now })
     }
+}
+
+/// Waits for work that a store does on its own, and gives up after two seconds.
+@MainActor
+func until(_ isDone: () -> Bool) async {
+    for _ in 0..<400 where !isDone() { try? await Task.sleep(for: .milliseconds(5)) }
 }
 
 let squat = Tables.ExerciseRow(id: UUID(), name: "Back Squat", muscleGroup: "quads", category: "compound")

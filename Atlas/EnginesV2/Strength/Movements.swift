@@ -150,7 +150,13 @@ struct MuscleWeek: Equatable, Identifiable, Sendable {
 
     /// Uses a straight line over 72 hours, because recovery differs between athletes and nothing here measures it.
     static func all(_ sets: [StrengthSet], movements: [UUID: Movement], now: Date, calendar: Calendar = .current) -> [MuscleWeek] {
-        guard let start = calendar.date(byAdding: .day, value: -7, to: now) else { return [] }
+        shares(sets, movements: movements, now: now, calendar: calendar).map { MuscleWeek(muscle: $0, sets: $1.sets, rested: Int(($1.rested * 10).rounded()) * 10) }
+            .sorted { ($1.sets, $0.muscle) < ($0.sets, $1.muscle) }
+    }
+
+    /// Hard sets of the last seven days for each muscle, and how rested it is from 0 to 1.
+    static func shares(_ sets: [StrengthSet], movements: [UUID: Movement], now: Date, calendar: Calendar = .current) -> [String: (sets: Double, rested: Double)] {
+        guard let start = calendar.date(byAdding: .day, value: -7, to: now) else { return [:] }
         var counts: [String: Double] = [:], tired: [String: Double] = [:]
         for set in sets where set.kind.isWorking && set.date > start && set.date <= now {
             guard let movement = movements[set.exercise] else { continue }
@@ -161,7 +167,6 @@ struct MuscleWeek: Equatable, Identifiable, Sendable {
             }
         }
         // Ten hard sets in one go is a lot for one muscle.
-        return counts.map { MuscleWeek(muscle: $0, sets: $1, rested: Int((max(0, 1 - (tired[$0] ?? 0) / 10) * 10).rounded()) * 10) }
-            .sorted { ($1.sets, $0.muscle) < ($0.sets, $1.muscle) }
+        return Dictionary(uniqueKeysWithValues: counts.map { ($0, (sets: $1, rested: max(0, 1 - (tired[$0] ?? 0) / 10))) })
     }
 }

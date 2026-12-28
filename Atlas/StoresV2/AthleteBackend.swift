@@ -122,7 +122,7 @@ extension RowWrite {
 
 /// Dates and days as the database writes them.
 enum RowCoder {
-    static func string(_ date: Date) -> String { date.formatted(Date.ISO8601FormatStyle(includingFractionalSeconds: true)) }
+    static func string(_ date: Date) -> String { Timestamp.text(date) }
 
     static let encoder: JSONEncoder = {
         let encoder = JSONEncoder()
@@ -157,7 +157,11 @@ struct DayStamp: Codable, Comparable, Hashable, Sendable {
 
     init(_ date: Date, calendar: Calendar = .current) {
         let parts = calendar.dateComponents([.year, .month, .day], from: date)
-        text = String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
+        func padded(_ number: Int?, _ digits: Int) -> String {
+            let text = String(number ?? 0)
+            return String(repeating: "0", count: max(0, digits - text.count)) + text
+        }
+        text = "\(padded(parts.year, 4))-\(padded(parts.month, 2))-\(padded(parts.day, 2))"
     }
 
     init(from decoder: any Decoder) throws { text = try decoder.singleValueContainer().decode(String.self) }

@@ -25,6 +25,7 @@ final class HealthKitService {
             .runningSpeed,
             .runningPower,
             .bodyMass,
+            .height,
             .respiratoryRate
         ]
         for id in quantityIDs {
@@ -32,6 +33,9 @@ final class HealthKitService {
         }
         if let sleep = HKObjectType.categoryType(forIdentifier: .sleepAnalysis) { types.insert(sleep) }
         types.insert(HKObjectType.workoutType())
+        // For the colors, the rankings and safe weight goals.
+        types.insert(HKCharacteristicType(.biologicalSex))
+        types.insert(HKCharacteristicType(.dateOfBirth))
         return types
     }()
 
