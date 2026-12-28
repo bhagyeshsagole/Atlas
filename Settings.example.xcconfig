@@ -1,0 +1,6 @@
+// Copy this file to Secrets.xcconfig, which Git ignores, and put your own project's values there.
+// These values only reach a server on the same Mac, so the simulator can build and test without an account.
+// The $() keeps the two slashes from starting a comment.
+SUPABASE_URL = http:/$()/127.0.0.1:54321
+SUPABASE_ANON_KEY = local-simulator-only
+COACH_API_URL = http:/$()/127.0.0.1:54322

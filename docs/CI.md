@@ -1,15 +1,9 @@
 # Atlas CI
 
-`build-test.yml` runs for every push and pull request in the Atlas GitHub
-repository. It uses GitHub's macOS 26 runner, selects the newest installed Xcode,
-resolves Swift packages, builds the app without signing, and runs the Atlas unit
-test target on the first available iPhone simulator.
+`build-test.yml` runs for every push and pull request in the Atlas GitHub repository. It uses GitHub's `xcode-27` runner, because the app uses iOS 27 features that Xcode 26 doesn't know. It takes the newest installed Xcode, resolves the Swift packages, builds the app with its tests for the simulator, and runs the unit test target `AtlasTests`.
 
-The workflow intentionally excludes distribution, TestFlight, certificates,
-provisioning profiles, and App Store Connect secrets. UI tests are not part of
-this first CI gate; `AtlasTests` provides the deterministic unit and integration
-coverage established in T5/T6.
+The app needs a `Secrets.xcconfig`, which Git ignores. The workflow copies `Settings.example.xcconfig` in its place. Those values only reach a server on the same machine, so CI can't touch the live project.
 
-If a future SDK bump requires a newer Xcode than the runner provides, check the
-official `actions/runner-images` macOS 26 software manifest before changing the
-runner label. The workflow selects the newest installed Xcode automatically.
+A build error or a failing test fails the run. A simulator that doesn't start is skipped with a warning, because the runner has a [known problem](https://github.com/actions/runner-images/issues/15553) with it in public repositories. Look at the step "Run the unit tests" to see whether the tests ran.
+
+There are no certificates, provisioning profiles, TestFlight uploads or App Store Connect secrets here. The interface tests run on the developer's Mac.

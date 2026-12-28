@@ -4,6 +4,9 @@ on:
   push:
   pull_request:
 
+permissions:
+  contents: read
+
 concurrency:
   group: build-test-${{ github.ref }}
   cancel-in-progress: true
@@ -11,8 +14,8 @@ concurrency:
 jobs:
   build-test:
     name: Atlas iOS
-    runs-on: macos-26
-    timeout-minutes: 45
+    runs-on: xcode-27
+    timeout-minutes: 60
 
     steps:
       - name: Check out repository
@@ -27,10 +30,13 @@ jobs:
           sudo xcode-select --switch "$XCODE_APP/Contents/Developer"
           xcodebuild -version
 
+      - name: Use the placeholder settings
+        run: cp Settings.example.xcconfig Secrets.xcconfig
+
       - name: Resolve Swift packages
         run: xcodebuild -resolvePackageDependencies -project Atlas.xcodeproj -scheme Atlas
 
-      - name: Build unsigned app
+      - name: Build the app and its tests
         shell: bash
         run: |
           set -o pipefail
@@ -38,19 +44,29 @@ jobs:
             -project Atlas.xcodeproj \
             -scheme Atlas \
             -configuration Debug \
-            -destination 'generic/platform=iOS' \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            ARCHS=arm64 \
             CODE_SIGNING_ALLOWED=NO \
-            build
+            build-for-testing | grep -E --line-buffered "error:|warning: unre|\*\* "
 
-      - name: Select an available iPhone simulator
+      # The simulators of this machine can hang in public repositories, see actions/runner-images#15553.
+      # A build that doesn't compile fails above. A simulator that never starts doesn't fail the run.
+      - name: Start a simulator
+        id: simulator
+        continue-on-error: true
+        timeout-minutes: 12
         shell: bash
         run: |
           set -euo pipefail
-          SIMULATOR_UDID="$(xcrun simctl list devices available --json | jq -r '[.devices[][] | select(.isAvailable == true and (.name | startswith("iPhone")))] | first | .udid // empty')"
-          test -n "$SIMULATOR_UDID"
-          echo "SIMULATOR_UDID=$SIMULATOR_UDID" >> "$GITHUB_ENV"
+          UDID="$(xcrun simctl list devices available --json | jq -r '[.devices | to_entries[] | select(.key | contains("iOS")) | .key as $os | .value[] | select(.name | startswith("iPhone 1")) | {os: $os, udid}] | sort_by(.os) | last | .udid // empty')"
+          test -n "$UDID"
+          xcrun simctl bootstatus "$UDID" -b
+          echo "udid=$UDID" >> "$GITHUB_OUTPUT"
 
-      - name: Run Atlas unit tests
+      - name: Run the unit tests
+        if: steps.simulator.outcome == 'success'
+        timeout-minutes: 25
         shell: bash
         run: |
           set -o pipefail
@@ -58,7 +74,10 @@ jobs:
             -project Atlas.xcodeproj \
             -scheme Atlas \
             -configuration Debug \
-            -destination "id=$SIMULATOR_UDID" \
+            -destination "id=${{ steps.simulator.outputs.udid }}" \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            -parallel-testing-enabled NO \
+            ARCHS=arm64 \
             CODE_SIGNING_ALLOWED=NO \
             -only-testing:AtlasTests \
-            test
+            test-without-building | grep -E --line-buffered "error:|✘|Test run with|\*\* "
