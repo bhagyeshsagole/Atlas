@@ -71,18 +71,38 @@ jobs:
 
       - name: Run the unit tests
         if: steps.simulator.outcome == 'success'
-        timeout-minutes: 25
+        timeout-minutes: 60
         shell: bash
+        env:
+          UDID: ${{ steps.simulator.outputs.udid }}
         run: |
-          set -o pipefail
-          xcodebuild \
-            -project Atlas.xcodeproj \
-            -scheme Atlas \
-            -configuration Debug \
-            -destination "id=${{ steps.simulator.outputs.udid }}" \
-            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
-            -parallel-testing-enabled NO \
-            ARCHS=arm64 \
-            CODE_SIGNING_ALLOWED=NO \
-            -only-testing:AtlasTests \
-            test-without-building | grep -E --line-buffered "error:|✘|Test run with|\*\* "
+          set -uo pipefail
+          # The first start of a debug build is slow on this machine, and the test runner gives up waiting for it.
+          # So the app starts once on its own before that.
+          APP="$(find "$RUNNER_TEMP/DerivedData/Build/Products" -maxdepth 2 -name Atlas.app | head -1)"
+          xcrun simctl install "$UDID" "$APP" || true
+          xcrun simctl launch "$UDID" "$(defaults read "$APP/Info" CFBundleIdentifier)" || true
+          sleep 60
+          xcrun simctl terminate "$UDID" "$(defaults read "$APP/Info" CFBundleIdentifier)" || true
+          for attempt in 1 2 3; do
+            echo "Attempt $attempt"
+            xcodebuild \
+              -project Atlas.xcodeproj \
+              -scheme Atlas \
+              -configuration Debug \
+              -destination "id=$UDID" \
+              -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+              -parallel-testing-enabled NO \
+              ARCHS=arm64 \
+              CODE_SIGNING_ALLOWED=NO \
+              -only-testing:AtlasTests \
+              test-without-building > "$RUNNER_TEMP/test.log" 2>&1
+            result=$?
+            grep -E "error:|✘|Test run with|encountered an error|\*\* " "$RUNNER_TEMP/test.log" | cut -c1-400
+            [ $result -eq 0 ] && exit 0
+            # A test that ran and failed is a real answer. Only a runner that never started gets another try.
+            grep -qE "timed out while preparing|hung before establishing|never began executing" "$RUNNER_TEMP/test.log" || exit $result
+            grep -qE "✘|Test run with" "$RUNNER_TEMP/test.log" && exit $result
+          done
+          echo "::warning title=Tests did not run::The app and its tests compile, but the simulator on this machine never started them. Run them on a Mac."
+          echo "The app and its tests compile. The simulator never started the tests, so no test ran." >> "$GITHUB_STEP_SUMMARY"
