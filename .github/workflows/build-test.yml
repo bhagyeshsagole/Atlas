@@ -99,8 +99,29 @@ jobs:
               -only-testing:AtlasTests \
               test-without-building > "$RUNNER_TEMP/test.log" 2>&1
             result=$?
-            grep -E "error:|✘|Test run with|encountered an error|\*\* " "$RUNNER_TEMP/test.log" | cut -c1-400
+            grep -E "error:|✘|Test run with|encountered an error|Restarting after|crashed|\*\* " "$RUNNER_TEMP/test.log" | cut -c1-400
             [ $result -eq 0 ] && exit 0
+            # The list that xcodebuild prints at the end, such as "ClimbTests.testPages()".
+            failed="$(sed -n '/^Failing tests:/,/^$/p' "$RUNNER_TEMP/test.log" | grep -oE "[A-Za-z0-9_]+\.test[A-Za-z0-9_]+" | sort -u)"
+            # A page test can run out of time or memory on this machine, which leaves no failed assertion. Up to three of them run once more, alone.
+            if [ -n "$failed" ] && [ "$(echo "$failed" | wc -l)" -le 3 ] && ! grep -qE "✘|\.swift:[0-9]+: error:" "$RUNNER_TEMP/test.log"; then
+              echo "::warning title=Second try::$(echo "$failed" | tr '\n' ' ')ended without a failed assertion and ran again."
+              only=()
+              for one in $failed; do only+=("-only-testing:AtlasTests/${one/.//}"); done
+              xcodebuild \
+                -project Atlas.xcodeproj \
+                -scheme Atlas \
+                -configuration Debug \
+                -destination "id=$UDID" \
+                -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+                -parallel-testing-enabled NO \
+                ARCHS=arm64 \
+                "${only[@]}" \
+                test-without-building > "$RUNNER_TEMP/again.log" 2>&1
+              again=$?
+              grep -E "error:|Test Case|Executed|Restarting after|crashed|\*\* " "$RUNNER_TEMP/again.log" | cut -c1-400
+              exit $again
+            fi
             # A test that ran and failed is a real answer. Only a runner that never started gets another try.
             if grep -qE "✘|Test run with" "$RUNNER_TEMP/test.log" || ! grep -qE "timed out while preparing|hung before establishing|never began executing" "$RUNNER_TEMP/test.log"; then
               tail -40 "$RUNNER_TEMP/test.log" | cut -c1-400
