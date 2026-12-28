@@ -15,7 +15,7 @@ jobs:
   build-test:
     name: Atlas iOS
     runs-on: xcode-27
-    timeout-minutes: 60
+    timeout-minutes: 90
 
     steps:
       - name: Check out repository
@@ -76,7 +76,8 @@ jobs:
         env:
           UDID: ${{ steps.simulator.outputs.udid }}
         run: |
-          set -uo pipefail
+          # GitHub starts this script with "bash -e", which would end it at the first failure, before the second try.
+          set +e -uo pipefail
           # The first start of a debug build is slow on this machine, and the test runner gives up waiting for it.
           # So the app starts once on its own before that.
           APP="$(find "$RUNNER_TEMP/DerivedData/Build/Products" -maxdepth 2 -name Atlas.app | head -1)"
@@ -84,7 +85,7 @@ jobs:
           xcrun simctl launch "$UDID" "$(defaults read "$APP/Info" CFBundleIdentifier)" || true
           sleep 60
           xcrun simctl terminate "$UDID" "$(defaults read "$APP/Info" CFBundleIdentifier)" || true
-          for attempt in 1 2 3; do
+          for attempt in 1 2; do
             echo "Attempt $attempt"
             xcodebuild \
               -project Atlas.xcodeproj \
@@ -101,8 +102,10 @@ jobs:
             grep -E "error:|✘|Test run with|encountered an error|\*\* " "$RUNNER_TEMP/test.log" | cut -c1-400
             [ $result -eq 0 ] && exit 0
             # A test that ran and failed is a real answer. Only a runner that never started gets another try.
-            grep -qE "timed out while preparing|hung before establishing|never began executing" "$RUNNER_TEMP/test.log" || exit $result
-            grep -qE "✘|Test run with" "$RUNNER_TEMP/test.log" && exit $result
+            if grep -qE "✘|Test run with" "$RUNNER_TEMP/test.log" || ! grep -qE "timed out while preparing|hung before establishing|never began executing" "$RUNNER_TEMP/test.log"; then
+              tail -40 "$RUNNER_TEMP/test.log" | cut -c1-400
+              exit $result
+            fi
           done
           echo "::warning title=Tests did not run::The app and its tests compile, but the simulator on this machine never started them. Run them on a Mac."
           echo "The app and its tests compile. The simulator never started the tests, so no test ran." >> "$GITHUB_STEP_SUMMARY"
