@@ -41,6 +41,7 @@ jobs:
       - name: Resolve Swift packages
         run: xcodebuild -resolvePackageDependencies -project Atlas.xcodeproj -scheme Atlas
 
+      # "-" signs for the simulator without an account. An unsigned app can't use the Keychain, and the tests need it.
       - name: Build the app and its tests
         shell: bash
         run: |
@@ -52,7 +53,7 @@ jobs:
             -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath "$RUNNER_TEMP/DerivedData" \
             ARCHS=arm64 \
-            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGN_IDENTITY=- \
             build-for-testing | grep -E --line-buffered "error:|warning: unre|\*\* "
 
       # The simulators of this machine can hang in public repositories, see actions/runner-images#15553.
@@ -95,7 +96,6 @@ jobs:
               -derivedDataPath "$RUNNER_TEMP/DerivedData" \
               -parallel-testing-enabled NO \
               ARCHS=arm64 \
-              CODE_SIGNING_ALLOWED=NO \
               -only-testing:AtlasTests \
               test-without-building > "$RUNNER_TEMP/test.log" 2>&1
             result=$?
