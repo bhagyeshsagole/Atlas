@@ -30,6 +30,11 @@ jobs:
           sudo xcode-select --switch "$XCODE_APP/Contents/Developer"
           xcodebuild -version
 
+      # Atlas has one shader, and this machine's Xcode comes without the compiler for it.
+      - name: Get the Metal toolchain
+        timeout-minutes: 15
+        run: xcodebuild -downloadComponent MetalToolchain
+
       - name: Use the placeholder settings
         run: cp Settings.example.xcconfig Secrets.xcconfig
 
