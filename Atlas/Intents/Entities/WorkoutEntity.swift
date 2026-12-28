@@ -333,7 +333,7 @@ struct WorkoutEntityQuery: EntityStringQuery, IntentValueQuery {
         let remaining = identifiers.filter { $0 != active?.id }
         let stored = try await EntityLookup.load { try await AtlasEntityStore.fetchWorkouts(ids: remaining) }
         let entities = stored + [active].compactMap { $0 }
-        let byID = Dictionary(uniqueKeysWithValues: entities.map { ($0.id, $0) })
+        let byID = Dictionary(entities.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         return identifiers.compactMap { byID[$0] }
     }
 

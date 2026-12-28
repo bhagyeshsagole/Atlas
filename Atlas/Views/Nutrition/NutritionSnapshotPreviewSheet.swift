@@ -105,7 +105,7 @@ struct NutritionSnapshotPreviewSheet: View {
 
     @MainActor
     private func renderCard() -> UIImage? {
-        let renderer = ImageRenderer(content: card)
+        let renderer = ImageRenderer(content: card.asPicture())
         renderer.scale = 3.0
         return renderer.uiImage
     }

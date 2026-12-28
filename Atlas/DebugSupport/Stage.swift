@@ -10,6 +10,7 @@ enum Stage {
     static let open = ProcessInfo.processInfo.environment["ATLAS_OPEN"] ?? ""
     static let scroll = ProcessInfo.processInfo.environment["ATLAS_SCROLL"].flatMap(Double.init) ?? 0
     static let colors = ProcessInfo.processInfo.environment["ATLAS_COLORS"].flatMap(ColorSet.init)
+    static let background = ProcessInfo.processInfo.environment["ATLAS_BACKGROUND"].flatMap(Backdrop.init)
 }
 
 struct StageRoot: View {
@@ -21,8 +22,9 @@ struct StageRoot: View {
             if Stage.isLive { LiveStage(page: page) } else if let stores { StagePage(page: page, stores: stores) } else { AtlasRoom() }
         }
         .task {
-            if let colors = Stage.colors { Look.shared.colors = colors }
+            if Stage.colors != nil || Stage.background != nil { Look.shared.wear(Stage.colors ?? .oceanCoral, on: Stage.background) }
             if !Stage.isLive { stores = await Stage.scene.stores(now: .now, strap: page.hasPrefix("whoop") && page != "whoopoff" || Stage.open == "strap") }
+            if let background = Stage.background { stores?.preferences.change { $0.background = background } }
             guard Stage.scroll > 0 else { return }
             try? await Task.sleep(for: .milliseconds(900))
             @MainActor func find(_ view: UIView) -> UIScrollView? {
@@ -33,6 +35,8 @@ struct StageRoot: View {
             let window = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
             if let window, let scroll = find(window) { scroll.contentOffset.y = min(Stage.scroll, scroll.contentSize.height - scroll.bounds.height + 80) }
         }
+        // As in the app: a pick on the page changes everything at once.
+        .onChange(of: stores?.preferences.background) { _, picked in if let stores { Look.shared.wear(Stage.colors ?? stores.preferences.colors, on: picked) } }
     }
 }
 
@@ -42,23 +46,27 @@ private struct StagePage: View {
 
     var body: some View {
         // These bring a stack of their own.
-        if ["calendar", "goalstart", "write", "app", "runsession", "chat"].contains(page) { content } else { NavigationStack { content } }
+        if ["calendar", "goalstart", "write", "app", "runsession", "chat", "planner", "empty", "saysets"].contains(page) { content } else { NavigationStack { content } }
     }
 
     @ViewBuilder private var content: some View {
         switch page {
         case "dots": DotSamples()
         case "today": TodayPage(stores: stores, isPreview: true, startsWith: DayPart(rawValue: Stage.open))
+        case "todaybedtime": TodayPage(stores: stores, isPreview: true).onAppear { stores.today.wakeMinutes = 7 * 60 + 15 }
         case "calendar": CalendarPage(stores: stores)
         case "day": PastDayPage(stores: stores, day: Calendar.current.date(byAdding: .day, value: -(Int(Stage.open) ?? 3), to: .now) ?? .now) {}
         case "goals": GoalsPage(stores: stores)
         case "goal": PreviewGoal(stores: stores)
+        case "goalrun": StartedGoal(stores: stores)
         case "goalstart": GoalStart(stores: stores, first: GoalStart.First(rawValue: Stage.open) ?? .sleep)
         case "targets": NewTargetPage(stores: stores)
         case "progress": ProgressPage(stores: stores)
         case "rank": RankPage(stores: stores, lift: .bench)
         case "ask": AskPage(stores: stores)
         case "chat": PreviewChat(stores: stores, open: Stage.open)
+        case "planner": SessionPlanner(stores: stores, exercises: Stage.open.isEmpty ? [] : ["Back Squat", "Romanian Deadlift", "Box Jump", "Plank"].map { Exercise(id: UUID(), name: $0, muscle_group: ExerciseCatalog[$0]?.muscle ?? "core", category: "compound", is_default: false, created_by: nil) }) { _ in }
+        case "empty", "saysets": RunningSession(stores: stores, says: page == "saysets")
         case "askhistory": AskHistoryPage(stores: stores) { _ in }
         case "askchoices": AskChoices(stores: stores)
         case "whoop", "whoopoff": WhoopPage(stores: stores)
@@ -82,6 +90,10 @@ private struct StagePage: View {
         case "whatsnew": WhatsNewView(release: LocalWhatsNewProvider.releases[0]) {}
         case "healthprimer": HealthPrimer {}
         case "aboutprimer": AboutPrimer(stores: stores) {}
+        case "backgroundprimer": BackgroundPrimer(stores: stores) {}
+        case "opening": LaunchMark()
+        case "openingslow": LaunchStatus(stage: .checking, retry: {}, signOut: {})
+        case "background": BackgroundPage(preferences: stores.preferences)
         case "about": AboutYouPage(stores: stores)
         case "alertprimer": NotificationPrimer {}
         case "runsession": StageRun(stores: stores)
@@ -114,6 +126,8 @@ private struct StagePage: View {
         case "patterns": JournalPatterns(stores: stores)
         case "lift": if let id = stores.strength.marks.value?.first?.lifts.first?.exercise { LiftProgress(stores: stores, id: id) }
         case "recovery": RecoveryPage(stores: stores)
+        case "recent": RecentSessions(stores: stores)
+        case "meals": DayMeals(stores: stores)
         case "sleep": SleepPage(stores: stores)
         case "strength": StrengthPage(stores: stores)
         case "season": SeasonPage(stores: stores)
@@ -147,6 +161,19 @@ private struct PreviewChat: View {
     }
 }
 
+/// A session that started empty.
+private struct RunningSession: View {
+    let stores: AthleteStores
+    let says: Bool
+    @State private var logger = WorkoutLoggerService.open()
+    @State private var details: [UUID: SetDetails] = [:]
+
+    var body: some View {
+        Group { if says { SaySetsSheet(stores: stores, logger: logger, details: $details) { _ in } } else { ActiveWorkoutView(logger: logger, userId: stores.account) {} } }
+            .onAppear { logger.startTimer(at: .now.addingTimeInterval(-95)) }
+    }
+}
+
 /// The goals of the design sketch. `ATLAS_OPEN` picks one by its number.
 private struct PreviewGoal: View {
     let stores: AthleteStores
@@ -154,6 +181,21 @@ private struct PreviewGoal: View {
         let all = GoalPlan.previews, plan = all[min(Int(Stage.open) ?? 0, all.count - 1)].plan
         AtlasPage { GoalPage(stores: stores, plan: plan, others: all.map(\.plan).prefix(3).map(\.self)) }
             .navigationTitle(GoalWords.name(plan, stores)).pageSubtitle(GoalWords.place(plan)).navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// A goal that really runs on the made-up athlete. `ATLAS_OPEN` is lift, run, sleep or weight, and "weeks" after it opens the whole plan.
+private struct StartedGoal: View {
+    let stores: AthleteStores
+    var body: some View {
+        Group {
+            if Stage.open.hasSuffix("weeks"), let plan = stores.goals.plans.first, let outline = stores.goals.outline(plan.id) { GoalWeeksPage(stores: stores, plan: plan, outline: outline) } else { GoalsPage(stores: stores) }
+        }
+        .task {
+            let kind: GoalPlan.Kind = Stage.open.hasPrefix("run") ? .run(meters: 5_000) : Stage.open.hasPrefix("sleep") ? .sleep : Stage.open.hasPrefix("weight") ? .weight : .lift(exercise: PreviewScene.bench.id)
+            guard stores.goals.plans.isEmpty, let base = stores.goals.baseline(kind).value else { return }
+            stores.goals.start(stores.goals.draft(kind, target: base.suggestion ?? base.value * 0.95))
+        }
     }
 }
 

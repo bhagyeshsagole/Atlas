@@ -29,24 +29,29 @@ struct LiveSession {
         return set.reps.map { "\(weight), \(GlanceWords.count($0, "rep", "reps"))" } ?? weight
     }
 
+    /// "2 of 4 sets done", for a surface without dots.
+    var setsDone: String? { state.currentExerciseSets.isEmpty ? nil : "\(doneSets.count) of \(GlanceWords.count(state.currentExerciseSets.count, "set", "sets")) done" }
+
     var totals: String {
         isClimb ? "\(GlanceWords.count(state.climbSends, "send", "sends")), \(GlanceWords.count(state.climbAttempts, "attempt", "attempts"))"
             : "\(GlanceWords.count(state.totalSets, "set", "sets")), \(GlanceWords.count(state.totalReps, "rep", "reps"))"
     }
 }
 
-/// The Lock Screen and the banner: the background of the app by day, black while the screen is dimmed.
+/// The Lock Screen and the banner: words on the system's glass, so the wallpaper shows through. The owner wants no color and no dots here.
 struct SessionLockScreen: View {
     let session: LiveSession
-    @Environment(\.isLuminanceReduced) private var isDimmed
+    @Environment(\.accessibilityReduceTransparency) private var isOpaque
 
     var body: some View {
-        GlanceSurface(colors: session.state.colors, isOnBlack: isDimmed) {
-            LiveSessionLines(session: session).padding(.horizontal, 16).padding(.vertical, 13)
-        }
-        .background { if !isDimmed { GlanceRoom(colors: session.state.colors) } }
-        .activityBackgroundTint(isDimmed ? .black : DotPalette(colors: session.state.colors.flatMap(ColorSet.init) ?? .oceanCoral).room.base.color)
-        .activitySystemActionForegroundColor(isDimmed ? .white : Tone.ink.color)
+        LiveSessionLines(session: session)
+            .padding(.horizontal, 16).padding(.vertical, 13)
+            .foregroundStyle(.primary)
+            .environment(\.glance, GlanceStyle(isPlain: true))
+            // The banner can't scroll, so the largest text sizes would cut off what matters.
+            .dynamicTypeSize(...DynamicTypeSize.xLarge)
+            // Clear lets the system's glass show. Without a tint the Lock Screen draws a solid card, which is what Reduce Transparency asks for.
+            .activityBackgroundTint(isOpaque ? nil : .clear)
     }
 }
 
@@ -113,7 +118,9 @@ struct LiveLift: View {
                     Spacer(minLength: 8)
                     if let set = session.lastSet { Text(set).font(.title3.weight(.light).monospacedDigit()).layoutPriority(1) }
                 }
-                if !session.state.currentExerciseSets.isEmpty {
+                if style.isPlain {
+                    if let sets = session.setsDone { Text(sets).font(.subheadline.monospacedDigit()) }
+                } else if !session.state.currentExerciseSets.isEmpty {
                     GlanceDots(picture: .sets(done: session.doneSets.count, planned: session.state.currentExerciseSets.count, palette: style.palette))
                         .frame(maxWidth: .infinity, maxHeight: 15, alignment: .leading)
                         .accessibilityElement()
@@ -159,8 +166,8 @@ struct LiveClimbLine: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            let hold = climb.color.map(Self.hold) ?? style.words(.training), isOpen = climb.result == "project"
-            Circle().fill(isOpen ? .clear : hold).stroke(isOpen ? hold : style.soft, lineWidth: isOpen ? 2 : 0.5).frame(width: 9, height: 9)
+            let hold = style.isPlain ? style.ink : climb.color.map(Self.hold) ?? style.words(.training), isOpen = climb.result == "project"
+            Circle().fill(isOpen ? .clear : hold).stroke(isOpen || style.isPlain ? hold : style.soft, lineWidth: isOpen ? 2 : 0.5).frame(width: 9, height: 9)
             Text([climb.grade, climb.color?.lowercased()].compactMap(\.self).joined(separator: ", "))
             Spacer(minLength: 4)
             Text("\(climb.resultLabel), \(climb.attempts)").foregroundStyle(style.soft).accessibilityLabel("\(climb.resultLabel), \(GlanceWords.count(climb.attempts, "attempt", "attempts"))")
@@ -202,7 +209,7 @@ struct SessionProgress: View {
             }
         }
         .progressViewStyle(.linear)
-        .tint(style.isOnBlack ? style.words(.training) : style.palette.tone(.training, 0.4).color)
+        .tint(style.isPlain || style.isOnBlack ? style.words(.training) : style.palette.tone(.training, 0.4).color)
         .accessibilityHidden(true)
     }
 }
@@ -270,7 +277,7 @@ private struct SessionButton: ButtonStyle {
             .font(.subheadline.weight(.medium))
             .padding(.horizontal, 12)
             .frame(minWidth: 46, minHeight: 40)
-            .background(style.isOnBlack ? Color.white.opacity(0.2) : .white.opacity(0.5), in: .capsule)
+            .background(style.isPlain ? Color.primary.opacity(0.14) : style.button, in: .capsule)
             .opacity(configuration.isPressed ? 0.6 : 1)
     }
 }

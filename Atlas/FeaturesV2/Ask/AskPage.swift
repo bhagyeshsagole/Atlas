@@ -58,7 +58,7 @@ struct AskPage: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: AtlasDesign.Space.section) {
                     if isEmpty {
-                        ChatHome(stores: stores, isFull: isFull, pick: pick, addPhoto: { source = $0 }, open: { form = $0 }, continue: resume, showHistory: { showsHistory = true }, showChoices: { showsChoices = true })
+                        ChatHome(stores: stores, isFull: isFull, pick: choose, addPhoto: { source = $0 }, open: { form = $0 }, continue: resume, showHistory: { showsHistory = true }, showChoices: { showsChoices = true })
                     } else {
                         let turns = ask.turns, last = ask.isWorking ? nil : turns.last?.id
                         ForEach(turns) { AnswerView(stores: stores, answer: $0, isLast: $0.id == last && isCalm, open: { form = $0 }).padding(.top, AtlasDesign.Space.related).id($0.id) }
@@ -74,7 +74,8 @@ struct AskPage: View {
         }
         .foregroundStyle(AtlasDesign.Ink.primary)
         .atlasRoom()
-        .safeAreaBar(edge: .bottom) { ChatField(stores: stores, draft: $draft, isTyping: $isTyping, addPhoto: { source = $0 }, open: { form = $0 }, send: send) }
+        .safeAreaBar(edge: .bottom) { ChatField(stores: stores, draft: $draft, isTyping: $isTyping, addPhoto: { source = $0 }, open: { form = $0 }, pick: choose, send: send) }
+        .environment(\.startSession, SessionStart(place: "chat", run: start))
         .navigationTitle("Atlas").navigationBarTitleDisplayMode(.inline)
         .toolbar { bar }
         .navigationDestination(isPresented: $showsHistory) { AskHistoryPage(stores: stores) { resume($0); showsHistory = false } }
@@ -83,7 +84,7 @@ struct AskPage: View {
         .modifier(PhotoIntake(source: $source) { photo in
             guard let photo else { return }
             draft.photo = photo
-            if draft.kind == nil { draft.kind = .food }
+            if draft.command?.kind == nil { draft.command = .food }
         })
     }
 
@@ -111,7 +112,7 @@ struct AskPage: View {
         case .working(let subject):
             VStack(alignment: .leading, spacing: AtlasDesign.Space.inset) {
                 said
-                ChatWorking(words: ask.isLogging ? (ask.pending?.photo == nil ? "Reading your entry" : "Looking at your photo") : AskWords.reading(subject)) { ask.stop() }
+                ChatWorking(words: ask.isPlanning ? "Planning your session" : ask.isLogging ? (ask.pending?.photo == nil ? "Reading your entry" : "Looking at your photo") : AskWords.reading(subject)) { ask.stop() }
             }
         case .care(let topic): VStack(alignment: .leading, spacing: AtlasDesign.Space.inset) { said; CareView(topic: topic) }
         case .needsConsent: VStack(alignment: .leading, spacing: AtlasDesign.Space.group) { said; consent }
@@ -147,9 +148,32 @@ struct AskPage: View {
 
     // MARK: - What it does
 
-    private func pick(_ kind: LogKind) {
-        draft.kind = kind
-        isTyping = true
+    private func choose(_ command: ChatCommand) {
+        switch command {
+        case .session: start(WorkoutLoggerService.open())
+        case .run: start(WorkoutLoggerService(name: "Run", workoutType: "run"))
+        case .goal: leave { AppDeepLinkRouter.shared.go(to: .feature(.goals)) }
+        default:
+            draft.command = command
+            isTyping = command != .photo
+        }
+    }
+
+    /// The session opens over the app, so the chat goes away first.
+    private func start(_ logger: WorkoutLoggerService) {
+        leave {
+            if logger !== WorkoutSessionManager.shared.activeLogger { logger.startTimer() }
+            WorkoutSessionManager.shared.startSession(logger)
+        }
+    }
+
+    private func leave(_ then: @escaping @MainActor () -> Void) {
+        isTyping = false
+        dismiss()
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(450))
+            then()
+        }
     }
 
     private func send() {

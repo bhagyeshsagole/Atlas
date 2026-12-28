@@ -73,6 +73,14 @@ import Testing
         #expect(day.nearest(to: at(2026, 12, 20, 17, 30))?.id == "w" && day.nearest(to: at(2026, 12, 20, 12, 40))?.id == "m" && day.nearest(to: at(2026, 12, 20, 14, 30)) == nil)
         #expect(day.next(after: at(2026, 12, 20, 13))?.id == "b")
         #expect(day.position(at(2026, 12, 25)) == 1)
+
+        // The top of the day names the wake time first, then what comes next or came last. Nothing appears twice.
+        func top(_ hour: Int, of day: DayTimelineStream) -> [String] { day.headline(at: at(2026, 12, 20, hour), shown: day.events).map(\.id) }
+        #expect(top(13, of: day) == ["s", "b"] && top(23, of: day) == ["s", "b"])
+        let open = DayTimelineStream(day: at(2026, 12, 20), events: [sleep, event("m", .meal, 12)], calendar: chicago)
+        #expect(top(9, of: open) == ["s"] && top(13, of: open) == ["s", "m"])
+        let blank = DayTimelineStream(day: at(2026, 12, 20), events: [event("b", .bedtime, 22)], calendar: chicago)
+        #expect(top(9, of: blank) == ["b"] && blank.headline(at: at(2026, 12, 20, 9), shown: []).map(\.id) == ["b"])
     }
 }
 
@@ -146,6 +154,18 @@ import Testing
         var throttle = Throttle(perSecond: 4)
         let allowed = (0..<100).filter { throttle.allows(Date(timeIntervalSince1970: Double($0) / 100)) }
         #expect(allowed == [0, 25, 50, 75])
+    }
+
+    @Test func `Taps follow the dots, thin out when there are many and never pile up`() {
+        #expect(DotTouch.filling([]).isEmpty && DotTouch.filling([0]).count == 1)
+        let few = DotTouch.filling([0.2, 0, 0.1])
+        #expect(few.map(\.time) == [0, 0.1, 0.2] && few[0].strength < few[2].strength)
+        let many = DotTouch.filling((0..<200).map { Double($0) * 0.0035 })
+        #expect(many.count == DotTouch.most + 1 && many.first?.time == 0)
+        #expect(zip(many, many.dropFirst()).allSatisfy { $1.time - $0.time >= DotTouch.gap - 1e-9 })
+        let all = many + few + DotTouch.emptying + DotTouch.wave(isSoft: true) + DotTouch.wave(isSoft: false)
+        #expect(all.allSatisfy { (0...1).contains($0.strength) && (0...1).contains($0.sharpness) && $0.time >= 0 })
+        #expect(DotTouch.wave(isSoft: true).map(\.strength).max()! < DotTouch.wave(isSoft: false).map(\.strength).max()!)
     }
 }
 

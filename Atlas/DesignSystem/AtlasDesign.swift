@@ -40,31 +40,61 @@ enum AtlasDesign {
     }
 
     enum Ink {
-        /// Words on the background, and the fill of a main button.
-        static let primary = Tone.ink.color
-        /// Smaller words. Dark enough for the darkest corner of the background.
-        static let secondaryTone = Tone(0x273640)
-        static let secondary = secondaryTone.color
-        /// Words on a dark button.
-        static let onPrimary = Color.white
-        static let recessed = Color.white.opacity(0.42)
-        static let rule = Tone.ink.color.opacity(0.14)
+        /// Words on the background, and the fill of a main button. Dark on a light background and white on a dark one.
+        static var primary: Color { Look.shared.tokens.ink }
+        /// Smaller words. They reach 4.5 to 1 in every corner of every background.
+        static var secondary: Color { Look.shared.tokens.soft }
+        /// Words on a main button.
+        static var onPrimary: Color { Look.shared.tokens.onInk }
+        /// Signs on the color of a part, such as a badge. Those colors are light on every background.
+        static let onColor = Tone.ink.color
+        static var recessed: Color { Look.shared.tokens.recessed }
+        static var rule: Color { Look.shared.tokens.rule }
         /// Something that opens a page or does something.
         static var link: Color { DotRole.goalStep.ink }
         static var training: Color { DotRole.training.ink }
         static var meals: Color { DotRole.energy.ink }
         static var sleep: Color { DotRole.sleep.ink }
-        static let warning = Tone(0x8E1B2F).color
-        static let success = Tone(0x0B4F46).color
+        static var warning: Color { Look.shared.tokens.warning }
+        static var success: Color { Look.shared.tokens.success }
+        static var caution: Color { Look.shared.tokens.caution }
+        /// A switch that is on.
+        static var track: Color { Look.shared.tokens.track }
 
         static func supporting(_ contrast: ColorSchemeContrast) -> Color { contrast == .increased ? primary : secondary }
-        static func prompt(_ contrast: ColorSchemeContrast) -> Color { contrast == .increased ? primary : secondary.opacity(0.85) }
+        static func prompt(_ contrast: ColorSchemeContrast) -> Color { contrast == .increased ? primary : Look.shared.tokens.isDark ? secondary : secondary.opacity(0.85) }
         static func boundary(_ contrast: ColorSchemeContrast) -> Color { contrast == .increased ? primary : rule }
+    }
+
+    /// The white that lies on the background and makes a box, a row or a chip. A dark background needs far less of it for the same step.
+    enum Paper {
+        private static var isDark: Bool { Look.shared.tokens.isDark }
+
+        /// For chips, tiles and whatever is chosen in a row. The strength counts on a light background.
+        static func white(_ strength: Double) -> Color { .white.opacity(isDark ? strength * 0.2 : strength) }
+        /// A row of a form, or a group on the older pages.
+        static func sheet(_ strength: Double, dark: Double = 0.11) -> Color { .white.opacity(isDark ? dark : strength) }
+        static func box(_ top: Double, _ bottom: Double) -> LinearGradient { slope(isDark ? RoomTones.box : top, isDark ? 0.08 : bottom) }
+        static var edge: LinearGradient { slope(isDark ? 0.35 : 0.95, isDark ? 0.1 : 0.35) }
+        /// Instead of all of these with Reduce Transparency.
+        static var solid: Color { Look.shared.tokens.solid }
+        /// Over the background of pages with a lot to read or type: lighter when it is light, darker when it is dark.
+        static var calm: Color { isDark ? .black.opacity(0.2) : .white.opacity(0.28) }
+
+        /// Over a page that waits for an answer.
+        static var scrim: Color { isDark ? .black.opacity(0.45) : .white.opacity(0.35) }
+
+        private static func slope(_ top: Double, _ bottom: Double) -> LinearGradient { LinearGradient(colors: [.white.opacity(top), .white.opacity(bottom)], startPoint: .topLeading, endPoint: .bottomTrailing) }
     }
 
     static func expansion(reducedMotion: Bool) -> Animation? {
         reducedMotion ? nil : .smooth(duration: 0.28)
     }
+}
+
+/// The system's switch. Its white knob needs a track that isn't white.
+struct AtlasSwitch: ToggleStyle {
+    func makeBody(configuration: Configuration) -> some View { Toggle(configuration).toggleStyle(.switch).tint(AtlasDesign.Ink.track) }
 }
 
 struct AtlasActionStyle: ButtonStyle {

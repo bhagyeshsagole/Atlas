@@ -6,16 +6,16 @@ struct TodaySections: View {
     var isTraining = false
     let open: (DayForm) -> Void
     let unlogged: (UnloggedSession) -> Void
+    let start: () -> Void
     @Environment(AppShell.self) private var shell: AppShell?
 
     var body: some View {
         SectionStack {
             TodayNotices(stores: stores, open: open, unlogged: unlogged)
             if stores.preferences.asksAboutPerson, stores.sharing.scope.canEdit { FactsAboutYou(stores: stores) }
-            if let shell { PinnedTemplates(account: shell.account) }
+            TodayBoxes(stores: stores, isTraining: isTraining, start: start)
             UpcomingEvent(stores: stores)
-            if stores.preferences.current.tracksFood { TodayMeals(stores: stores, open: open) }
-            TimelineView(.everyMinute) { DayLine(stores: stores, now: $0.date) }
+            if let shell { PinnedTemplates(account: shell.account) }
             TodayLinks(stores: stores, open: open)
         }
     }
@@ -160,48 +160,41 @@ struct UnloggedForm: View {
     }
 }
 
-/// Today's meals in a few rows, with the way to everything about food.
-private struct TodayMeals: View {
-    let stores: AthleteStores
-    let open: (DayForm) -> Void
-
-    var body: some View {
-        let meals = stores.fuel.meals.filter { Calendar.current.isDateInToday($0.date) }.sorted { $0.date < $1.date }
-        AtlasSection("Meals") {
-            VStack(spacing: 0) {
-                ForEach(meals.suffix(4)) { meal in
-                    AtlasRow(meal.name, detail: meal.mealType.capitalizedFirst, value: meal.kcal.map { "\($0.formatted()) kcal" })
-                }
-                if meals.isEmpty { Text("Nothing logged yet. Tap the energy corner to add a meal.").font(.subheadline).foregroundStyle(AtlasDesign.Ink.secondary).frame(maxWidth: .infinity, alignment: .leading) }
-                if meals.count > 4 { Text("and \(meals.count - 4) earlier").font(.footnote).foregroundStyle(AtlasDesign.Ink.secondary).frame(maxWidth: .infinity, alignment: .leading).padding(.top, 8) }
-            }
-        } more: { NavigationLink("All food", value: AppShell.Page.nutrition).accessibilityIdentifier("today.food") }
-    }
-}
-
-/// The ways to everything else that belongs to a day.
+/// The ways to everything else that belongs to a day, each with what it says right now.
 private struct TodayLinks: View {
     let stores: AthleteStores
     let open: (DayForm) -> Void
     @Environment(AppShell.self) private var shell: AppShell?
+    @Environment(\.dynamicTypeSize) private var type
 
     var body: some View {
         let waiting = AppShell.waiting()
         AtlasSection("More") {
-            VStack(spacing: 0) {
-                NavigationLink(value: AppShell.Page.friends) { AtlasRow("Friends and messages", value: waiting > 0 ? "\(waiting) new" : nil, opens: true) }.accessibilityIdentifier("today.friends")
-                NavigationLink { RecoveryPage(stores: stores) } label: { AtlasRow("Recovery", opens: true) }
-                NavigationLink { SleepPage(stores: stores) } label: { AtlasRow("Sleep and bedtime", value: stores.today.bedtime.map(Words.time), opens: true) }
-                Button { open(.journal(.now)) } label: { AtlasRow("Journal", detail: journal, opens: true) }
-                if let shell { NavigationLink { HomeView(vm: shell.home, account: shell.account) } label: { AtlasRow("This week, health history and media", opens: true) }.accessibilityIdentifier("today.more") }
+            SquareGrid(columns: type.isAccessibilitySize ? 1 : 2, tall: type.isAccessibilitySize ? 0 : 0.6) {
+                NavigationLink(value: AppShell.Page.friends) { box("Friends", "person.2", .goalStep, waiting > 0 ? "\(waiting) new" : "Messages and their training") }.accessibilityIdentifier("today.friends")
+                NavigationLink { RecoveryPage(stores: stores) } label: { box("Recovery", "waveform.path.ecg", .hrv, readings) }
+                NavigationLink { SleepPage(stores: stores) } label: { box("Sleep", "moon", .sleep, stores.today.bedtime.map { "Bedtime \(Words.time($0))" } ?? "Nights and bedtime") }
+                Button { open(.journal(.now)) } label: { box("Journal", "book.closed", .sleep, journal) }
+                NavigationLink { WeightPage(stores: stores) } label: { box("Weight", "scalemass", .goalStep, stores.fuel.weightTrend.days.last.map { stores.strength.displayMass($0.kg) } ?? "Your trend") }
+                if let shell { NavigationLink { HomeView(vm: shell.home, account: shell.account) } label: { box("Your week", "chart.bar", .training, "Health history and media") }.accessibilityIdentifier("today.more") }
             }
             .buttonStyle(PressStyle())
         }
     }
 
-    private var journal: String? {
+    private func box(_ title: String, _ symbol: String, _ role: DotRole, _ value: String) -> some View {
+        SquareBox(title, symbol: symbol, role: role) { Text(value).font(.subheadline).foregroundStyle(AtlasDesign.Ink.secondary).lineLimit(3) }
+    }
+
+    /// The first reading that is off, or that all of them are normal.
+    private var readings: String {
+        guard let parts = stores.days.body.value?.parts, !parts.isEmpty else { return "HRV, pulse and breathing" }
+        return parts.first { $0.reading != .normal }.map { "\($0.sign.title) \($0.word.lowercased())" } ?? "At your normal"
+    }
+
+    private var journal: String {
         let tags = stores.journal.entries(on: .now).map { $0.tag.rawValue.athleteTitle }
-        return tags.isEmpty ? nil : tags.formatted(.list(type: .and))
+        return tags.isEmpty ? "Nothing noted today" : tags.formatted(.list(type: .and))
     }
 }
 
@@ -224,7 +217,7 @@ struct PinnedTemplates: View {
                 HomeTemplateGroupSection(group: group, templates: service.templates(in: group), onChange: { picks = true }, onRemove: { pin(ids.filter { UUID(uuidString: $0) != group.id }) }, onStart: start, onEdit: { edits = $0 })
             }
             if groups.isEmpty, !service.templateGroups.isEmpty {
-                Button { picks = true } label: { AtlasRow("Pin a workout group", detail: "Its templates appear here.", opens: true) { PartBadge(role: .training, symbol: "folder") } }.buttonStyle(PressStyle())
+                Button { picks = true } label: { AtlasRow("Pin a group of routines", detail: "They appear here, ready to start.", opens: true) { PartBadge(role: .training, symbol: "folder") } }.buttonStyle(PressStyle())
             }
         }
         .task(id: account) {

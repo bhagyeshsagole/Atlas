@@ -65,7 +65,7 @@ struct ExerciseListView: View {
                     NavigationLink(value: item.id) {
                         AtlasRow(item.name, detail: [item.trend.shortLabel, item.lastHitDate.map { "last \(WorkoutLook.when($0).lowercasedFirst)" }].compactMap(\.self).joined(separator: ", "),
                                  value: prefs.displayWeight(item.currentWeightLb), opens: true) {
-                            DotPicture.Still(picture: .bar(item.progressFraction, .training, dots: 10, rows: 2, palette: Look.shared.palette), use: DisplayUse.now(false)).frame(width: 74)
+                            DotPicture.still(.bar(item.progressFraction, .training, dots: 10, rows: 2, palette: Look.shared.palette)).frame(width: 74)
                                 .accessibilityLabel("\(Int((item.progressFraction * 100).rounded()))% of \(prefs.displayWeight(item.targetWeightLb))")
                         }
                     }

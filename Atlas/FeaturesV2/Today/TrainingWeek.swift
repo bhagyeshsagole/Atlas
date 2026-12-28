@@ -51,7 +51,7 @@ struct TrainingWeek: View {
                 ForEach(rows) { row in
                     NavigationLink { SessionLoadDetail(stores: stores, row: row) } label: {
                         AtlasRow(row.discipline.displayTitle, detail: WorkoutLook.when(row.start), value: whole(row.total), opens: true) {
-                            DotPicture.Still(picture: .bar(row.total / max(rows.map(\.total).max() ?? 1, 0.001), .training, dots: 10, rows: 2, palette: Look.shared.palette), use: DisplayUse.now(false)).frame(width: 74).accessibilityHidden(true)
+                            DotPicture.still(.bar(row.total / max(rows.map(\.total).max() ?? 1, 0.001), .training, dots: 10, rows: 2, palette: Look.shared.palette)).frame(width: 74).accessibilityHidden(true)
                         }
                     }
                     .buttonStyle(PressStyle())
@@ -71,7 +71,7 @@ struct TrainingWeek: View {
     }
 }
 
-private struct SessionLoadDetail: View {
+struct SessionLoadDetail: View {
     let stores: AthleteStores
     let row: SessionLoad
     var body: some View {

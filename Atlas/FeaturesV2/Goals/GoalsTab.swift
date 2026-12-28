@@ -27,7 +27,7 @@ struct GoalsPage: View {
     private var plan: GoalPlan? { plans.first { $0.id == chosen } ?? plans.first }
 
     var body: some View {
-        AtlasPage {
+        AtlasPage(spacing: AtlasDesign.Space.inset) {
             if let plan {
                 GoalPage(stores: stores, plan: plan, others: plans, choose: { chosen = $0 }).id(plan.id)
             } else {
@@ -108,8 +108,8 @@ private struct GoalList: View {
 
     var body: some View {
         if canEdit, stores.goals.plans.count < Goal.maximum {
-            AtlasSection(plan == nil ? "Start with" : "Another goal") {
-                VStack(spacing: 0) {
+            AtlasBox(plan == nil ? "Start with" : "Another goal") {
+                RowStack {
                     ForEach(GoalStart.First.allCases) { item in
                         Button { start(item) } label: { AtlasRow(item.title, detail: item.detail, opens: true) { PartBadge(role: item.role, symbol: item.symbol) } }
                             .buttonStyle(PressStyle())
@@ -119,8 +119,8 @@ private struct GoalList: View {
             }
         }
         targets
-        AtlasSection("Also here") {
-            VStack(spacing: 0) {
+        AtlasBox("Also here") {
+            RowStack {
                 let race = stores.endurance.nextRace
                 NavigationLink { SeasonPage(stores: stores) } label: {
                     AtlasRow("Races and season", detail: race.map { $0.race.name } ?? "No race planned", value: race.map { $0.days == 0 ? "Today" : $0.days == 1 ? "Tomorrow" : "\($0.days) days" }, opens: true)
@@ -139,12 +139,12 @@ private struct GoalList: View {
 
     @ViewBuilder private var targets: some View {
         let goals = stores.standing.goals.filter { !$0.isPlanned }
-        AtlasSection("Weekly targets") {
-            VStack(spacing: 0) {
+        AtlasBox("Weekly targets") {
+            RowStack {
                 ForEach(goals) { goal in
                     NavigationLink { StandingGoalPage(stores: stores, goal: goal) } label: {
                         AtlasRow(StandingWords.title(goal, stores), detail: StandingWords.progress(goal, stores), opens: true) {
-                            DotPicture.Still(picture: .bar(goal.fraction ?? 0, StandingWords.role(goal), dots: 10, rows: 2, palette: Look.shared.palette), use: DisplayUse.now(false)).frame(width: 74)
+                            DotPicture.still(.bar(goal.fraction ?? 0, StandingWords.role(goal), dots: 10, rows: 2, palette: Look.shared.palette)).frame(width: 74)
                                 .accessibilityHidden(true)
                         }
                     }
@@ -171,7 +171,7 @@ struct PastGoals: View {
                             .navigationTitle(GoalWords.name(plan, stores)).pageSubtitle(GoalWords.place(plan)).navigationBarTitleDisplayMode(.inline)
                     } label: {
                         AtlasRow(GoalWords.name(plan, stores), detail: "\(GoalWords.place(plan)), \(plan.weeks.filter { $0.result == .reached }.count) of \(plan.weeks.count) weeks", opens: true) {
-                            DotPicture.Still(picture: .goal(plan, palette: Look.shared.palette), use: DisplayUse.now(false)).frame(width: 56, height: 56)
+                            DotPicture.still(.goal(plan, palette: Look.shared.palette)).frame(width: 56, height: 56)
                         }
                     }
                     .buttonStyle(PressStyle())

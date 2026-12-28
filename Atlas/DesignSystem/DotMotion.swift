@@ -17,6 +17,10 @@ struct DotMotion: Sendable {
     private var wave: Date?
     /// A picture that grew starts at this scale of the new one.
     private var zoom = 1.0
+    /// When each new dot of the last change lights up, in seconds from its start.
+    private(set) var rises: [Double] = []
+    /// Dots of the last change that went out.
+    private(set) var falls = 0
 
     /// `focus` is the part to bring forward. Parts of the body count as one.
     private static func dim(_ dot: DotPicture.Dot, _ focus: Int?) -> Double {
@@ -35,11 +39,14 @@ struct DotMotion: Sendable {
         picture = next
         start = now
         isStill = !animated
+        (rises, falls) = ([], 0)
         guard animated else { end = max(wave.map { $0.addingTimeInterval(Self.waveStep + Self.waveWidth) } ?? now, now); return }
         // Only dots that light up take turns. Everything else changes together.
         let fresh = next.dots.indices.filter { next.dots[$0].lit > 0.02 && from[$0].lit < 0.02 }.sorted { next.dots[$0].order < next.dots[$1].order }
         let total = min(Self.spread, Double(fresh.count) * 0.03)
         for (turn, index) in fresh.enumerated() { delay[index] = total * Double(turn) / Double(max(fresh.count, 1)) }
+        rises = fresh.map { delay[$0] }
+        falls = next.dots.indices.count { next.dots[$0].lit < 0.02 && from[$0].lit > 0.5 }
         end = max(now.addingTimeInterval(total + Self.rise + Self.flash), wave?.addingTimeInterval(Self.waveStep + Self.waveWidth) ?? now)
     }
 

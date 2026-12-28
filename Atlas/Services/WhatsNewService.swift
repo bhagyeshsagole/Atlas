@@ -23,10 +23,11 @@ enum LocalWhatsNewProvider {
         WhatsNewRelease(
             version: "2.0",
             features: [
-                WhatsNewFeature(id: "pentagon", title: "Your day in five corners", detail: "Sleep, food, protein, training and your goal fill a pentagon of dots. Tap a corner to add something. The middle shows how your body answered.", systemImage: "pentagon", role: .goalStep),
+                WhatsNewFeature(id: "pentagon", title: "Your day in five parts", detail: "Sleep, food, protein, training and your goal fill a pentagon of dots. Tap a part to add something. The middle shows how your body answered.", systemImage: "pentagon", role: .goalStep),
                 WhatsNewFeature(id: "goals", title: "Goals that grow every week", detail: "Pick better sleep, your weight, a run or a lift. You get one step for each day, and every week adds a layer.", systemImage: "flag", role: .training),
+                WhatsNewFeature(id: "sessions", title: "Sessions and routines", detail: "Start an empty session, pick from over 450 exercises, or tell Atlas what you want to train and it plans one. Save the ones you repeat as routines.", systemImage: "dumbbell", role: .training),
                 WhatsNewFeature(id: "tabs", title: "Three tabs", detail: "Today, Goals and Progress. Workouts, food and friends open from there.", systemImage: "square.grid.3x1.below.line.grid.1x2", role: .energy),
-                WhatsNewFeature(id: "ask", title: "The Atlas chat", detail: "Tap the ring next to the tabs. Write or photograph what you ate or trained and Atlas logs it, or ask about your own numbers. It asks before it sends any.", systemImage: "text.bubble", role: .sleep),
+                WhatsNewFeature(id: "ask", title: "The Atlas chat", detail: "Tap the ring next to the tabs. Write or photograph what you ate or trained and Atlas logs it, or ask about your own numbers. Type / to choose what to log. It asks before it sends any.", systemImage: "text.bubble", role: .sleep),
                 WhatsNewFeature(id: "rankings", title: "Where your lifts stand", detail: "Compare your big three with people of your sex, age and weight who compete. Only you see it.", systemImage: "chart.bar", role: .protein),
             ]
         ),

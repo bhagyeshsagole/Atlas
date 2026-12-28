@@ -69,6 +69,40 @@ enum HapticCue: String, Codable, CaseIterable, Sendable {
     var isEssential: Bool { [.countdown, .go, .stop, .warning].contains(self) }
 }
 
+/// The taps that go with moving dots. They come from the same times as the drawing, so a finger feels what the eye sees.
+enum DotTouch {
+    /// Taps closer together than this melt into a buzz.
+    static let gap = 0.05
+    static let most = 14
+
+    /// `rises` are the seconds at which new dots light up.
+    static func filling(_ rises: [Double]) -> [HapticCue.Beat] {
+        var times: [Double] = []
+        for time in rises.sorted() where times.last.map({ time - $0 >= gap - 1e-9 }) ?? true { times.append(time) }
+        guard !times.isEmpty else { return [] }
+        // Evenly thinned out, with the first and the last dot kept.
+        if times.count > most { times = (0..<most).map { times[$0 * (times.count - 1) / (most - 1)] } }
+        let last = Double(max(times.count - 1, 1))
+        var beats = times.enumerated().map { index, time in
+            HapticCue.Beat(time: time, strength: times.count == 1 ? 0.55 : 0.3 + 0.35 * Double(index) / last, sharpness: 0.7, length: 0)
+        }
+        // A part that got a lot of dots lands softly.
+        if rises.count >= 20, let end = times.last { beats.append(.init(time: end + 0.09, strength: 0.75, sharpness: 0.3, length: 0)) }
+        return beats
+    }
+
+    /// Dots that go out are one soft tap.
+    static let emptying = [HapticCue.Beat(time: 0, strength: 0.35, sharpness: 0.2, length: 0)]
+
+    /// The wave from the middle to the edge. A page that comes back gets the quieter one.
+    static func wave(isSoft: Bool) -> [HapticCue.Beat] {
+        (0..<5).map { ring in
+            let share = Double(ring) / 4
+            return .init(time: 0.08 + 0.16 * Double(ring), strength: isSoft ? 0.2 + 0.12 * share : 0.35 + 0.4 * share, sharpness: isSoft ? 0.6 : 0.5, length: 0)
+        }
+    }
+}
+
 /// Names the two ends of a shared transition, so a list and a detail screen can't disagree.
 struct TransitionKey: Hashable, Sendable {
     enum Role: String, Sendable { case card, title, hero, chart, photo }

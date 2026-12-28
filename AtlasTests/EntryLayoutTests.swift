@@ -125,6 +125,18 @@ final class EntryLayoutTests: XCTestCase {
         XCTAssertFalse(AboutPrimer.isNeeded(stores))
     }
 
+    /// The background page comes once, and not to someone who picked one on another phone.
+    func testBackground() async throws {
+        let stores = await PreviewScene.dayOne.stores()
+        defer { stores.close() }
+        XCTAssertFalse(BackgroundPrimer.isNeeded(nil))
+        XCTAssertTrue(BackgroundPrimer.isNeeded(stores))
+        try await check("background") { BackgroundPrimer(stores: stores) { XCTFail("Advanced without a choice") } }
+        XCTAssertNil(stores.preferences.background, "Looking at the page picks nothing")
+        stores.preferences.change { $0.background = .sakura }
+        XCTAssertFalse(BackgroundPrimer.isNeeded(stores))
+    }
+
     func testRecovery() async throws {
         try await check("recovery") { Recovery(auth: AuthViewModel()) }
     }

@@ -14,7 +14,7 @@ struct GoalPage: View {
 
     var body: some View {
         let palette = Look.shared.palette
-        VStack(alignment: .leading, spacing: AtlasDesign.Space.section) {
+        VStack(alignment: .leading, spacing: AtlasDesign.Space.inset) {
             VStack(spacing: AtlasDesign.Space.inset) {
                 pentagon(palette)
                 VStack(spacing: 4) {
@@ -25,6 +25,7 @@ struct GoalPage: View {
                 .frame(maxWidth: .infinity)
                 .accessibilityElement(children: .combine)
             }
+            .padding(.bottom, AtlasDesign.Space.tight)
             if let news = stores.goals.news.first(where: { $0.goal == plan.id && $0.kind != .finished(isReached: true) }) { NewsRow(stores: stores, plan: plan, news: news) }
             if plan.state == .active, plan.todayStep != nil {
                 StepPanel(stores: stores, plan: plan, others: others, choose: choose)
@@ -35,7 +36,11 @@ struct GoalPage: View {
                 }
                 .buttonStyle(AtlasActionStyle(emphasis: .primary))
             }
-            proof(palette)
+            // The store knows only goals that are running. A finished one keeps its weeks and its result.
+            let outline = stores.goals.outline(plan.id)
+            if plan.state == .active, let outline { GoalWeekBox(stores: stores, plan: plan, outline: outline) }
+            if let outline { GoalPlanBox(stores: stores, plan: plan, outline: outline) }
+            GoalProofBox(stores: stores, plan: plan, outline: outline)
         }
         .task(id: stores.goals.news.first?.id) {
             guard let news = stores.goals.news.first, news.goal == plan.id, news.isMilestone else { return }
@@ -68,37 +73,6 @@ struct GoalPage: View {
             }
     }
 
-    @ViewBuilder private func proof(_ palette: DotPalette) -> some View {
-        AtlasSection("How your body answered") {
-            HStack(alignment: .top) {
-                value("Start", plan.start, .leading)
-                value("Now", plan.now, .center)
-                value("Goal", plan.target, .trailing)
-            }
-            DotView(picture: .proof(plan, palette: palette)).frame(maxWidth: .infinity, maxHeight: 130)
-                .accessibilityElement()
-                .accessibilityLabel("One column for each week, up to the goal in the top row")
-                .accessibilityValue(plan.weeks.compactMap { week in week.measured.map { "Week \(week.number): \(GoalWords.amount($0, plan.kind, stores))" } }.joined(separator: ", "))
-            Text(GoalWords.proof(plan, stores)).font(.body)
-            Text("One column for each week. The top row is your goal." + (plan.kind == .weight ? " Atlas uses the trend, so a single weigh-in decides nothing." : ""))
-                .font(AtlasDesign.TypeStyle.support).foregroundStyle(AtlasDesign.Ink.secondary)
-        }
-        if let next = plan.nextWeek, plan.state == .active {
-            AtlasSection("Next week") {
-                Text(GoalWords.next(next, plan: plan, stores: stores)).font(.title3)
-                Text("Starts when this week is done.").font(AtlasDesign.TypeStyle.support).foregroundStyle(AtlasDesign.Ink.secondary)
-            }
-        }
-    }
-
-    private func value(_ title: String, _ number: Double?, _ side: HorizontalAlignment) -> some View {
-        VStack(alignment: side, spacing: 2) {
-            Text(title).font(AtlasDesign.TypeStyle.support).foregroundStyle(AtlasDesign.Ink.secondary)
-            Text(number.map { GoalWords.amount($0, plan.kind, stores) } ?? "Not yet").font(.title2.weight(.light)).monospacedDigit().minimumScaleFactor(0.7).lineLimit(1)
-        }
-        .frame(maxWidth: .infinity, alignment: Alignment(horizontal: side, vertical: .center))
-        .accessibilityElement(children: .combine)
-    }
 }
 
 /// Today's step as words, as a picture and as one button.
@@ -128,7 +102,7 @@ struct StepPanel: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         button(step)
                     }
-                    if step.reason != .rest { StepPictureView(stores: stores, plan: plan, step: step) }
+                    if !step.reason.isRest { StepPictureView(stores: stores, plan: plan, step: step) }
                     if step.asksForWeight {
                         Button { form = .weight(.now) } label: { Label("Weigh in", systemImage: "scalemass") }.buttonStyle(ChipStyle())
                     }
@@ -146,7 +120,7 @@ struct StepPanel: View {
                     choose(item.id)
                 } label: {
                     Image(systemName: item.kind.symbol).font(.title3).frame(maxWidth: .infinity, minHeight: 46)
-                        .background { if item.id == plan.id { Capsule().fill(Color.white.opacity(0.75)) } }
+                        .background { if item.id == plan.id { Capsule().fill(AtlasDesign.Paper.white(0.75)) } }
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(PressStyle())
@@ -166,7 +140,7 @@ struct StepPanel: View {
             .accessibilityIdentifier("goal.tick")
         } else if step.isDone {
             Image(systemName: "checkmark").font(.title2.weight(.medium)).foregroundStyle(AtlasDesign.Ink.onPrimary).frame(width: 60, height: 60).background(AtlasDesign.Ink.primary, in: Circle()).accessibilityLabel("Done")
-        } else if step.reason != .rest {
+        } else if !step.reason.isRest {
             switch plan.kind {
             case .sleep: EmptyView()
             case .weight:
@@ -312,13 +286,13 @@ private struct GoalCard: View {
     var body: some View {
         VStack(spacing: 20) {
             Text("Atlas").font(AtlasDesign.TypeStyle.wordmark)
-            DotPicture.Still(picture: picture).frame(width: 300)
+            DotPicture.still(picture, use: .color).frame(width: 300)
             Text(title).font(.title.weight(.light))
             Text(detail).font(.body).multilineTextAlignment(.center)
         }
         .foregroundStyle(AtlasDesign.Ink.primary).padding(32).frame(width: 390)
         .background { AtlasRoom() }
-        .environment(\.colorScheme, .light)
+        .asPicture()
     }
 
     @MainActor static func render(_ plan: GoalPlan, title: String, detail: String, palette: DotPalette) -> Image? {

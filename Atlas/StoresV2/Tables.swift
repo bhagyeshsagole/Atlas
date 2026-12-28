@@ -171,6 +171,13 @@ enum Tables {
     }
     static let exercises = RemoteTable<ExerciseRow>(name: "exercises", columns: "id,name,muscle_group,category", order: "name,id")
 
+    /// An exercise the person added. Only its owner can read it.
+    struct ExerciseWrite: Codable, Equatable, Sendable {
+        var id: UUID, name: String, muscleGroup: String, category: String, isDefault: Bool, createdBy: UUID
+        enum CodingKeys: String, CodingKey { case id, name, muscleGroup = "muscle_group", category, isDefault = "is_default", createdBy = "created_by" }
+    }
+    static let exerciseWrites = RemoteTable<ExerciseWrite>(name: "exercises", columns: "id,name,muscle_group,category,is_default,created_by", order: "id")
+
     // MARK: Sharing and coaching
 
     struct GrantRow: Codable, Equatable, Sendable {

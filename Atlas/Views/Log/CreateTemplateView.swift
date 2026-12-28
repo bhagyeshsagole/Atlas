@@ -66,7 +66,7 @@ struct CreateTemplateView: View {
                     ways
                 }
             }
-            .navigationTitle("New template").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle("New routine").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     if showAIPath {
@@ -105,13 +105,13 @@ struct CreateTemplateView: View {
             Button {
                 AppLogger.data.debug("[CreateTemplate] Path: Manual")
                 Task { await createManualTemplate() }
-            } label: { AtlasRow(isCreatingManual ? "Creating the template" : "Pick exercises", detail: "From the library or your own", opens: true) { PartBadge(role: .training, symbol: "list.bullet", size: 40) } }
+            } label: { AtlasRow(isCreatingManual ? "Creating the routine" : "Pick exercises", detail: "From the library or your own", opens: true) { PartBadge(role: .training, symbol: "list.bullet", size: 40) } }
             Button {
                 AppLogger.data.debug("[CreateTemplate] Path: AI")
                 withAnimation(.smooth(duration: 0.2)) { showAIPath = true }
             } label: { AtlasRow("Describe it", detail: "AI suggests exercises, and you change what you like", opens: true) { PartBadge(role: .training, symbol: "text.alignleft", size: 40) } }
             if !nameIsValid { Text("Give it a name first.").font(.subheadline).foregroundStyle(AtlasDesign.Ink.secondary).padding(.top, 12) }
-            if manualFailed { Text("Couldn’t create the template. Check your connection and try again.").font(.subheadline).foregroundStyle(AtlasDesign.Ink.warning).padding(.top, 12) }
+            if manualFailed { Text("Couldn’t create the routine. Check your connection and try again.").font(.subheadline).foregroundStyle(AtlasDesign.Ink.warning).padding(.top, 12) }
         }
         .buttonStyle(PressStyle()).disabled(!nameIsValid || isCreatingManual)
     }
@@ -139,7 +139,7 @@ struct CreateTemplateView: View {
                     }
                 }
             } more: { Button("Add") { showAIExercisePicker = true } }
-            Button(isSaving ? "Saving" : "Save template") { Task { await saveAITemplate() } }.buttonStyle(AtlasActionStyle(emphasis: .primary, showsProgress: isSaving)).disabled(isSaving || !nameIsValid)
+            Button(isSaving ? "Saving" : "Save routine") { Task { await saveAITemplate() } }.buttonStyle(AtlasActionStyle(emphasis: .primary, showsProgress: isSaving)).disabled(isSaving || !nameIsValid)
         }
     }
 
@@ -184,7 +184,7 @@ struct CreateTemplateView: View {
         isSaving = true
 
         let parsed = ParsedWorkout(
-            title: trimmedName.isEmpty ? "New template" : trimmedName,
+            title: trimmedName.isEmpty ? "New routine" : trimmedName,
             workoutType: selectedType.apiValue,
             workoutSubtype: nil,
             exercises: generatedExercises
@@ -201,7 +201,7 @@ struct CreateTemplateView: View {
             Task { await ExerciseService.shared.loadTemplates(userId: userId) }
         } catch {
             isSaving = false
-            aiErrorMessage = "Couldn’t save the template. Try again."
+            aiErrorMessage = "Couldn’t save the routine. Try again."
         }
     }
 

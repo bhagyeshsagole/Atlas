@@ -61,42 +61,37 @@ struct DayPentagon: View {
     }
 }
 
-/// Under the pentagon: how the body answered, in one word each.
+/// Under the pentagon: what its middle says, in words, with the way to the numbers.
 struct BodyWords: View {
     let response: ViewState<BodyResponse>
     let open: () -> Void
-    @Environment(\.dynamicTypeSize) private var type
 
     var body: some View {
         if let value = response.value, !value.parts.isEmpty {
-            let layout = type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(alignment: .top, spacing: 8))
             Button(action: open) {
-                VStack(spacing: 6) {
-                    layout {
-                        ForEach(value.parts) { part in
-                            VStack(spacing: 2) {
-                                Text(part.word).font(.title3)
-                                HStack(spacing: 5) {
-                                    SignDot(role: DotRole(part.sign))
-                                    Text(part.sign == .restingPulse || part.sign == .sleepingPulse ? "Pulse" : part.sign.title).font(AtlasDesign.TypeStyle.support).foregroundStyle(AtlasDesign.Ink.secondary)
-                                }
-                            }
-                            .frame(maxWidth: .infinity)
-                            .accessibilityElement(children: .ignore)
-                            .accessibilityLabel(part.spoken)
-                        }
+                HStack(spacing: AtlasDesign.Space.related) {
+                    PartBadge(role: DayPart.body.role, symbol: DayPart.body.symbol, size: 36)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Your body, in the middle").font(.subheadline.weight(.semibold))
+                        Text(value.words + measured).font(.subheadline).foregroundStyle(AtlasDesign.Ink.secondary).fixedSize(horizontal: false, vertical: true)
                     }
-                    if case .stale(_, let date) = response, !Calendar.current.isDateInToday(date) {
-                        Text("Measured \(Words.day(date).lowercased())").font(AtlasDesign.TypeStyle.support).foregroundStyle(AtlasDesign.Ink.secondary)
-                    }
+                    .multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
+                    Image(systemName: "chevron.forward").font(.footnote.weight(.semibold)).foregroundStyle(AtlasDesign.Ink.secondary.opacity(0.6)).accessibilityHidden(true)
                 }
-                .contentShape(Rectangle())
+                .padding(AtlasDesign.Space.inset)
+                .boxed()
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Your body. " + value.parts.map(\.spoken).joined(separator: " ") + measured)
             }
-            .buttonStyle(PressStyle())
+            .buttonStyle(PressStyle()).accessibilityIdentifier("day.body.words")
         } else if case .insufficientData(let days, let needed) = response, days < needed {
             Text("Your body joins the middle after \(needed - days) more \(needed - days == 1 ? "night" : "nights") with your watch or band.")
                 .font(AtlasDesign.TypeStyle.support).foregroundStyle(AtlasDesign.Ink.secondary).multilineTextAlignment(.center).frame(maxWidth: .infinity)
         }
+    }
+
+    private var measured: String {
+        if case .stale(_, let date) = response, !Calendar.current.isDateInToday(date) { " Measured \(Words.day(date).lowercasedFirst)." } else { "" }
     }
 }
 

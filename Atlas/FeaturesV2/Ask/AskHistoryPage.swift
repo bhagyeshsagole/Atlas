@@ -18,7 +18,7 @@ struct AskHistoryPage: View {
             ForEach(days, id: \.key) { day, threads in
                 Section(Words.day(day)) {
                     ForEach(threads) { thread in
-                        Button { open(thread) } label: { ThreadRow(thread: thread) }.buttonStyle(PressStyle())
+                        Button { open(thread) } label: { ThreadRow(stores: stores, thread: thread, isUnderDay: true) }.buttonStyle(PressStyle())
                             .swipeActions { Button("Delete", systemImage: "trash", role: .destructive) { withAnimation(.smooth) { stores.ask.past.remove(thread.id) } } }
                     }
                 }
@@ -43,22 +43,4 @@ private struct ThreadSearch: ViewModifier {
     @Binding var text: String
     let isOn: Bool
     func body(content: Content) -> some View { if isOn { content.searchable(text: $text, prompt: "Find a conversation") } else { content } }
-}
-
-struct ThreadRow: View {
-    let thread: AskThread
-
-    var body: some View {
-        let count = thread.turns.count
-        HStack {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(thread.title.isEmpty ? "A photo" : thread.title).lineLimit(2)
-                Text("\(Words.time(thread.changed)), \(count == 1 ? "1 message" : "\(count) messages")").font(AtlasDesign.TypeStyle.support).foregroundStyle(AtlasDesign.Ink.secondary)
-            }
-            Spacer(minLength: 8)
-            Image(systemName: "chevron.forward").font(.footnote.weight(.semibold)).foregroundStyle(AtlasDesign.Ink.secondary.opacity(0.6)).accessibilityHidden(true)
-        }
-        .foregroundStyle(AtlasDesign.Ink.primary).frame(minHeight: AtlasDesign.Layout.hit).contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
-    }
 }

@@ -76,11 +76,13 @@ enum GoalWords {
         case .paused(let since): return "Paused since \(since.formatted(.dateTime.month().day())). Paused days don’t count as missed."
         case .active: break
         }
-        guard let week = plan.current else { return "The first week starts tomorrow." }
+        guard let week = plan.current else { return "Week 1 starts \(when(plan.startedOn))." }
         if week.isLost { return "This week won’t make it. The next one repeats it, so nothing is lost." }
         if week.toGo == 0 { return "This week is done." }
         let more = "\(spelled(week.toGo)) more \(unit(plan.kind, week.toGo)) this week"
-        return week.spare == 0 ? "\(more), none to spare." : "\(more), \(spelled(week.spare).lowercased()) to spare."
+        // Two sessions in seven days have their room in the days between, so only nights and days can run out of it.
+        guard plan.kind.isDaily || week.spare > 0 else { return "\(more)." }
+        return week.spare == 0 ? "\(more), and none can be missed." : "\(more). You can still miss \(spelled(week.spare).lowercased())."
     }
 
     static func place(_ plan: GoalPlan) -> String {
@@ -96,6 +98,7 @@ enum GoalWords {
 
     static func headline(_ step: GoalStep, plan: GoalPlan, stores: AthleteStores) -> String {
         if case .rest = step.reason { return "Rest today" }
+        if case .muscleRest(let muscle) = step.reason { return "Your \(part(muscle)) worked today" }
         switch step.picture {
         case .night(let night): return "In bed by \(step.time.map(Words.time) ?? Words.clock(night.bed))"
         case .energyGap(let energy): return "Eat about \(Words.whole(Double(energy.target))) kcal"
@@ -134,9 +137,62 @@ enum GoalWords {
         case .longSession: return "The longest run of this week. Keep it slow."
         case .workingWeight: return "This week’s working weight."
         case .test: return "This session shows what changed."
-        case .rest: return "Rest days belong to the plan."
+        case .rest: return step.next.map { "Next \(unit(plan.kind, 1)): \(day($0))." } ?? "Rest days belong to the plan."
+        case .muscleRest: return "\(name(ofLift: plan, stores)) comes next \(step.next.map(when) ?? "on another day"). Tick it off if today’s workout should count for it."
         }
     }
+
+    // MARK: - The whole plan
+
+    static func date(_ date: Date) -> String { date.formatted(.dateTime.month(.abbreviated).day()) }
+
+    /// For days that can be long ago: with the year when it isn't this one.
+    static func pastDate(_ date: Date) -> String { Calendar.current.isDate(date, equalTo: .now, toGranularity: .year) ? Self.date(date) : date.formatted(.dateTime.month(.abbreviated).day().year()) }
+
+    /// "today", "tomorrow", "Wednesday", and with the date when it is further away.
+    static func day(_ date: Date) -> String {
+        let calendar = Calendar.current, days = calendar.dateComponents([.day], from: calendar.startOfDay(for: .now), to: calendar.startOfDay(for: date)).day ?? 0
+        return switch days { case 0: "today"; case 1: "tomorrow"; case 2...6: date.formatted(.dateTime.weekday(.wide)); default: Self.date(date) }
+    }
+
+    /// The same inside a sentence: "tomorrow", "on Wednesday".
+    static func when(_ date: Date) -> String {
+        let day = day(date)
+        return ["today", "tomorrow"].contains(day) ? day : "on \(day)"
+    }
+
+    private static func part(_ muscle: String) -> String { (MuscleGroup(rawValue: muscle)?.display ?? muscle).lowercased() }
+    private static func name(ofLift plan: GoalPlan, _ stores: AthleteStores) -> String { plan.kind.exercise.map { lift($0, stores) } ?? "This lift" }
+
+    /// What a session of the week is for, in one word.
+    static func kind(_ session: GoalOutline.Session) -> String {
+        switch session.reason {
+        case .test: "Test"
+        case .hardSession: "Fast"
+        case .easySession: "Easy"
+        case .longSession: "Long"
+        case .workingWeight: session.number == 1 ? "Heavy" : "Light"
+        default: "Bedtime"
+        }
+    }
+
+    static func text(_ session: GoalOutline.Session, plan: GoalPlan, stores: AthleteStores) -> String {
+        if case .intervals(let parts) = session.picture { return Self.session(parts, reason: session.reason) }
+        return next(session.picture, plan: plan, stores: stores)
+    }
+
+    /// How the weeks work, for somebody who sees a plan for the first time.
+    static func method(_ kind: GoalPlan.Kind, sessions: Int, target: Double, stores: AthleteStores) -> String {
+        switch kind {
+        case .lift(let id):
+            "\(spelled(sessions)) sessions of \(lift(id, stores)) a week, one heavy and \(sessions > 2 ? "two lighter" : "one lighter"). The heavy one goes up for three weeks. In the fourth week you test what you gained, and the next four weeks build on that."
+        case .run: "Three runs a week: one fast, one easy and one long. The long run grows for three weeks. The fourth week is lighter and has a test."
+        case .sleep: "Your bedtime moves \(Goal.bedtimeStep) minutes earlier each week until you sleep \(Words.spokenHours(target)). You get up at the same time every day. Five good nights out of seven make a week."
+        case .weight: "Atlas sets a food target, follows your trend and moves the target a little each week. Five days on target out of seven make a week."
+        }
+    }
+
+    static let repeats = "A missed week is repeated, and the end moves with it."
 
     /// What VoiceOver says about the picture of a step.
     static func spoken(_ picture: StepPicture, stores: AthleteStores) -> String {
@@ -158,8 +214,8 @@ enum GoalWords {
         if let mark = week.mark {
             let expected = amount(mark.expected, plan.kind, stores)
             if mark.isReached { return "Your body reached \(expected) in this week.\(measured)" }
-            if week.result == .ahead || week.result == .running { return "A mark. Your body should show \(expected) here.\(week.result == .running ? " \(done) so far." : "")" }
-            return "The mark was \(expected).\(measured)"
+            if week.result == .ahead || week.result == .running { return "A test week. Your body should show \(expected) here.\(week.result == .running ? " \(done) so far." : "")" }
+            return "The aim was \(expected).\(measured)"
         }
         return switch week.result {
         case .ahead: "\(week.needed) of \(week.slots.count) \(unit(plan.kind, week.slots.count)) make this week."
@@ -171,7 +227,14 @@ enum GoalWords {
     }
 
     static func proof(_ plan: GoalPlan, _ stores: AthleteStores) -> String {
-        guard let now = plan.now else { return "Atlas shows a result after the first measurements." }
+        guard let now = plan.now else {
+            return switch plan.kind {
+            case .sleep: "Your first result comes after four measured nights."
+            case .weight: "Your first result comes after four weigh-ins."
+            case .run: "Your first result comes after a fast run with a measured distance."
+            case .lift(let id): "Your first result comes after two sessions of \(lift(id, stores))."
+            }
+        }
         let change = now - plan.start, isBetter = plan.target < plan.start ? change < 0 : change > 0
         let size = switch plan.kind {
         case .sleep: Words.minutes(Int((abs(change) * 60).rounded()))
@@ -215,7 +278,7 @@ enum GoalWords {
         case .finished(let isReached):
             isReached ? "From \(amount(plan.start, plan.kind, stores)) to \(amount(plan.now ?? plan.target, plan.kind, stores)) in \(plan.weeks.count) weeks."
                 : "You went from \(amount(plan.start, plan.kind, stores)) to \(amount(plan.now ?? plan.start, plan.kind, stores)). Set a closer goal to go on."
-        case .mark(let week, let mark): "The mark of week \(week) was \(amount(mark.expected, plan.kind, stores)). Your body got there."
+        case .mark(let week, let mark): "The aim of week \(week) was \(amount(mark.expected, plan.kind, stores)). Your body got there."
         case .weekReached: "Every \(unit(plan.kind, 1)) you add this week is extra."
         case .comeback: "The step after a pause counts like any other."
         case .weekLost: "The next one repeats it, so nothing is lost."

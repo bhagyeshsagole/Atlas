@@ -18,7 +18,7 @@ struct StreakDetailScreen: View {
                 VStack(spacing: 0) {
                     ForEach(months(), id: \.start) { month in
                         AtlasRow(month.start.formatted(.dateTime.month(.wide).year()), detail: month.kinds, value: month.total == 0 ? "None" : month.total.formatted()) {
-                            DotPicture.Still(picture: .bar(Double(month.total) / Double(month.most), .training, dots: 10, rows: 2, palette: Look.shared.palette), use: DisplayUse.now(false)).frame(width: 74).accessibilityHidden(true)
+                            DotPicture.still(.bar(Double(month.total) / Double(month.most), .training, dots: 10, rows: 2, palette: Look.shared.palette)).frame(width: 74).accessibilityHidden(true)
                         }
                     }
                 }

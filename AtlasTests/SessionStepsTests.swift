@@ -84,7 +84,8 @@ struct SessionStepsTests {
         #expect(logger.exercises.map { $0.sets.map(\.repsText) } == [["45", "30"], ["60"]])
         let created = server.calls(to: "/rest/v1/exercises").filter { $0.method == "POST" }.flatMap(\.rows)
         #expect(created.map { $0["name"] as? String } == ["Couch stretch"])
-        #expect(created.first?["category"] as? String == "compound" && created.first?["muscle_group"] as? String == "full_body")
+        let entry = try #require(ExerciseCatalog["Couch stretch"])
+        #expect(created.first?["category"] as? String == entry.category && created.first?["muscle_group"] as? String == entry.muscle)
     }
 
     @Test("A lift starts with every exercise and no finished set, and a failed read adds nothing")

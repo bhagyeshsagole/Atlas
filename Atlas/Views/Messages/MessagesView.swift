@@ -29,7 +29,7 @@ struct MessagesView: View {
                         }
                         VStack(alignment: isOwn ? .trailing : .leading, spacing: 4) {
                             Text(message.content).foregroundStyle(isOwn ? AtlasDesign.Ink.onPrimary : AtlasDesign.Ink.primary).padding(.horizontal, 16).padding(.vertical, 10)
-                                .background(isOwn ? AtlasDesign.Ink.primary : Color.white.opacity(0.6), in: .rect(cornerRadius: 20))
+                                .background(isOwn ? AtlasDesign.Ink.primary : AtlasDesign.Paper.white(0.6), in: .rect(cornerRadius: 20))
                             Text((isOwn ? "You, " : "Coach, ") + date.formatted(date: .omitted, time: .shortened)).font(.footnote).foregroundStyle(AtlasDesign.Ink.secondary)
                         }
                         .frame(maxWidth: .infinity, alignment: isOwn ? .trailing : .leading).padding(isOwn ? .leading : .trailing, 48)

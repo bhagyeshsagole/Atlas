@@ -12,7 +12,7 @@ struct SaidBubble: View {
             }
             if !text.isEmpty || photo == nil {
                 Text(text.isEmpty ? "A photo" : text).padding(.horizontal, 14).padding(.vertical, 9)
-                    .background(Color.white.opacity(0.6), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                    .background(AtlasDesign.Paper.white(0.6), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -33,7 +33,7 @@ struct AnswerView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: AtlasDesign.Space.inset) {
             SaidBubble(text: answer.question, photo: stores.ask.photos[answer.id])
-            if answer.entries.isEmpty { reply } else {
+            if let plan = answer.routine { RoutineCard(stores: stores, answer: answer, plan: plan) } else if answer.entries.isEmpty { reply } else {
                 if !answer.pieces.isEmpty { sentence }
                 EntriesView(stores: stores, answer: answer, open: open)
             }
@@ -79,7 +79,7 @@ struct AnswerView: View {
         let questions = AskNext.after(answer)
         if !questions.isEmpty {
             VStack(alignment: .leading, spacing: 4) {
-                ForEach(questions, id: \.self) { question in Button(question) { stores.ask.ask(question) }.buttonStyle(ChipStyle()) }
+                ForEach(questions, id: \.self) { question in Button(question) { if answer.routine == nil { stores.ask.ask(question) } else { stores.ask.say(AskMessage(text: question)) } }.buttonStyle(ChipStyle()) }
             }
         }
     }
@@ -121,6 +121,7 @@ private struct MissingRow: View {
     let missing: AskAnswer.Missing
     let open: (DayForm) -> Void
     @State private var asks = false
+    @Environment(\.startSession) private var start
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -130,6 +131,7 @@ private struct MissingRow: View {
             case .noEntries(.sleep): Button("Type in a night") { open(.night(.now)) }.buttonStyle(ChipStyle())
             case .noEntries(.weight): Button("Weigh in") { open(.weight(.now)) }.buttonStyle(ChipStyle())
             case .noEntries(.energy), .noEntries(.protein): Button("Log a meal") { open(.meal(.now)) }.buttonStyle(ChipStyle())
+            case .noRoutine: Button("Start an empty session") { start(WorkoutLoggerService.open()) }.buttonStyle(ChipStyle())
             case .nothingToLog(let kind): Button("Fill in a form") { open(kind?.form ?? .write) }.buttonStyle(ChipStyle())
             default: EmptyView()
             }
@@ -138,7 +140,7 @@ private struct MissingRow: View {
     }
 
     /// The whole answer, not a note beside one.
-    private var isMain: Bool { if case .nothingToLog = missing { true } else { false } }
+    private var isMain: Bool { switch missing { case .nothingToLog, .noRoutine: true; default: false } }
 }
 
 extension LogKind {

@@ -33,7 +33,7 @@ struct NutritionSnapshotCard: View {
                 }
                 .font(.subheadline)
             }
-            DotPicture.Still(picture: .meals([calories], target: calorieGoal, protein: [protein], proteinTarget: nil, palette: palette), use: DisplayUse.now(false)).frame(height: 104).padding(.vertical, 28)
+            DotPicture.still(.meals([calories], target: calorieGoal, protein: [protein], proteinTarget: nil, palette: palette)).frame(height: 104).padding(.vertical, 28)
             Figure(value: Words.whole(Double(calories)), note: calorieGoal.map { "of \(Words.whole(Double($0))) kcal" } ?? "kcal")
             VStack(spacing: 0) {
                 HStack(spacing: 0) { fact("Protein", protein); fact("Carbs", carbs); fact("Fat", fat) }

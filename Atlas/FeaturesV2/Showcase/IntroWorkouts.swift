@@ -9,7 +9,7 @@ extension IntroScene {
             }
         }
         .padding(18).frame(maxWidth: .infinity, alignment: .leading).background(AtlasDesign.Ink.recessed, in: .rect(cornerRadius: 22))
-        DotPicture.Still(picture: sets(reps.enumerated().map { ($1, part($0, of: 3)) })).frame(maxWidth: .infinity, maxHeight: 110)
+        DotPicture.still(sets(reps.enumerated().map { ($1, part($0, of: 3)) })).frame(maxWidth: .infinity, maxHeight: 110)
         Figure(value: "\(Int((Double(units.volume) * part(2, of: 3)).rounded()).formatted()) \(units.unit)", note: "moved in 9 sets", isSmall: true)
     }
 
@@ -38,7 +38,7 @@ extension IntroScene {
                     Spacer()
                     Text(entry.value)
                 }
-                DotPicture.Still(picture: entry.picture).frame(height: 42)
+                DotPicture.still(entry.picture).frame(height: 42)
             }
             .opacity(part(index, of: 3))
         }

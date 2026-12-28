@@ -72,6 +72,7 @@ struct AtlasApp: App {
                 .environment(sessionManager)
                 .environment(climbingSessionManager)
                 .environment(AthleteSession.shared)
+                .toggleStyle(AtlasSwitch())
                 #if DEBUG
                 .atlasDebugMenuTrigger()
                 #endif

@@ -175,6 +175,10 @@ private struct GoalTargetPage: View {
             }
             .frame(maxWidth: .infinity)
             AtlasPanel { answer(draft, base) }
+            if draft.check.canStart, let plan = draft.plan, let outline = draft.outline {
+                AtlasBox("How the plan works") { GoalPlanFacts(stores: stores, plan: plan, outline: outline) }
+                GoalWeekBox(stores: stores, plan: plan, outline: outline)
+            }
         }
         .sensoryFeedback(.selection, trigger: draft.plan?.weeks.count)
     }

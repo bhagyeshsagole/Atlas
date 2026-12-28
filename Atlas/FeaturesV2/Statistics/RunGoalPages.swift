@@ -13,7 +13,7 @@ struct RunGoalRows: View {
                 let goal = vm.runningGoals[type], progress = goal.flatMap { log.progress(toward: $0) }
                 Button { editing = type } label: {
                     AtlasRow(type.title, detail: progress.map { detail(type, $0) } ?? (goal == nil ? nil : type == .pace ? "No runs in the last 28 days" : nil), value: goal.flatMap { type.words($0) } ?? "Set", opens: true) {
-                        DotPicture.Still(picture: .bar(progress?.fraction ?? 0, .goalStep, dots: 10, rows: 2, palette: Look.shared.palette), use: DisplayUse.now(false)).frame(width: 74).accessibilityHidden(true)
+                        DotPicture.still(.bar(progress?.fraction ?? 0, .goalStep, dots: 10, rows: 2, palette: Look.shared.palette)).frame(width: 74).accessibilityHidden(true)
                     }
                 }
                 .buttonStyle(PressStyle()).disabled(userId == nil)

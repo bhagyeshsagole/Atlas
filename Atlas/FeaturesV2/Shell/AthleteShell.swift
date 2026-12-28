@@ -97,7 +97,7 @@ struct FloatingSurface<S: Shape>: ViewModifier {
     @Environment(\.accessibilityReduceTransparency) private var opaque
     func body(content: Content) -> some View {
         if opaque {
-            content.background(Theme.cardBackground, in: shape)
+            content.background(AtlasDesign.Paper.solid, in: shape)
                 .overlay { shape.stroke(Color(.separator), lineWidth: 1) }
         } else {
             content.glassEffect(.regular.interactive(), in: shape)

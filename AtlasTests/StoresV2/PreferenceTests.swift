@@ -65,6 +65,30 @@ import Testing
         #expect(ColorSet.assigned(to: read.sex) == .oceanCoral)
     }
 
+    @Test func `The background follows the person to another phone, stays out until someone picks it, and an unknown one opens as none`() async throws {
+        let rig = Rig(), phone = rig.stores()
+        #expect(phone.preferences.background == nil && phone.preferences.isKnown)
+        phone.preferences.change { $0.sex = .female }
+        await phone.sync.settle()
+        let saved = try JSONDecoder().decode([String: JSONValue].self, from: JSONEncoder().encode(phone.preferences.current))
+        #expect(saved["background"] == nil, "Not chosen is no value")
+
+        phone.preferences.change { $0.background = .obsidian }
+        await phone.sync.settle()
+        let clock = rig.clock
+        let next = AthleteStores(account: me, backend: rig.backend, health: MemoryHealth(), directory: .temporaryDirectory.appending(path: UUID().uuidString), defaults: UserDefaults(suiteName: UUID().uuidString)!, calendar: chicago, now: { clock.now })
+        await next.refresh()
+        #expect(next.preferences.background == .obsidian && next.preferences.colors == .duskGold)
+        #expect(next.glance()?.background == "obsidian", "The widgets follow")
+
+        let id = #""id":"00000000-0000-4000-8000-000000000001""#
+        func read(_ rest: String) throws -> AthletePreferences { try JSONDecoder().decode(AthletePreferences.self, from: Data("{\(id)\(rest)}".utf8)) }
+        #expect(try read(#","sex":"male""#).background == nil, "A record from before there was a choice")
+        let newer = try read(#","background":"plaid","sex":"male","birthYear":1999"#)
+        #expect(newer.background == nil && newer.sex == .male && newer.birthYear == 1999)
+        #expect(try read(#","background":"rust""#).background == .rust)
+    }
+
     @Test func `A height can be typed in centimeters or in feet and inches`() {
         let us = Locale(identifier: "en_US")
         #expect(["175", "5'9\"", "5’9", "5 ft 9 in", "6'", "5'12"].map { ProfileInput.heightCm($0, locale: us) } == [175, 175.3, 175.3, 175.3, 182.9, nil])

@@ -43,7 +43,7 @@ struct WorkoutSummaryView: View {
             }
             .safeAreaBar(edge: .bottom) { action.padding(.horizontal, 20).padding(.vertical, 8) }
             .overlay(alignment: .bottom) {
-                if showCopiedToast { Text("Copied").font(.subheadline.weight(.medium)).padding(.horizontal, 16).frame(minHeight: 40).background(Color.white, in: Capsule()).padding(.bottom, 88).transition(.opacity).allowsHitTesting(false) }
+                if showCopiedToast { Text("Copied").font(.subheadline.weight(.medium)).padding(.horizontal, 16).frame(minHeight: 40).background(AtlasDesign.Paper.solid, in: Capsule()).padding(.bottom, 88).transition(.opacity).allowsHitTesting(false) }
             }
             .navigationTitle(logger.sessionName).pageSubtitle(WorkoutLook.when(logger.startedAt)).navigationBarTitleDisplayMode(.inline)
         }

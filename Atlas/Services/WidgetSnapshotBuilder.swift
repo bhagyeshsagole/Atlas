@@ -95,7 +95,7 @@ final class WidgetSnapshotBuilder {
         let allTemplateInfo = templates.templates.map {
             TemplateInfo(id: $0.id, name: $0.name, workoutType: $0.workout_type, exerciseCount: templates.templateCounts[$0.id] ?? 0)
         }
-        let templateInfoByID = Dictionary(uniqueKeysWithValues: allTemplateInfo.map { ($0.id, $0) })
+        let templateInfoByID = Dictionary(allTemplateInfo.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let templateInfo = recentTemplates.prefix(6).compactMap { templateInfoByID[$0.id] }
         let templateGroups = templates.templateGroups.map { group in
             WidgetTemplateGroupInfo(

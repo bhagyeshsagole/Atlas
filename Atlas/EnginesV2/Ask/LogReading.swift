@@ -107,6 +107,28 @@ enum LogReading {
         }
     }
 
+    /// An exercise without sets, for a name alone. Nil unless every word belongs to the name.
+    static func exercise(named text: String, exercises: [(id: UUID, name: String)]) -> AskWorkout.Lift? {
+        guard !text.contains(where: \.isNumber) else { return nil }
+        let fillers: Set = ["add", "start", "with", "the", "some", "a", "an", "now", "next", "i", "im", "do", "doing", "going", "to", "am"]
+        let named = Set(ExerciseName.words(text).filter { !fillers.contains($0) })
+        guard !named.isEmpty else { return nil }
+        if let own = exercises.first(where: { named.isSubset(of: ExerciseName.words($0.name)) }) { return .init(name: own.name, exercise: own.id, sets: []) }
+        // "Squat" is the squat everyone starts with. Otherwise the shortest name that has all the words is the plain version of it.
+        let matches = ExerciseCatalog.all.filter { named.isSubset(of: ExerciseName.words($0.name)) }
+        return (matches.first(where: \.isStored) ?? matches.min { $0.name.count < $1.name.count }).map { .init(name: $0.name, muscle: $0.muscle, sets: []) }
+    }
+
+    /// "Squat 3x5 at 100 kg", or a name alone. Nil when a word belongs to neither.
+    static func lift(_ line: String, exercises: [(id: UUID, name: String)], unit: MassUnit) -> AskWorkout.Lift? {
+        guard line.contains(where: \.isNumber) else { return exercise(named: line, exercises: exercises) }
+        guard let phrase = SetPhrase(line, defaultUnit: unit) else { return nil }
+        let name = ExerciseName.words(line).filter { !$0.contains(where: \.isNumber) && !around.contains($0) }.joined(separator: " ")
+        guard var lift = exercise(named: name, exercises: exercises) else { return nil }
+        lift.sets = (0..<max(phrase.sets, 1)).map { _ in AskWorkout.LiftSet(reps: phrase.reps, kg: phrase.weight.map(phrase.unit.kg), rir: phrase.rir) }
+        return lift
+    }
+
     private static func kind(of draft: LogDraft) -> LogKind {
         switch draft { case .run, .swim, .climbs, .set: .workout; case .intake: .drink; case .weight: .weight; case .meal: .food }
     }

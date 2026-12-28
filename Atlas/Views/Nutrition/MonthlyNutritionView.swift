@@ -131,7 +131,7 @@ struct MonthlyNutritionView: View {
                 Text(day, format: .dateTime.day()).font(.callout.weight(cal.isDateInToday(day) ? .bold : .regular)).monospacedDigit()
                     .foregroundStyle(isSelected ? AtlasDesign.Ink.onPrimary : AtlasDesign.Ink.primary).frame(width: 30, height: 26)
                     .background(isSelected ? AtlasDesign.Ink.primary : .clear, in: Capsule())
-                DotPicture.Still(picture: .bar(min(share, 1), .energy, dots: 5, rows: 3, palette: Look.shared.palette), use: DisplayUse.now(false)).frame(width: 30, height: 18).opacity(isFuture ? 0 : 1)
+                DotPicture.still(.bar(min(share, 1), .energy, dots: 5, rows: 3, palette: Look.shared.palette)).frame(width: 30, height: 18).opacity(isFuture ? 0 : 1)
             }
             .frame(maxWidth: .infinity, minHeight: 58)
             .opacity(isFuture ? 0.4 : 1)

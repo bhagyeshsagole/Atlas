@@ -61,9 +61,9 @@ struct WidgetStage: View {
     }
 
     private func frame(_ width: CGFloat, _ height: CGFloat, @ViewBuilder _ content: () -> some View) -> some View {
-        GlanceSurface(colors: Look.shared.colors.rawValue, content: content)
+        GlanceSurface(colors: Look.shared.colors.rawValue, background: Look.shared.background?.rawValue, content: content)
             .frame(width: width, height: height, alignment: .topLeading)
-            .background { if isFlat { Color.white.opacity(0.12) } else { GlanceRoom(colors: Look.shared.colors.rawValue) } }
+            .background { if isFlat { Color.white.opacity(0.12) } else { GlanceRoom(colors: Look.shared.colors.rawValue, background: Look.shared.background?.rawValue) } }
             .clipShape(.rect(cornerRadius: 24))
             .environment(\.widgetRenderingMode, isFlat ? .accented : .fullColor)
     }
@@ -78,7 +78,7 @@ struct WidgetStage: View {
             .padding()
             .background(Color(red: 0.2, green: 0.26, blue: 0.36), in: .rect(cornerRadius: 24))
             ForEach(Array(LiveSession.samples.enumerated()), id: \.offset) { _, session in
-                SessionLockScreen(session: session).frame(width: wide + 34).clipShape(.rect(cornerRadius: 24))
+                SessionLockScreen(session: session).frame(width: wide + 34).glassEffect(.regular, in: .rect(cornerRadius: 24))
             }
         }
     }

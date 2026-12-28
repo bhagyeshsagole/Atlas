@@ -31,7 +31,7 @@ struct Goal: Codable, Equatable, Identifiable, Sendable {
 
     let id: UUID
     let kind: GoalPlan.Kind
-    let startedOn: DayStamp
+    var startedOn: DayStamp
     let start: Double
     let target: Double
     /// Weeks when none is missed.
@@ -116,6 +116,9 @@ struct GoalFacts: Sendable {
         var points: [StrengthPoint] = []
         var needsDeload = false
         var isBarbell = true
+        /// The main muscle, and the days on which any exercise worked it.
+        var muscle: String?
+        var muscleDays: Set<DayStamp> = []
     }
 
     private struct Off: Sendable { let from: DayStamp, to: DayStamp?, kind: AthleteMode.Kind }

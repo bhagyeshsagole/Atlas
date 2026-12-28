@@ -35,6 +35,11 @@ enum WorkoutLook {
     }
 
     static func when(_ date: Date) -> String { "\(Words.day(date)), \(Words.time(date))" }
+    /// Under a heading such as "This week", where the weekday is enough.
+    static func whenThisWeek(_ date: Date) -> String {
+        let calendar = Calendar.current
+        return calendar.isDateInToday(date) || calendar.isDateInYesterday(date) ? when(date) : "\(date.formatted(.dateTime.weekday(.wide))), \(Words.time(date))"
+    }
     static func length(_ seconds: Int?) -> String? { seconds.flatMap { $0 >= 60 ? Words.minutes($0 / 60) : nil } }
 }
 

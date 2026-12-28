@@ -71,7 +71,7 @@ struct ExerciseEntityQuery: EntityStringQuery {
         let entities = try await EntityLookup.load {
             try await AtlasEntityStore.fetchExercises(ids: identifiers)
         }
-        let byID = Dictionary(uniqueKeysWithValues: entities.map { ($0.id, $0) })
+        let byID = Dictionary(entities.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         return identifiers.compactMap { byID[$0] }
     }
 

@@ -4,19 +4,18 @@ import UIKit
 
 /// The background as a small picture. Widgets use it as well.
 enum RoomPicture {
-    private static let made = Mutex<[String: UIImage]>([:])
+    private static let made = Mutex<[RoomTones: UIImage]>([:])
 
-    static func of(_ set: ColorSet, isGray: Bool) -> UIImage {
+    static func of(_ room: RoomTones) -> UIImage {
         made.withLock { made in
-            let key = "\(set.rawValue) \(isGray)"
-            if let known = made[key] { return known }
-            let image = draw(isGray ? DotPalette.grayRoom : DotPalette(colors: set).room)
-            made[key] = image
+            if let known = made[room] { return known }
+            let image = draw(room)
+            made[room] = image
             return image
         }
     }
 
-    private static func draw(_ room: (base: Tone, light: Tone, shade: Tone, cool: Tone)) -> UIImage {
+    private static func draw(_ room: RoomTones) -> UIImage {
         let size = CGSize(width: 120, height: 260), format = UIGraphicsImageRendererFormat()
         format.scale = 1
         format.opaque = true

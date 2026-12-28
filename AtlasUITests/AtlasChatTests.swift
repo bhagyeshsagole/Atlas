@@ -103,6 +103,47 @@ final class AtlasChatTests: XCTestCase {
         XCTAssertTrue(app.buttons["ask.save"].waitForExistence(timeout: 5))
     }
 
+    func testASlashPicksWhatToLog() {
+        let app = open(), field = app.descendants(matching: .any).matching(identifier: "ask.text").firstMatch
+        write("/fo", app)
+        let food = app.buttons["ask.command.food"]
+        XCTAssertTrue(food.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["ask.command.weight"].exists)
+        shot("slash")
+        // The arrow picks the command as well. It never sends half a command as a question.
+        app.buttons["ask.send"].tap()
+        XCTAssertFalse(food.waitForExistence(timeout: 1))
+        field.typeText("2 eggs, toast and a coffee")
+        app.buttons["ask.send"].tap()
+        XCTAssertTrue(app.buttons["ask.save"].waitForExistence(timeout: 10))
+    }
+
+    /// The gray idea in the empty field turns into real words with the space bar.
+    func testSpaceTakesTheSuggestion() {
+        let app = open(), field = app.descendants(matching: .any).matching(identifier: "ask.text").firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 20))
+        field.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["ask.send"].exists && app.buttons["ask.send"].isEnabled)
+        shot("suggestion")
+        field.typeText(" ")
+        XCTAssertGreaterThan((field.value as? String ?? "").count, 5)
+        XCTAssertTrue(app.buttons["ask.send"].isEnabled)
+        shot("suggestion-taken")
+    }
+
+    func testAtlasPlansASessionThatCanBeSaved() {
+        let app = open("Build me a push day"), save = app.buttons["routine.save"]
+        XCTAssertTrue(app.staticTexts["Push day"].waitForExistence(timeout: 20))
+        for _ in 0..<5 where !(save.exists && save.isHittable) { app.swipeUp() }
+        shot("routine")
+        XCTAssertTrue(app.buttons["routine.start"].exists && save.isHittable)
+        write("Make it shorter", app)
+        app.buttons["ask.send"].tap()
+        XCTAssertTrue(app.staticTexts["Short push day"].waitForExistence(timeout: 10))
+        shot("routine-shorter")
+    }
+
     func testPullingUpShowsTheWholeChat() {
         let app = open(), history = app.buttons["ask.history"]
         XCTAssertTrue(app.buttons["ask.tile.food"].waitForExistence(timeout: 20))

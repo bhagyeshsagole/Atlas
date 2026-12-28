@@ -13,6 +13,8 @@ final class HapticPlayer {
     }
 
     private var engine: CHHapticEngine?
+    /// When the last moving dots began to tap.
+    private var followed = Date.distantPast
 
     /// Starts the engine early, so the first tap of a countdown isn't late.
     func prepare() {
@@ -36,6 +38,21 @@ final class HapticPlayer {
         } catch {
             self.engine = nil
             fallback(cue)
+        }
+    }
+
+    /// Taps in step with moving dots. Several pictures can change at the same moment, and one of them is enough to feel.
+    func follow(_ beats: [HapticCue.Beat]) {
+        guard isOn, !beats.isEmpty, UIApplication.shared.applicationState == .active, Date.now.timeIntervalSince(followed) > 0.4 else { return }
+        followed = .now
+        prepare()
+        guard let engine, let pattern = try? CHHapticPattern(events: beats.map(Self.event), parameters: []) else { return fallback(.tick) }
+        do {
+            try engine.start()
+            try engine.makePlayer(with: pattern).start(atTime: CHHapticTimeImmediate)
+        } catch {
+            self.engine = nil
+            fallback(.tick)
         }
     }
 

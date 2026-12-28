@@ -21,7 +21,7 @@ struct LiveStage: View {
             }
         }
         .task {
-            if let colors = Stage.colors { Look.shared.colors = colors }
+            if Stage.colors != nil || Stage.background != nil { Look.shared.wear(Stage.colors ?? .oceanCoral, on: Stage.background) }
             // The saved session of an earlier start needs a moment.
             try? await Task.sleep(for: .milliseconds(300))
             if case .authenticated = auth.authState {} else { await auth.signInWithEmail(email: "demo@atlas.invalid", password: "654321") }
@@ -30,6 +30,11 @@ struct LiveStage: View {
             auth.onboardingComplete = true
             let shell = AppShell(account: user.id)
             self.shell = shell
+            // The demo server has no Claude, so planned sessions and answers come from the sample assistant.
+            for _ in 0..<20 where session.stores == nil { try? await Task.sleep(for: .milliseconds(100)) }
+            session.stores?.ask.usePreviewAssistant()
+            // The whole app follows the account, so the account gets the background.
+            if let background = Stage.background { session.stores?.preferences.change { $0.background = background } }
             if page != "app" { await shell.run() } else if let url = URL(string: Stage.open), url.scheme != nil {
                 try? await Task.sleep(for: .seconds(1))
                 _ = AppDeepLinkRouter.shared.route(url)
@@ -91,6 +96,7 @@ struct LiveStage: View {
             .task { await shell.need(.stats) }
         case "template": FirstTemplate(account: me)
         case "pickexercise": ExercisePicker(userId: me) { _ in }
+        case "pickmany": ExercisePicker(userId: me, added: [ExerciseName.key("Bench Press")]) { _ in }
         case "stretchstart": StretchQuickStartSheet(userId: me) { _ in }
         case "after": AfterWorkoutSheet(store: stores.sessions, session: AfterSession(workout: UUID(), title: "Push day", effort: Stage.open.isEmpty ? nil : 7, feel: Stage.open == "sore" ? .normal : nil)).background { AtlasRoom() }
         case "milestone": MilestoneCelebrationOverlay(milestone: Milestone.catalog[min(Int(Stage.open) ?? 3, Milestone.catalog.count - 1)], onDismiss: {}, duration: 60)

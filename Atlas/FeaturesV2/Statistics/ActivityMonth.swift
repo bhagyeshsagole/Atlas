@@ -33,7 +33,7 @@ struct ActivityMonth: View {
             HapticPlayer.shared.play(.tick)
         } label: {
             VStack(spacing: 3) {
-                DotPicture.Still(picture: .activity(workouts: sessions, meals: meals, palette: palette), use: DisplayUse.now(false)).aspectRatio(1.4, contentMode: .fit).opacity(isAhead ? 0.3 : 1).padding(.horizontal, 5)
+                DotPicture.still(.activity(workouts: sessions, meals: meals, palette: palette)).aspectRatio(1.4, contentMode: .fit).opacity(isAhead ? 0.3 : 1).padding(.horizontal, 5)
                 Text("\(Calendar.current.component(.day, from: day))").font(.caption.weight(isToday ? .semibold : .regular).monospacedDigit())
                     .foregroundStyle(isToday && !isPicture ? AtlasDesign.Ink.onPrimary : isAhead ? AtlasDesign.Ink.secondary.opacity(0.6) : AtlasDesign.Ink.primary)
                     .padding(.horizontal, 6).padding(.vertical, 1).background { if isToday, !isPicture { Capsule().fill(AtlasDesign.Ink.primary) } }
@@ -50,7 +50,7 @@ struct ActivityMonth: View {
 
     private func legend(_ name: String, _ role: DotRole, _ palette: DotPalette) -> some View {
         HStack(spacing: 6) {
-            DotPicture.Still(picture: .grid(columns: 3, rows: 1, palette: palette) { _, _ in .init(role, lit: 1) }, use: DisplayUse.now(false)).frame(width: 26, height: 9)
+            DotPicture.still(.grid(columns: 3, rows: 1, palette: palette) { _, _ in .init(role, lit: 1) }).frame(width: 26, height: 9)
             Text(name)
         }
         .accessibilityHidden(true)
@@ -88,7 +88,7 @@ struct MonthPoster: View {
         }
         .foregroundStyle(AtlasDesign.Ink.primary)
         .padding(28).frame(width: 390).background { AtlasRoom() }
-        .environment(\.colorScheme, .light)
+        .asPicture()
     }
 }
 

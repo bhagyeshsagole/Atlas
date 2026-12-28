@@ -11,6 +11,7 @@ struct PartPanel: View {
     var isTraining = false
     let run: (PartAction) -> Void
     @Environment(\.dynamicTypeSize) private var type
+    @Environment(ShellSurface.self) private var surface: ShellSurface?
 
     private var parts: [DayPart] { shape.corners.map { DayPart($0.kind) } + [.body] }
     private var corner: DayShape.Corner? { shape.corners.first { DayPart($0.kind) == part } }
@@ -21,9 +22,9 @@ struct PartPanel: View {
             VStack(alignment: .leading, spacing: AtlasDesign.Space.related) {
                 switcher
                 content(main: actions.first { $0.isMain })
-                chips(actions.filter { !$0.isMain })
+                more(actions.filter { !$0.isMain })
             }
-            .padding(-4)
+            .padding(.horizontal, -6).padding(.vertical, -4)
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("day.panel")
@@ -36,10 +37,15 @@ struct PartPanel: View {
                     HapticPlayer.shared.play(.tick)
                     withAnimation(.smooth(duration: 0.22)) { part = item }
                 } label: {
-                    PartBadge(role: item.role, symbol: item.symbol, size: 34)
-                        .frame(maxWidth: .infinity, minHeight: 46)
-                        .background { if part == item { Capsule().fill(Color.white.opacity(0.75)) } }
-                        .contentShape(Rectangle())
+                    VStack(spacing: 4) {
+                        PartBadge(role: item.role, symbol: item.symbol, size: 38)
+                        // The largest text has no room for six names. The line below names the part that is open.
+                        if !type.isAccessibilitySize { Text(item.shortTitle).font(.caption.weight(part == item ? .semibold : .regular)).lineLimit(1).minimumScaleFactor(0.75) }
+                    }
+                    .padding(.vertical, 7)
+                    .frame(maxWidth: .infinity, minHeight: 46)
+                    .background { if part == item { RoundedRectangle(cornerRadius: 18, style: .continuous).fill(AtlasDesign.Paper.white(0.8)) } }
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(PressStyle())
                 .accessibilityLabel(item.title)
@@ -98,7 +104,7 @@ struct PartPanel: View {
             if minutes >= 1 {
                 Text(Words.minutes(Int(minutes.rounded()))).font(AtlasDesign.TypeStyle.support).foregroundStyle(AtlasDesign.Ink.secondary)
             } else if isToday, names.isEmpty, corner.target == 0 {
-                Text("Your week is on schedule without a session today.").font(AtlasDesign.TypeStyle.support).foregroundStyle(AtlasDesign.Ink.secondary)
+                Text("Your week is on schedule without a session today.").font(AtlasDesign.TypeStyle.support).foregroundStyle(AtlasDesign.Ink.secondary).fixedSize(horizontal: false, vertical: true)
             }
         }
     }
@@ -137,18 +143,20 @@ struct PartPanel: View {
         }
     }
 
-    @ViewBuilder private func chips(_ actions: [PartAction]) -> some View {
-        ScrollView(.horizontal) {
-            HStack(spacing: 8) {
+    /// Everything else that can be added here. A small screen scrolls through it.
+    @ViewBuilder private func more(_ actions: [PartAction]) -> some View {
+        ScrollView {
+            ActionGrid {
                 ForEach(actions) { action in
-                    Button { run(action) } label: { Label(action.title, systemImage: action.symbol) }
-                        .buttonStyle(ChipStyle())
-                        .accessibilityIdentifier("day.action.\(action.title)")
+                    ActionTile(action.title, symbol: action.symbol) { run(action) }.accessibilityIdentifier("day.action.\(action.title)")
                 }
             }
-            .padding(.horizontal, AtlasDesign.Space.gutter - 4)
         }
+        .scrollBounceBehavior(.basedOnSize)
         .scrollIndicators(.hidden)
-        .padding(.horizontal, -(AtlasDesign.Space.gutter - 4))
+        .frame(maxHeight: tallest)
+        .fixedSize(horizontal: false, vertical: true)
     }
+
+    private var tallest: CGFloat { (surface?.height).flatMap { $0 > 0 ? $0 * (type.isAccessibilitySize ? 0.24 : 0.28) : nil } ?? 240 }
 }

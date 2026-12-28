@@ -6,7 +6,7 @@ struct PersonBadge: View {
     var size: CGFloat = 40
     var body: some View {
         Text(initial).font(.headline).frame(width: size, height: size).foregroundStyle(AtlasDesign.Ink.primary)
-            .background(.white.opacity(0.55), in: .circle).accessibilityHidden(true)
+            .background(AtlasDesign.Paper.white(0.55), in: .circle).accessibilityHidden(true)
     }
 }
 

@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// One pinned group of workouts on Today.
+/// One pinned group of routines on Today. A tap on a box starts it.
 struct HomeTemplateGroupSection: View {
     let group: TemplateGroup
     let templates: [WorkoutTemplate]
@@ -8,18 +8,23 @@ struct HomeTemplateGroupSection: View {
     let onRemove: () -> Void
     let onStart: (WorkoutTemplate) -> Void
     let onEdit: (WorkoutTemplate) -> Void
+    @Environment(\.dynamicTypeSize) private var type
 
     var body: some View {
         AtlasSection(group.name) {
             if templates.isEmpty {
                 Button(action: onChange) { AtlasRow("Choose workouts for this group", opens: true) }.buttonStyle(PressStyle())
             } else {
-                VStack(spacing: 0) {
+                SquareGrid(columns: type.isAccessibilitySize ? 1 : 2, tall: type.isAccessibilitySize ? 0 : 0.6) {
                     ForEach(templates) { template in
-                        HStack(spacing: 0) {
-                            Button { onStart(template) } label: { AtlasRow(template.name, detail: "Start") { PartBadge(role: .training, symbol: WorkoutLook.symbol(template.workout_type)) } }
-                                .buttonStyle(PressStyle()).accessibilityLabel("Start \(template.name)")
-                            Button("Edit \(template.name)", systemImage: "pencil") { onEdit(template) }.labelStyle(TapIcon()).buttonStyle(PressStyle())
+                        Button { onStart(template) } label: {
+                            SquareBox(template.name, symbol: WorkoutLook.symbol(template.workout_type), role: .training) {
+                                Label("Start", systemImage: "play.fill").font(.subheadline.weight(.semibold)).frame(maxHeight: .infinity, alignment: .bottomLeading)
+                            }
+                        }
+                        .buttonStyle(PressStyle()).accessibilityLabel("Start \(template.name)")
+                        .overlay(alignment: .bottomTrailing) {
+                            Button("Edit \(template.name)", systemImage: "pencil") { onEdit(template) }.labelStyle(TapIcon()).buttonStyle(PressStyle()).padding(4)
                         }
                     }
                 }

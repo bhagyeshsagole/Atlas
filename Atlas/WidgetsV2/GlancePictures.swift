@@ -85,7 +85,7 @@ extension AthleteGlance.Day {
     var sentence: String {
         let done = corners.filter(\.isDone).count
         if isComplete { return "Your day is complete." }
-        return done == 0 ? "No corner is done yet." : "\(done) of \(corners.count) corners done."
+        return done == 0 ? "Nothing is done yet." : "\(done) of \(corners.count) parts done."
     }
 }
 

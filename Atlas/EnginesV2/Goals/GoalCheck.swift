@@ -23,6 +23,7 @@ struct GoalDraft: Equatable, Sendable {
     /// Nil when Atlas doesn't plan it.
     var goal: Goal?
     var plan: GoalPlan?
+    var outline: GoalOutline?
     /// Energy a day for a weight goal. Nil until Atlas knows how much the person uses.
     var energy: StepPicture.Energy?
 }
@@ -133,6 +134,7 @@ extension GoalFacts {
         var draft = answer(found.check)
         draft.goal = goal
         draft.plan = goal.plan(self)
+        draft.outline = draft.plan.map { outline(of: goal, $0) }
         if kind == .weight, let expenditure, let kcal = kcal(for: goal, from: start, over: Double(goal.length) - 0.5) { draft.energy = .init(burned: Int(expenditure.kcal), target: kcal) }
         return draft
     }
@@ -148,8 +150,10 @@ extension GoalFacts {
         return (one.start - one.target) / one.start / (Double(one.length) - 0.5) > Self.lossUsual * 1.02
     }
 
-    /// Today while there is still enough of it.
+    /// Two or three sessions fit anywhere into seven days, so a run or a lift begins at once and a session from this morning counts.
+    /// A night and a day of eating need the day itself, while there is still enough of it.
     private func firstDay(_ kind: GoalPlan.Kind, _ rhythm: Goal.Rhythm?) -> DayStamp {
+        guard kind.isDaily else { return today }
         let minute = Int(minutes(now)), latest = kind == .sleep ? (rhythm?.bed ?? 1_380) - 60 : 1_080
         return minute < latest ? today : day(today, 1)
     }

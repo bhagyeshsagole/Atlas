@@ -1,10 +1,10 @@
 import SwiftUI
 
-/// What the chat opens with: the day so far, everything that can be logged with a tap, and questions that Atlas has data for.
+/// What the chat opens with: the day so far, everything that can be logged with a tap, the ways into a session, and questions that Atlas has data for.
 struct ChatHome: View {
     let stores: AthleteStores
     let isFull: Bool
-    let pick: (LogKind) -> Void
+    let pick: (ChatCommand) -> Void
     let addPhoto: (PhotoSource) -> Void
     let open: (DayForm) -> Void
     let `continue`: (AskThread) -> Void
@@ -21,15 +21,15 @@ struct ChatHome: View {
         VStack(alignment: .leading, spacing: AtlasDesign.Space.section) {
             head
             LogTiles(pick: pick, addPhoto: addPhoto, more: { open(.write) })
+            train
             again
             if !questions.isEmpty {
-                AtlasSection("Or ask") {
-                    VStack(spacing: 0) { ForEach(isFull ? questions : Array(questions.prefix(3)), id: \.self) { question in Button { ask.ask(question) } label: { AtlasRow(question) }.buttonStyle(PressStyle()) } }
+                AtlasSection("Ask about your own numbers") {
+                    boxes(tall: 0.62) { ForEach(isFull ? questions : Array(questions.prefix(2)), id: \.self) { question in Button { ask.ask(question) } label: { QuestionBox(question: question) }.buttonStyle(PressStyle()) } }
                 }
             }
-            if isFull { more } else if let last = ask.past.threads.first {
-                Button { `continue`(last) } label: { AtlasRow("Go on with the last conversation", detail: last.title.isEmpty ? "A photo" : last.title, opens: true) }.buttonStyle(PressStyle()).accessibilityIdentifier("ask.continue")
-            }
+            earlier
+            if isFull { choices }
         }
         .task(id: stores.history.revision) { questions = ask.suggestions }
         .task(id: stores.fuel.meals.count) { meals = ask.usualMeals(3) }
@@ -64,15 +64,38 @@ struct ChatHome: View {
         }
     }
 
-    @ViewBuilder private var more: some View {
+    /// The two ways into a session that isn't written yet.
+    private var train: some View {
+        AtlasSection("Train") {
+            boxes(tall: 0.62) {
+                ForEach([ChatCommand.routine, .session]) { command in
+                    Button { pick(command) } label: {
+                        SquareBox(command.title, symbol: command.symbol, role: command.role) { Text(command.detail).font(.footnote).foregroundStyle(AtlasDesign.Ink.secondary) }
+                    }
+                    .buttonStyle(PressStyle()).accessibilityIdentifier("ask.train.\(command.rawValue)")
+                }
+            }
+        }
+    }
+
+    private func boxes(tall: Double, @ViewBuilder _ content: () -> some View) -> some View { SquareGrid(columns: type.isAccessibilitySize ? 1 : 2, tall: tall) { content() } }
+
+    @ViewBuilder private var earlier: some View {
         let threads = ask.past.threads
         if !threads.isEmpty {
-            AtlasSection("Earlier conversations") {
-                VStack(spacing: 0) { ForEach(threads.prefix(3)) { thread in Button { `continue`(thread) } label: { AtlasRow(thread.title.isEmpty ? "A photo" : thread.title, detail: Words.day(thread.changed), opens: true) }.buttonStyle(PressStyle()) } }
-            } more: { Button("All", action: showHistory) }
+            AtlasBox(isFull ? "Earlier conversations" : "Go on where you left off") {
+                RowStack {
+                    ForEach(threads.prefix(isFull ? 3 : 1)) { thread in
+                        Button { `continue`(thread) } label: { ThreadRow(stores: stores, thread: thread) }.buttonStyle(PressStyle()).accessibilityIdentifier(thread.id == threads.first?.id ? "ask.continue" : "")
+                    }
+                }
+            } more: { if isFull { Button("All", action: showHistory) } }
         }
+    }
+
+    private var choices: some View {
         VStack(alignment: .leading, spacing: AtlasDesign.Space.related) {
-            Button(action: showChoices) { AtlasRow("What Atlas may send", value: sends, opens: true) }.buttonStyle(PressStyle()).accessibilityIdentifier("ask.choices")
+            AtlasPanel { RowStack { Button(action: showChoices) { AtlasRow("What Atlas may send", value: sends, opens: true) }.buttonStyle(PressStyle()).accessibilityIdentifier("ask.choices") }.padding(.vertical, -AtlasDesign.Space.tight) }
             Text("Answers come from Claude, an AI service made by Anthropic. They can be wrong, so check what matters to you.").font(.footnote).foregroundStyle(AtlasDesign.Ink.secondary)
         }
     }
@@ -83,9 +106,57 @@ struct ChatHome: View {
     }
 }
 
+/// A question that the log can answer, with the sign of what it is about.
+private struct QuestionBox: View {
+    let question: String
+    @Environment(\.accessibilityReduceTransparency) private var isOpaque
+
+    var body: some View {
+        let topic = AskMetric(in: question), shape = RoundedRectangle(cornerRadius: 26, style: .continuous)
+        VStack(alignment: .leading, spacing: AtlasDesign.Space.tight) {
+            PartBadge(role: topic?.role ?? (question.contains("goal") ? .goalStep : .training), symbol: topic?.symbol ?? (question.contains("goal") ? "flag" : "dumbbell"), size: 28)
+            Text(question).font(.subheadline.weight(.medium)).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(AtlasDesign.Space.inset).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .foregroundStyle(AtlasDesign.Ink.primary)
+        .background(isOpaque ? AtlasDesign.Paper.solid : AtlasDesign.Paper.sheet(0.45), in: shape).overlay { shape.strokeBorder(isOpaque ? AtlasDesign.Ink.rule : AtlasDesign.Paper.white(0.7)) }
+        .contentShape(shape)
+    }
+}
+
+/// An earlier conversation: what it was about, when, and how it ended.
+struct ThreadRow: View {
+    let stores: AthleteStores
+    let thread: AskThread
+    /// Under a heading with the day, the time is enough.
+    var isUnderDay = false
+
+    var body: some View {
+        let last = thread.turns.last, sign = sign(last)
+        AtlasRow(thread.title.isEmpty ? "A photo" : thread.title, detail: [isUnderDay ? Words.time(thread.changed) : Words.day(thread.changed), last.flatMap(ending)].compactMap(\.self).joined(separator: ": "), opens: true) {
+            PartBadge(role: sign.role, symbol: sign.symbol)
+        }
+        .lineLimit(2)
+    }
+
+    private func sign(_ answer: AskAnswer?) -> (role: DotRole, symbol: String) {
+        if answer?.routine != nil { return (.training, "list.bullet.clipboard") }
+        if let kind = answer?.entries.first?.kind { return (kind.role, kind.symbol) }
+        if let topic = AskMetric(in: thread.title) { return (topic.role, topic.symbol) }
+        return (.goalStep, "text.bubble")
+    }
+
+    private func ending(_ answer: AskAnswer) -> String? {
+        if let routine = answer.routine { return routine.title }
+        if !answer.entries.isEmpty { return answer.entries.map { AskWords.title($0) }.joined(separator: ", ") }
+        let words = answer.pieces.map { piece in switch piece { case .text(let words): words; case .fact(let fact): stores.ask.text(fact); case .day(let day): day.formatted(.dateTime.weekday(.wide)) } }.joined()
+        return words.isEmpty ? nil : words
+    }
+}
+
 /// Everything that can be logged, each with the sign and the color of its part of the day.
 struct LogTiles: View {
-    let pick: (LogKind) -> Void
+    let pick: (ChatCommand) -> Void
     let addPhoto: (PhotoSource) -> Void
     let more: () -> Void
     @Environment(\.dynamicTypeSize) private var type
@@ -102,7 +173,7 @@ struct LogTiles: View {
     }
 
     private func kind(_ kind: LogKind) -> some View {
-        Button { pick(kind) } label: { tile(kind.title, kind.symbol, kind.role) }.accessibilityLabel("Log \(kind.title.lowercased())").accessibilityIdentifier("ask.tile.\(kind.rawValue)")
+        Button { pick(ChatCommand(kind)) } label: { tile(kind.title, kind.symbol, kind.role) }.accessibilityLabel("Log \(kind.title.lowercased())").accessibilityIdentifier("ask.tile.\(kind.rawValue)")
     }
 
     private func tile(_ title: String, _ symbol: String, _ role: DotRole) -> some View {

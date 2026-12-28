@@ -12,7 +12,7 @@ final class AthleteAppearanceTests: XCTestCase {
             XCTAssertTrue(UIColor(color).getRed(&r, green: &g, blue: &b, alpha: &a))
             return (Tone(r, g, b), a)
         }
-        let room = DotPalette(colors: Look.shared.colors).room.shade
+        let room = Look.shared.room.shade
         for surface in [Color.clear, Theme.cardBackground, Theme.cardBackgroundElevated] {
             let sheet = parts(surface), canvas = room.mixed(with: sheet.tone, sheet.alpha)
             for word in [Theme.textPrimary, Theme.textSecondary, Theme.textTertiary] { XCTAssertGreaterThanOrEqual(parts(word).tone.contrast(with: canvas), 4.5) }

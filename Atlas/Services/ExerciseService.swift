@@ -164,7 +164,7 @@ final class ExerciseService {
 
     func templates(in group: TemplateGroup) -> [WorkoutTemplate] {
         let order = templateGroupItems.filter { $0.group_id == group.id }
-        let byId = Dictionary(uniqueKeysWithValues: templates.map { ($0.id, $0) })
+        let byId = Dictionary(templates.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         return order.compactMap { byId[$0.template_id] }
     }
 
@@ -299,7 +299,7 @@ final class ExerciseService {
                 .value
 
             // 4. Build a lookup map, then assemble pairs sorted by display_order
-            let exerciseMap = Dictionary(uniqueKeysWithValues: exerciseRows.map { ($0.id, $0) })
+            let exerciseMap = Dictionary(exerciseRows.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
 
             let pairs: [(templateExercise: TemplateExercise, exercise: Exercise)] = templateExercises
                 .sorted { $0.display_order < $1.display_order }
@@ -408,6 +408,8 @@ final class ExerciseService {
                 .value
 
             if let template = inserted.first {
+                // A reload can bring the new routine before this answer does.
+                templates.removeAll { $0.id == template.id }
                 templates.insert(template, at: 0)
                 return template
             }
@@ -479,7 +481,7 @@ final class ExerciseService {
         }
         let title = parsed.title.trimmed
         let template: WorkoutTemplate = try await supabase.from("workout_templates").upsert(
-            Row(id: id, user_id: userId.atlasId, name: title.isEmpty ? "AI Template" : title,
+            Row(id: id, user_id: userId.atlasId, name: title.isEmpty ? "New routine" : title,
                 workout_type: parsed.workoutType, workout_subtype: parsed.workoutSubtype), onConflict: "id"
         ).select().single().execute().value
         do {
@@ -689,7 +691,7 @@ final class ExerciseService {
                 .execute()
                 .value
 
-            let exerciseMap = Dictionary(uniqueKeysWithValues: exerciseRows.map { ($0.id, $0) })
+            let exerciseMap = Dictionary(exerciseRows.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
 
             // --- 5. Build a synthetic WorkoutTemplate + TemplateExercise list ---
             let syntheticTemplate = WorkoutTemplate(

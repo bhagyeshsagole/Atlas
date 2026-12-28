@@ -20,7 +20,7 @@ extension PartAction {
         case .journal: .feature(.journal)
         case .logWeight: .feature(.logWeight)
         case .measurements, .chooseSleepDevice: .feature(.recovery)
-        case .logWorkout, .templates, .describeMeal, .meals, .setFoodTarget, .logNight, .bedtime, .tickOffStep, .startGoal, .feeling, .sickOrInjured, .typeOrDictate: nil
+        case .emptySession, .planSession, .logWorkout, .templates, .describeMeal, .meals, .setFoodTarget, .logNight, .bedtime, .tickOffStep, .startGoal, .feeling, .sickOrInjured, .typeOrDictate: nil
         }
     }
 }

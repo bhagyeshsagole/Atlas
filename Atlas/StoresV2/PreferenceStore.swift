@@ -12,6 +12,10 @@ final class PreferenceStore {
 
     /// Assigned, never chosen. They change when the person changes their sex under About you.
     var colors: ColorSet { .assigned(to: current.sex) }
+    /// False when Atlas started while the phone was locked. Then the answers below are only the usual ones, and the look of the last start has to stay.
+    var isKnown: Bool { context.records.revision >= 0 && context.records.isOpen }
+    /// What the person picked. Nil while they haven't.
+    var background: Backdrop? { current.background }
     /// False while an answer from another phone can still arrive.
     var asksAboutPerson: Bool { current.sex == nil && context.records.status != .loading }
 

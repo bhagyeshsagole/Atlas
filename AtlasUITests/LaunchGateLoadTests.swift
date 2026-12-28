@@ -36,9 +36,8 @@ final class LaunchGateLoadTests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["day.panel"].firstMatch.waitForExistence(timeout: 4))
         capture("panel")
         let write = app.buttons["day.action.Type or dictate"]
-        // The smaller choices stand in a row that slides sideways. Scrolling the page would put the panel away.
-        let choices = app.scrollViews.containing(.button, identifier: "day.action.Photo").allElementsBoundByIndex.min { $0.frame.height < $1.frame.height }
-        for _ in 0..<5 where !write.isHittable { try XCTUnwrap(choices).swipeLeft() }
+        // Every choice is visible at once, without swiping.
+        XCTAssertTrue(app.buttons["day.action.Photo"].isHittable && write.isHittable)
         write.tap()
         let input = app.textFields["quick.text"].firstMatch
         XCTAssertTrue(input.waitForExistence(timeout: 4))

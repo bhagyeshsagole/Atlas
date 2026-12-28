@@ -87,7 +87,7 @@ struct TrainingGlanceView: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text(headline).font(.headline).widgetAccentable()
                 if let loadLabel { Text(loadLabel).font(.caption) }
-                if let day = current?.day { Text("\(day.corners.filter(\.isDone).count) of \(day.corners.count) corners").font(.caption).foregroundStyle(.secondary) }
+                if let day = current?.day { Text("\(day.corners.filter(\.isDone).count) of \(day.corners.count) done").font(.caption).foregroundStyle(.secondary) }
             }
             Spacer(minLength: 0)
         }

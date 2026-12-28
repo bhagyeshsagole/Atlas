@@ -94,6 +94,8 @@ struct AthleteGlance: Codable, Equatable, Sendable {
     var actions: [URL] = []
     /// The name of the person's `ColorSet`.
     var colors: String?
+    /// The name of the `Backdrop` they picked. Nil while they haven't, and in data of an earlier version.
+    var background: String?
 
     /// A day later the numbers describe yesterday.
     func isCurrent(at now: Date, calendar: Calendar = .current) -> Bool { calendar.isDate(asOf, inSameDayAs: now) }

@@ -90,7 +90,7 @@ private struct SmallDay: View {
                 if isAhead {
                     Color.clear.aspectRatio(1.05, contentMode: .fit)
                 } else {
-                    DotPicture.Still(picture: shape.map { .small($0, palette: palette) } ?? .smallEmpty(palette: palette), use: DisplayUse.now(false)).aspectRatio(1.05, contentMode: .fit)
+                    DotPicture.still(shape.map { .small($0, palette: palette) } ?? .smallEmpty(palette: palette)).aspectRatio(1.05, contentMode: .fit)
                 }
                 Text("\(calendar.component(.day, from: day))").font(.caption.weight(isToday ? .semibold : .regular).monospacedDigit())
                     .foregroundStyle(isToday ? AtlasDesign.Ink.onPrimary : isAhead ? AtlasDesign.Ink.secondary.opacity(0.6) : AtlasDesign.Ink.primary)

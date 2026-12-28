@@ -35,9 +35,9 @@
 	<key>SUPABASE_URL</key>
 	<string>$(SUPABASE_URL)</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Atlas uses the microphone to turn spoken meal descriptions into editable text.</string>
+	<string>Atlas uses the microphone to write down what you say about meals, sets and workouts. You can edit the text.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
-	<string>Atlas uses speech recognition to transcribe meal descriptions before nutrition estimation.</string>
+	<string>Atlas uses speech recognition to turn what you say about meals, sets and workouts into text.</string>
 	<key>NSHealthUpdateUsageDescription</key>
 	<string>Atlas saves meals and nutrition totals to Apple Health so your food log stays in sync.</string>
 	<key>NSSupportsLiveActivities</key>
@@ -61,7 +61,7 @@
 	<key>UILaunchScreen</key>
 	<dict>
 		<key>UIColorName</key>
-		<string>LaunchBackground</string>
+		<string>LaunchWhite</string>
 		<key>UIImageName</key>
 		<string>LaunchLogo</string>
 	</dict>

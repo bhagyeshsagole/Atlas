@@ -155,7 +155,7 @@ struct StudioSurface: View {
             Text(text).font(.system(size: width * 0.066, weight: .bold, design: .serif))
                 .multilineTextAlignment(.center).frame(maxWidth: width * 0.68)
         case .atlasRing:
-            AtlasRing(diameter: width * 0.17).environment(\.colorScheme, layer.style == "ink" ? .light : .dark)
+            AtlasRing(diameter: width * 0.17, color: Tone.ink.color).environment(\.colorScheme, layer.style == "ink" ? .light : .dark)
         case .gearCard: Image(systemName: "shoe.2").font(.system(size: width * 0.1))
         case .pyramid:
             let highest = CGFloat(art.grades.map(\.1).max() ?? 1)

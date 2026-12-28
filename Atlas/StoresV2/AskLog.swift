@@ -7,6 +7,8 @@ struct AskMessage: Equatable, Sendable {
     var kind: LogKind?
     /// A small JPEG.
     var photo: Data?
+    /// They want a session planned.
+    var isRoutine = false
 }
 
 /// One request that turns a message into entries. It names no tool set, so the server only passes it on.
@@ -67,13 +69,18 @@ extension AskStore {
     func say(_ message: AskMessage) {
         var message = message
         message.text = String(message.text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(2_000))
-        guard !message.text.isEmpty || message.photo != nil, !isWorking else { return }
+        guard !message.text.isEmpty || message.photo != nil || message.isRoutine, !isWorking else { return }
         pending = message
         moveOn()
         if let topic = AskCare(in: message.text) { state = .care(topic); return }
         if message.photo == nil, let entry = quick(message.text, message.kind) { finish(AskAnswer(question: message.text, pieces: [], facts: [], entries: [entry])); return }
+        let current = message.isRoutine || RoutineReading.changes(message.text) ? openRoutine : nil
+        let wantsRoutine = message.photo == nil && message.kind == nil && (message.isRoutine || current != nil || RoutineReading.wants(message.text))
         guard askingAllowed != nil else { state = .needsConsent; return }
-        if message.kind != nil || message.photo != nil || LogKind.isEntry(message.text) {
+        if wantsRoutine {
+            (state, isLogging, isPlanning) = (.working(nil), false, true)
+            running = Task { await plan(message, current: current) }
+        } else if message.kind != nil || message.photo != nil || LogKind.isEntry(message.text) {
             (state, isLogging) = (.working(nil), true)
             running = Task { await log(message) }
         } else {
@@ -95,6 +102,60 @@ extension AskStore {
     private func quick(_ text: String, _ kind: LogKind?) -> AskEntry? {
         LogReading.quick(text, kind: kind, exercises: exercises, unit: stores.strength.unit, miles: miles(), now: context.now(), calendar: context.calendar)
     }
+
+    // MARK: - Planning a session
+
+    /// The session at the end of the conversation, while it can still change.
+    private var openRoutine: RoutinePlan? { turns.last.flatMap { $0.template == nil ? $0.routine : nil } }
+
+    /// Asks for a session, or for a change to the one on the page.
+    func plan(_ message: AskMessage, current: RoutinePlan?) async {
+        (state, isLogging, isPlanning) = (.working(nil), false, true)
+        do {
+            let plan = try await routine(message.text, current: current)
+            guard !Task.isCancelled else { return }
+            var answer = AskAnswer(question: message.text.isEmpty ? "A session for today" : message.text, pieces: [], facts: [])
+            answer.routine = plan
+            if answer.routine == nil { answer.missing = [.noRoutine] }
+            finish(answer)
+        } catch {
+            guard !Task.isCancelled else { return }
+            (state, isPlanning) = (.failed(error as? Failure ?? .unavailable), false)
+        }
+    }
+
+    /// The request itself, for every page that plans a session. Nil when no session came back.
+    func routine(_ text: String, current: RoutinePlan? = nil) async throws -> RoutinePlan? {
+        let strength = stores.strength
+        let context = RoutineReading.Context(exercises: exercises.prefix(25).map(\.name), week: strength.muscles.value ?? [], equipment: strength.gyms.isEmpty ? nil : strength.gym.equipment)
+        let reply = try await read(LogRequest(model: ClaudeModel.coach, system: RoutineReading.instructions, text: RoutineReading.message(String(text.trimmed.prefix(2_000)), current: current, context: context)))
+        return RoutineReading.plan(in: reply)
+    }
+
+    /// Exercises and sets from what someone says between two sets. The phone reads what it can. Nil when it needs the reader, which has to be allowed first.
+    func liftsOnPhone(_ text: String) -> [AskWorkout.Lift]? {
+        let lines = text.replacing(#/\s*(?:[;\n]|,(?!\d)|\.(?:\s|$)|\b(?:and then|then|and)\b)\s*/#.ignoresCase(), with: { _ in "\n" })
+        let parts = lines.split(separator: "\n").map { String($0).trimmed }.filter { !$0.isEmpty }
+        let own = exercises, unit = stores.strength.unit, found = parts.compactMap { LogReading.lift($0, exercises: own, unit: unit) }
+        return found.isEmpty || found.count < parts.count ? nil : found
+    }
+
+    /// The same through the reader.
+    func lifts(_ text: String) async throws -> [AskWorkout.Lift] {
+        let data = AskData(now: context.now(), calendar: context.calendar)
+        let message = LogReading.message(String(text.prefix(2_000)), kind: .workout, exercises: exercises.prefix(40).map(\.name), now: data.now, calendar: data.calendar, mass: stores.strength.unit, miles: miles())
+        guard let reading = LogReading.entries(in: try await read(LogRequest(text: message)), data) else { throw Failure.unavailable }
+        return reading.entries.flatMap { entry -> [AskWorkout.Lift] in
+            guard case .workout(let workout) = entry.what else { return [] }
+            return matched(workout).lifts
+        }
+    }
+
+    /// Changes the session of an answer, for example one set more.
+    func change(_ plan: RoutinePlan, in id: UUID) { edit { if $0.id == id { $0.routine = plan } } }
+
+    /// Notes that the session was saved as a routine.
+    func markSaved(_ template: UUID, in id: UUID) { edit { if $0.id == id { $0.template = template } } }
 
     /// Asks for entries and checks what comes back.
     func log(_ message: AskMessage) async {
@@ -241,7 +302,7 @@ extension AskStore {
 }
 
 private extension AskAnswer {
-    var isBlank: Bool { entries.isEmpty && pieces.isEmpty && facts.isEmpty && missing.isEmpty }
+    var isBlank: Bool { entries.isEmpty && pieces.isEmpty && facts.isEmpty && missing.isEmpty && routine == nil }
 }
 
 extension AskEntry {

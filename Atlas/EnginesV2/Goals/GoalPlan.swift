@@ -97,6 +97,10 @@ struct GoalStep: Codable, Equatable, Identifiable, Sendable {
         /// The session of a week with a mark. Only an effort like this lets the body answer.
         case test
         case rest
+        /// Another exercise worked the same muscle today, so this lift waits.
+        case muscleRest(String)
+
+        var isRest: Bool { switch self { case .rest, .muscleRest: true; default: false } }
     }
 
     /// The goal and the day, so ticking it off twice counts once.
@@ -112,6 +116,8 @@ struct GoalStep: Codable, Equatable, Identifiable, Sendable {
     var isDone = false
     /// Fewer than four weigh-ins this week and none today. A second, small line under the step.
     var asksForWeight = false
+    /// The day of the next run or lift of this week, for a day that has none or is done.
+    var next: Date?
 }
 
 /// What the dots of a step show. Every value is real or missing.

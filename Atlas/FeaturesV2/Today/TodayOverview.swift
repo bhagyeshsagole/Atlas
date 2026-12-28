@@ -30,34 +30,20 @@ struct DayLine: View {
     var now = Date()
     var expanded = false
     @State private var selection: DayTimelineStream.Event?
+    @Environment(\.dynamicTypeSize) private var type
     private var stream: DayTimelineStream { stores.today.timeline(on: now) }
 
     private func title(_ item: DayTimelineStream.Event) -> String {
         let name = item.title.isEmpty ? item.kind.rawValue.athleteTitle : item.title
-        return item.isPlanned ? "Planned \(name.lowercased())" : name
+        return item.isPlanned && item.kind != .bedtime ? "Planned \(name.lowercased())" : name
     }
 
     var body: some View {
         let stream = stream, events = stores.today.disciplines.home(stream.events) { $0.discipline }
-        VStack(alignment: .leading, spacing: AtlasDesign.Space.related) {
-            if !expanded {
-                HStack(alignment: .firstTextBaseline) {
-                    Text("Your day").font(AtlasDesign.TypeStyle.heading).accessibilityAddTraits(.isHeader)
-                    Spacer()
-                    NavigationLink("All entries") { TimelinePage(stores: stores, now: now) }.font(.subheadline).foregroundStyle(AtlasDesign.Ink.link).buttonStyle(WordsStyle(isBesideHeading: true))
-                }
-            }
+        VStack(alignment: .leading, spacing: expanded ? AtlasDesign.Space.related : 2) {
+            if !expanded { heading(selection.map { [$0] } ?? stream.headline(at: now, shown: events)) }
             track(stream, events)
-            // The page has every entry in its list, with the chosen one brought forward there.
-            if expanded, !events.isEmpty { EmptyView() } else if let event = selection ?? stream.next(after: now) ?? events.last(where: { $0.start <= now }), events.contains(event) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text(title(event)).font(.body)
-                    Spacer(minLength: 8)
-                    Text(Words.time(event.start)).font(.body.monospacedDigit()).foregroundStyle(AtlasDesign.Ink.secondary)
-                }
-            } else {
-                Text("Nothing on your day yet.").font(.subheadline).foregroundStyle(AtlasDesign.Ink.secondary)
-            }
+            if expanded, events.isEmpty { Text("Nothing on your day yet.").font(.subheadline).foregroundStyle(AtlasDesign.Ink.secondary) }
             if expanded {
                 VStack(spacing: 0) {
                     ForEach(events) { event in
@@ -68,6 +54,39 @@ struct DayLine: View {
             }
         }
         .onChange(of: selection?.id) { _, id in if id != nil { HapticPlayer.shared.play(.tick) } }
+    }
+
+    /// The name of the bar, the wake time and what comes next, and the way to all entries. A finger on the bar shows its entry instead.
+    private func heading(_ entries: [DayTimelineStream.Event]) -> some View {
+        NavigationLink { TimelinePage(stores: stores, now: now) } label: {
+            let layout = type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
+            layout {
+                Text("Your day").font(AtlasDesign.TypeStyle.heading).layoutPriority(1)
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    ViewThatFits(in: .horizontal) {
+                        if !type.isAccessibilitySize { HStack(alignment: .firstTextBaseline, spacing: 14) { ForEach(entries) { entry($0).fixedSize() } } }
+                        // Two lines take no more height than the row has anyway.
+                        VStack(alignment: type.isAccessibilitySize ? .leading : .trailing, spacing: 0) {
+                            ForEach(entries) { entry($0) }
+                            if entries.isEmpty { Text("Nothing on it yet") }
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: type.isAccessibilitySize ? .leading : .trailing)
+                    Image(systemName: "chevron.forward").font(.footnote.weight(.semibold)).foregroundStyle(AtlasDesign.Ink.secondary.opacity(0.6)).accessibilityHidden(true)
+                }
+                .font(.subheadline).foregroundStyle(AtlasDesign.Ink.secondary)
+            }
+            .frame(minHeight: AtlasDesign.Layout.hit)
+            .foregroundStyle(AtlasDesign.Ink.primary)
+        }
+        .buttonStyle(PressStyle()).accessibilityAddTraits(.isHeader).accessibilityHint("Opens all entries of the day").accessibilityIdentifier("today.day")
+    }
+
+    private func entry(_ event: DayTimelineStream.Event) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Text(title(event)).lineLimit(type.isAccessibilitySize ? 2 : 1)
+            Text(Words.time(event.start)).monospacedDigit().fixedSize()
+        }
     }
 
     private func track(_ timeline: DayTimelineStream, _ marks: [DayTimelineStream.Event]) -> some View {
@@ -84,7 +103,7 @@ struct DayLine: View {
                     }
                 }
             HStack(spacing: 0) {
-                ForEach([0, 6, 12, 18], id: \.self) { hour in
+                ForEach(type.isAccessibilitySize ? [0, 12] : [0, 6, 12, 18], id: \.self) { hour in
                     Text((Calendar.current.date(bySettingHour: hour, minute: 0, second: 0, of: now) ?? now).formatted(.dateTime.hour())).font(.caption).foregroundStyle(AtlasDesign.Ink.secondary)
                         .lineLimit(1).minimumScaleFactor(0.4).padding(.trailing, 6).frame(maxWidth: .infinity, alignment: .leading)
                 }

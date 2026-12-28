@@ -25,6 +25,15 @@ extension AskStore {
     /// The same entries for the same words. A line with "bench" is a workout, a photo and everything else is food.
     private static func previewEntries(for request: LogRequest) throws -> String {
         let text = request.text.components(separatedBy: "They wrote:\n").dropFirst().joined().lowercased()
+        if request.system == RoutineReading.instructions {
+            if text.contains("offline") { throw Failure.offline }
+            if text.contains("shorter") { return #"{"title": "Short push day", "exercises": [{"name": "Bench Press", "muscle": "chest", "sets": 3, "reps": 6, "rest": 120}, {"name": "Overhead Press", "muscle": "shoulders", "sets": 3, "reps": 8, "rest": 90}]}"# }
+            return """
+            {"title": "Push day", "exercises": [{"name": "Medicine Ball Chest Pass", "muscle": "chest", "sets": 3, "reps": 5, "rest": 60}, {"name": "Bench Press", "muscle": "chest", "sets": 4, "reps": 6, "rest": 150},
+            {"name": "Overhead Press", "muscle": "shoulders", "sets": 3, "reps": 8, "rest": 120}, {"name": "Chest Dip", "muscle": "chest", "sets": 3, "reps": 10, "rest": 90},
+            {"name": "Lateral Raise", "muscle": "shoulders", "sets": 3, "reps": 15, "rest": 60}, {"name": "Triceps Pushdown", "muscle": "triceps", "sets": 3, "reps": 12, "rest": 60}]}
+            """
+        }
         let today = request.text.components(separatedBy: ", ").dropFirst().first.map { String($0.prefix(10)) } ?? ""
         if text.contains("offline") { throw Failure.offline }
         if text.contains("limit") { throw Failure.dailyLimit }

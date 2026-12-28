@@ -50,7 +50,7 @@ struct PentagonGrid: Sendable {
                 let part = Int((degrees + wide / 2).truncatingRemainder(dividingBy: 360) / wide)
                 let light = 0.5 - (Double(x) * 0.5 + Double(y) * 0.86) / size / 2, far = (distance - max(core, 0)) / (size - max(core, 0))
                 spots.append(Spot(x: Double(x), y: Double(y), isCore: isCore, part: min(part, Int(slices) - 1), distance: distance,
-                                  shade: isCore ? 0.44 + 0.12 * light : min(max(0.36 + 0.2 * far + 0.3 * light, 0.1), 0.86)))
+                                  shade: isCore ? 0.42 + 0.12 * light : min(max(0.34 + 0.1 * far + 0.24 * light, 0.1), 0.72)))
                 chance.append(Self.scatter(x, y))
             }
         }

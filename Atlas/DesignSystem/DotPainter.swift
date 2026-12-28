@@ -3,15 +3,18 @@ import SwiftUI
 /// Puts dots on a drawing. Widgets and pictures to share use it as well.
 struct DotPainter {
     var use = DisplayUse.color
-    /// Increase Contrast: lit dots get deeper.
+    /// Increase Contrast: lit dots get deeper, or lighter on a dark background.
     var isStrong = false
     /// On black, such as the Dynamic Island.
     var isOnBlack = false
+    /// On a dark background of the app.
+    var isOnDark = false
     private static let radius = 0.43
 
     func draw(_ motion: DotMotion, at now: Date, in context: inout GraphicsContext, size: CGSize) {
         let picture = motion.picture
         guard !picture.dots.isEmpty else { return }
+        let isOnBlack = self.isOnBlack || isOnDark
         let step = min(size.width / picture.width, size.height / picture.height) * motion.scale(at: now)
         let left = (size.width - picture.width * step) / 2, top = (size.height - picture.height * step) / 2
         // All faint dots share one path, because most of them look the same.
@@ -27,6 +30,8 @@ struct DotPainter {
                 let isOn = level.lit > 0.5
                 var tone = use == .gray ? dot.tone.darkened(to: dot.gray) : dot.tone.mixed(with: .ink, 0.2)
                 if isOnBlack { tone = dot.tone.mixed(with: .white, 0.5) }
+                // The same two steps as on a light background, turned around.
+                if isOnDark, use == .gray { tone = Tone.white.darkened(to: 1 - 0.9 * dot.gray) }
                 if isOn {
                     if dot.isBody {
                         lit.append((circle(0.31).strokedPath(StrokeStyle(lineWidth: 0.24 * step)), tone.color, level.dim))
@@ -40,10 +45,10 @@ struct DotPainter {
                 }
                 continue
             }
-            var tone = isStrong ? dot.tone.mixed(with: .ink, 0.3) : dot.tone
+            var tone = isStrong ? dot.tone.mixed(with: isOnBlack ? .white : .ink, 0.3) : dot.tone
             if level.lit < 1 {
                 faint[0.13, default: Path()].addPath(circle(grown))
-                let tint = 0.03 + 0.33 * level.hint
+                let tint = 0.04 + 0.4 * level.hint
                 if level.hint > 0.02 { lit.append((circle(grown), tone.color, tint * level.dim * (1 - level.lit))) }
             }
             if level.lit > 0.01 {
@@ -63,11 +68,12 @@ extension DotPicture {
         let picture: DotPicture
         var use = DisplayUse.color
         var isOnBlack = false
+        var isOnDark = false
         var body: some View {
             Canvas { context, size in
                 var motion = DotMotion()
                 motion.show(picture, at: .distantPast, animated: false)
-                DotPainter(use: use, isOnBlack: isOnBlack).draw(motion, at: .distantFuture, in: &context, size: size)
+                DotPainter(use: use, isOnBlack: isOnBlack, isOnDark: isOnDark).draw(motion, at: .distantFuture, in: &context, size: size)
             }
             .aspectRatio(picture.ratio, contentMode: .fit)
         }

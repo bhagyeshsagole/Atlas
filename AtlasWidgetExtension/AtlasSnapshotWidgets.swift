@@ -158,11 +158,11 @@ struct SnapshotFrame<Content: View>: View {
     @Environment(\.widgetFamily) private var family
 
     var body: some View {
-        GlanceSurface(colors: snapshot?.athlete?.colors) {
+        GlanceSurface(colors: snapshot?.athlete?.colors, background: snapshot?.athlete?.background) {
             Group { if snapshot == nil && needsAccount { GlanceSignedOut() } else { content(family.glance).privacySensitive(needsAccount) } }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
-        .containerBackground(for: .widget) { GlanceRoom(colors: snapshot?.athlete?.colors) }
+        .containerBackground(for: .widget) { GlanceRoom(colors: snapshot?.athlete?.colors, background: snapshot?.athlete?.background) }
     }
 }
 
@@ -173,8 +173,8 @@ struct TemplateQuickStartWidget: Widget {
         StaticConfiguration(kind: kind, provider: AtlasSnapshotProvider()) { entry in
             SnapshotFrame(snapshot: entry.snapshot) { TemplatesGlance(templates: entry.snapshot?.templates ?? [], size: $0) }
         }
-        .configurationDisplayName("Start a template")
-        .description("Start one of the workout templates you used last.")
+        .configurationDisplayName("Start a routine")
+        .description("Start one of the routines you used last.")
         .supportedFamilies([.systemMedium, .systemLarge])
         .contentMarginsDisabled()
     }

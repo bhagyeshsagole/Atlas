@@ -6,18 +6,18 @@ import UIKit
 enum Theme {
     /// The room is a picture, `AtlasRoom`. This is its base tone, for the few places that need one flat color.
     static var background: Color { Look.shared.tokens.base }
-    static let cardBackground = Color.white.opacity(0.34)
-    static let cardBackgroundElevated = Color.white.opacity(0.5)
+    static var cardBackground: Color { AtlasDesign.Paper.sheet(0.34) }
+    static var cardBackgroundElevated: Color { AtlasDesign.Paper.sheet(0.5, dark: 0.16) }
     static let surfaceGlass = Color.clear
-    static let textPrimary = AtlasDesign.Ink.primary
-    static let textSecondary = AtlasDesign.Ink.secondary
-    static let textTertiary = AtlasDesign.Ink.secondary
-    /// Words on a dark button.
-    static let onAccent = Color.white
+    static var textPrimary: Color { AtlasDesign.Ink.primary }
+    static var textSecondary: Color { AtlasDesign.Ink.secondary }
+    static var textTertiary: Color { AtlasDesign.Ink.secondary }
+    /// Words on a main button or on one of the word colors below.
+    static var onAccent: Color { AtlasDesign.Ink.onPrimary }
 
     // Every sport and value takes its color from the person's set. Cool is what they did, warm how the body answered.
     static var accent: Color { DotRole.goalStep.ink }
-    static let accentSecondary = AtlasDesign.Ink.primary
+    static var accentSecondary: Color { AtlasDesign.Ink.primary }
     static var accentRunning: Color { DotRole.goalStep.ink }
     static var accentLifting: Color { DotRole.training.ink }
     static var accentStretching: Color { DotRole.sleep.ink }
@@ -38,9 +38,9 @@ enum Theme {
     static var metricFat: Color { DotRole.sleep.ink }
     static var metricSteps: Color { DotRole.training.ink }
 
-    static let readinessGreen = AtlasDesign.Ink.success
-    static let readinessYellow = Tone(0x6B3F12).color
-    static let readinessRed = AtlasDesign.Ink.warning
+    static var readinessGreen: Color { AtlasDesign.Ink.success }
+    static var readinessYellow: Color { AtlasDesign.Ink.caution }
+    static var readinessRed: Color { AtlasDesign.Ink.warning }
 
     // MARK: - Typography
     enum Font {

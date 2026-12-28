@@ -300,6 +300,7 @@ struct StreakDetailSheet: View {
             .frame(width: 360)
             .padding(24)
             .background(Theme.background)
+            .asPicture()
         )
         renderer.scale = 3
         if let image = renderer.uiImage {

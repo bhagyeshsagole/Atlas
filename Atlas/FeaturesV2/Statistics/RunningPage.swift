@@ -140,7 +140,7 @@ struct RunProgressTrackingScreen: View {
                         let km = RunLog.km(runs)
                         AtlasRow(RunKind.names[kind] ?? kind, detail: [TrendWords.count(runs.count, "run", "runs"), TrendWords.distance(km), runs.first?.km.map { "last \(TrendWords.distance($0))" }].compactMap(\.self).joined(separator: ", "),
                                  value: RunLog.pace(runs).map(TrendWords.pace)) {
-                            DotPicture.Still(picture: .bar(km / most, .training, dots: 10, rows: 2, palette: Look.shared.palette), use: DisplayUse.now(false)).frame(width: 74).accessibilityHidden(true)
+                            DotPicture.still(.bar(km / most, .training, dots: 10, rows: 2, palette: Look.shared.palette)).frame(width: 74).accessibilityHidden(true)
                         }
                     }
                 }

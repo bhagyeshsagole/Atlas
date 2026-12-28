@@ -156,7 +156,7 @@ struct RunPage: View {
                     VStack(spacing: 0) {
                         ForEach(1..<zones.limits.count, id: \.self) { index in
                             AtlasRow("Zone \(index)", value: "\(zones.limits[index - 1]) to \(zones.limits[index])") {
-                                DotPicture.Still(picture: .bar(Double(index) / Double(zones.limits.count - 1), .pulse, dots: 10, rows: 2, palette: Look.shared.palette), use: DisplayUse.now(false)).frame(width: 74).accessibilityHidden(true)
+                                DotPicture.still(.bar(Double(index) / Double(zones.limits.count - 1), .pulse, dots: 10, rows: 2, palette: Look.shared.palette)).frame(width: 74).accessibilityHidden(true)
                             }
                         }
                     }
@@ -239,7 +239,7 @@ private struct RunReadings: View {
                 ForEach(times.keys.sorted(), id: \.self) { key in
                     if let seconds = times[key] {
                         AtlasRow("Zone \(key)", value: Units.clock(seconds)) {
-                            DotPicture.Still(picture: .bar(seconds / most, .pulse, dots: 10, rows: 2, palette: Look.shared.palette), use: DisplayUse.now(false)).frame(width: 74).accessibilityHidden(true)
+                            DotPicture.still(.bar(seconds / most, .pulse, dots: 10, rows: 2, palette: Look.shared.palette)).frame(width: 74).accessibilityHidden(true)
                         }
                     }
                 }
@@ -256,16 +256,16 @@ struct EnduranceLinks: View {
         if stores.sharing.scope.canEdit {
             let sports = stores.today.disciplines
             if sports.shows(.running) || sports.shows(.triathlon) {
-                NavigationLink { RunPage(stores: stores) } label: { AtlasRow("Race times and shoes", detail: "What you could run today, paces and zones", opens: true) }
+                NavigationLink { RunPage(stores: stores) } label: { AtlasRow("Race times and shoes", detail: "What you could run today, paces and zones", opens: true) { PartBadge(role: .training, symbol: "stopwatch", size: 34) } }
             }
             if sports.shows(.swimming) || sports.shows(.triathlon) {
-                NavigationLink { SwimPage(stores: stores) } label: { AtlasRow("Swimming", detail: "Test, zones and open water", opens: true) }
+                NavigationLink { SwimPage(stores: stores) } label: { AtlasRow("Swimming", detail: "Test, zones and open water", opens: true) { PartBadge(role: .training, symbol: "figure.pool.swim", size: 34) } }
             }
             if !stores.endurance.races.isEmpty {
-                NavigationLink { SeasonPage(stores: stores) } label: { AtlasRow("Race season", opens: true) }
+                NavigationLink { SeasonPage(stores: stores) } label: { AtlasRow("Race season", opens: true) { PartBadge(role: .training, symbol: "flag.checkered", size: 34) } }
             }
             if sports.shows(.triathlon) || sports.shows(.cycling) {
-                NavigationLink { BrickPage(stores: stores) } label: { AtlasRow("Brick sessions", detail: "Two sports back to back", opens: true) }
+                NavigationLink { BrickPage(stores: stores) } label: { AtlasRow("Brick sessions", detail: "Two sports back to back", opens: true) { PartBadge(role: .training, symbol: "figure.mixed.cardio", size: 34) } }
             }
         }
     }

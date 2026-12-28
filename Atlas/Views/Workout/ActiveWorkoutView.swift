@@ -16,9 +16,10 @@ struct ActiveWorkoutView: View {
     @State private var finishFailed = false
     @State private var shouldCelebrate = false
     @State private var showDiscardAlert = false
+    @Environment(\.dynamicTypeSize) private var type
 
     private enum Page: Int, Identifiable {
-        case picker, list, set, note, time
+        case picker, list, set, note, time, say, plan
         var id: Self { self }
     }
 
@@ -37,9 +38,7 @@ struct ActiveWorkoutView: View {
         NavigationStack {
             Group {
                 if logger.exercises.isEmpty {
-                    AtlasPage {
-                        EmptyPicture(picture: .lift([], palette: Look.shared.palette), sentence: "Add the first exercise, then log your sets as you go.", action: "Add an exercise") { sheet = .picker }
-                    }
+                    AtlasPage { empty }
                 } else {
                     TabView(selection: $currentIndex) {
                         ForEach(Array(logger.exercises.enumerated()), id: \.element.id) { index, exercise in
@@ -104,6 +103,11 @@ struct ActiveWorkoutView: View {
             .accessibilityLabel("Leave the workout").accessibilityHint("Keeps it running or discards it")
         }
         ToolbarItem(placement: .principal) { SessionClock(logger: logger, position: logger.exercises.count > 1 ? "\(currentIndex + 1) of \(logger.exercises.count)" : nil) }
+        if !logger.exercises.isEmpty {
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu("Add to the session", systemImage: "plus") { additions }.accessibilityIdentifier("session.add")
+            }
+        }
         ToolbarItem(placement: .confirmationAction) {
             Button(finishing ? "Saving" : "Finish") {
                 Haptics.medium()
@@ -111,6 +115,37 @@ struct ActiveWorkoutView: View {
             }
             .accessibilityHint("Saves the workout and shows its summary")
         }
+    }
+
+    @ViewBuilder private var additions: some View {
+        Button("Add exercises", systemImage: "checklist") { sheet = .picker }
+        if canSay {
+            Button("Say or write it", systemImage: "mic") { sheet = .say }
+            Button("Plan more with Atlas", systemImage: "text.bubble") { sheet = .plan }
+        }
+    }
+
+    /// Reading words and planning are for lifting. A stretch or a run has its own pages.
+    private var canSay: Bool { logger.workoutType == "lift" && stores != nil }
+
+    /// A session that started empty: its clock runs, and there are three ways to fill it.
+    private var empty: some View {
+        VStack(alignment: .leading, spacing: AtlasDesign.Space.group) {
+            DotView(picture: .lift([], palette: Look.shared.palette)).frame(maxWidth: .infinity, maxHeight: 120).accessibilityHidden(true)
+            Text("Your session is running. Add what you do, one exercise at a time or all at once.").font(.title2).fixedSize(horizontal: false, vertical: true)
+            SquareGrid(columns: type.isAccessibilitySize || !canSay ? 1 : 2, tall: canSay ? 0.78 : 0.3) {
+                box("Add exercises", "From the library or your own", "checklist", .picker)
+                if canSay {
+                    box("Say it", "Such as “squat 3x8 at \(stores?.strength.unit == .kg ? "60" : "135")”", "mic", .say)
+                    box("Plan with Atlas", "Exercises, sets and reps for the time you have", "text.bubble", .plan)
+                }
+            }
+        }
+    }
+
+    private func box(_ title: String, _ detail: String, _ symbol: String, _ page: Page) -> some View {
+        Button { sheet = page } label: { SquareBox(title, symbol: symbol, role: .training) { Text(detail).font(.footnote).foregroundStyle(AtlasDesign.Ink.secondary) } }
+            .buttonStyle(PressStyle()).accessibilityIdentifier("session.\(page)")
     }
 
     private var controls: some View {
@@ -140,7 +175,7 @@ struct ActiveWorkoutView: View {
     @ViewBuilder private func page(_ page: Page) -> some View {
         switch page {
         case .picker:
-            ExercisePicker(userId: userId, alreadyAddedIds: Set(logger.exercises.map(\.exercise.id)), onSelect: add).presentationBackground { AtlasRoom(isCalm: true) }
+            ExercisePicker(userId: userId, added: Set(logger.exercises.map { ExerciseName.key($0.exercise.name) }), onAdd: add)
         case .list:
             ExerciseListSheet(logger: logger, currentIndex: $currentIndex, userId: userId).presentationDetents([.medium, .large])
         case .set:
@@ -149,14 +184,24 @@ struct ActiveWorkoutView: View {
             if let exercise = currentExercise { NoteInputSheet(loggedEx: exercise, userId: userId, logger: logger).presentationDetents([.medium, .large]) }
         case .time:
             if let stores { NavigationStack { RemainingPlan(stores: stores, logger: logger) } }
+        case .say:
+            if let stores { SaySetsSheet(stores: stores, logger: logger, details: details, added: turn) }
+        case .plan:
+            // The plan goes into this session, because it is the one that runs.
+            if let stores { SessionPlanner(stores: stores) { _ in turn(to: logger.exercises.first { $0.sets.isEmpty }?.id) } }
         }
     }
 
-    private func add(_ exercise: Exercise) {
-        Task {
-            await logger.addExercise(exercise, userId: userId)
-            currentIndex = logger.exercises.count - 1
-        }
+    private func add(_ exercises: [Exercise]) {
+        let first = exercises.first { new in !logger.exercises.contains { $0.exercise.id == new.id } }
+        logger.add(exercises.map { ($0, nil) })
+        turn(to: logger.exercises.first { $0.exercise.id == first?.id }?.id)
+        Task { await logger.prefetchExerciseHistory(userId: userId, exerciseIds: exercises.map(\.id)) }
+    }
+
+    private func turn(to id: UUID?) {
+        guard let index = logger.exercises.firstIndex(where: { $0.id == id }) else { return }
+        withAnimation(.smooth(duration: 0.25)) { currentIndex = index }
     }
 
     private func finish() async {
@@ -165,6 +210,9 @@ struct ActiveWorkoutView: View {
         defer { finishing = false }
         shouldCelebrate = logger.finished == nil
         do {
+            logger.nameFromExercises()
+            // Exercises that were made without a connection have to be on the server before their sets.
+            await stores?.sync.settle()
             let finished = try await logger.finish(for: userId)
             if let stores {
                 let fields = details.wrappedValue
@@ -223,7 +271,7 @@ private struct ExerciseListSheet: View {
         NavigationStack {
             AtlasList {
                 if let failedRemoval {
-                    LoadRetry("Couldn’t remove \(failedRemoval.exercise.name) from the template.") { await removeBoth(failedRemoval) }.listRowSeparator(.hidden)
+                    LoadRetry("Couldn’t remove \(failedRemoval.exercise.name) from the routine.") { await removeBoth(failedRemoval) }.listRowSeparator(.hidden)
                 }
                 ForEach(Array(logger.exercises.enumerated()), id: \.element.id) { index, exercise in
                     let count = exercise.sets.filter(\.hasData).count
@@ -245,22 +293,20 @@ private struct ExerciseListSheet: View {
             .navigationTitle("Exercises").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
-                ToolbarItem(placement: .primaryAction) { Button("Add an exercise", systemImage: "plus") { showExercisePicker = true } }
+                ToolbarItem(placement: .primaryAction) { Button("Add exercises", systemImage: "plus") { showExercisePicker = true } }
             }
             .sheet(isPresented: $showExercisePicker) {
-                ExercisePicker(userId: userId, alreadyAddedIds: Set(logger.exercises.map(\.exercise.id))) { exercise in
-                    Task {
-                        await logger.addExercise(exercise, userId: userId)
-                        currentIndex = logger.exercises.count - 1
-                    }
+                ExercisePicker(userId: userId, added: Set(logger.exercises.map { ExerciseName.key($0.exercise.name) })) { exercises in
+                    logger.add(exercises.map { ($0, nil) })
+                    currentIndex = logger.exercises.count - 1
+                    Task { await logger.prefetchExerciseHistory(userId: userId, exerciseIds: exercises.map(\.id)) }
                 }
-                .presentationBackground { AtlasRoom(isCalm: true) }
             }
             .disabled(removing)
-            .alert("Remove it from the template too?", isPresented: $showTemplateRemoveAlert, presenting: exerciseToDelete) { exercise in
+            .alert("Remove it from the routine too?", isPresented: $showTemplateRemoveAlert, presenting: exerciseToDelete) { exercise in
                 Button("This session only", role: .cancel) { deleteFromSession(exercise) }
-                Button("Session and template", role: .destructive) { Task { await removeBoth(exercise) } }
-            } message: { exercise in Text("\(exercise.exercise.name) is part of the template you started from.") }
+                Button("Session and routine", role: .destructive) { Task { await removeBoth(exercise) } }
+            } message: { exercise in Text("\(exercise.exercise.name) is part of the routine you started from.") }
         }
         .tint(AtlasDesign.Ink.primary)
         .presentationBackground { AtlasRoom(isCalm: true) }

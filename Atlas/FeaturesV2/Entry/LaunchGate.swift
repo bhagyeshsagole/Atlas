@@ -65,6 +65,17 @@ struct LaunchMark: View {
             .accessibilityIdentifier("launch.mark")
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .ignoresSafeArea()
+            .openingGround()
+    }
+}
+
+extension View {
+    /// Atlas opens white with the black ring on every background, the same as the picture iOS shows before the app runs.
+    func openingGround(_ isOpening: Bool = true) -> some View {
+        background { if isOpening { Color.white.ignoresSafeArea() } }
+            .foregroundStyle(isOpening ? .black : AtlasDesign.Ink.primary)
+            // The clock and the battery above it stay black too.
+            .preferredColorScheme(isOpening ? .light : nil)
     }
 }
 
@@ -141,7 +152,7 @@ struct LaunchStatus: View {
                 VStack(spacing: Space.group) {
                     Spacer(minLength: 0)
                     AtlasRing(diameter: min(proxy.size.height * (type.isAccessibilitySize ? 0.14 : 0.22),
-                                            AtlasRing.diameter))
+                                            AtlasRing.diameter), color: checking ? .black : nil)
                     if checking {
                         let layout = type.isAccessibilitySize
                             ? AnyLayout(VStackLayout(spacing: Space.related))
@@ -149,7 +160,7 @@ struct LaunchStatus: View {
                         layout {
                             if !reduceMotion {
                                 ProgressView()
-                                    .tint(AtlasDesign.Ink.primary)
+                                    .tint(.black)
                                     .accessibilityHidden(true)
                             }
                             Text("Checking your account…")
@@ -171,6 +182,7 @@ struct LaunchStatus: View {
             }
             .scrollBounceBehavior(.basedOnSize)
         }
+        .openingGround(checking)
         .atlasRoom()
         .onChange(of: stage, initial: true) { _, _ in
             confirming = false

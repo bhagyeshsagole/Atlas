@@ -97,6 +97,7 @@ struct GlanceBadge: View {
     var body: some View {
         Image(systemName: symbol)
             .font(.system(size: size * 0.4, weight: .medium))
+            .foregroundStyle(style.onArea)
             .offset(y: size * 0.03)
             .frame(width: size, height: size)
             .background { PentagonShape().fill(style.area(role)) }
@@ -163,15 +164,17 @@ struct GlanceDay: View {
             case .full: PentagonShape().fill(style.area(role))
             case .part:
                 PentagonShape().fill(style.empty)
-                PentagonShape().fill(style.area(role)).padding(size * 0.2)
+                // A little larger where the number on it is dark and its surroundings are too.
+                PentagonShape().fill(style.area(role)).padding(size * (style.onArea == style.ink ? 0.2 : 0.13))
             case .out: PentagonShape(inset: 1).stroke(style.words(role), lineWidth: 2)
             case .open: PentagonShape().fill(style.empty)
             case .ahead: PentagonShape().fill(style.empty.opacity(0.5))
             }
             Group {
                 if let symbol { Image(systemName: symbol).font(.system(size: size * 0.4, weight: .medium)) }
-                else if let number { Text("\(number)").font(.system(size: size * 0.4, weight: isToday ? .bold : .regular).monospacedDigit()).foregroundStyle(form == .ahead ? style.soft : style.ink) }
+                else if let number { Text("\(number)").font(.system(size: size * 0.4, weight: isToday ? .bold : .regular).monospacedDigit()) }
             }
+            .foregroundStyle(form == .ahead ? style.soft : form == .full || form == .part ? style.onArea : style.ink)
             .offset(y: size * 0.04)
         }
         .frame(width: size, height: size)

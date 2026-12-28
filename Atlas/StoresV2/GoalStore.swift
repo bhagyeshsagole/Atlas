@@ -47,6 +47,12 @@ final class GoalStore {
 
     var leading: GoalPlan? { plans.first }
 
+    /// Every week of a running goal with its dates, its sessions and what the body should show. Nil until the store behind it has answered.
+    func outline(_ id: UUID) -> GoalOutline? {
+        guard let plan = plans.first(where: { $0.id == id }), let goal = goals.first(where: { $0.id == id }), isReady(plan.kind) else { return nil }
+        return read([plan.kind]).outline(of: goal, plan)
+    }
+
     // MARK: - A new goal
 
     /// Where the body is now, how far the slider goes and a first suggestion.
@@ -259,6 +265,8 @@ final class GoalStore {
     /// Weeks that can't change any more stay as they were, and a goal that is reached ends.
     private func settleWeeks() {
         guard let facts else { return }
+        // Before version 2.0 (48) an evening goal waited for the next day, and a session from that day was lost.
+        for goal in goals where goal.isActive && !goal.kind.isDaily && goal.startedOn > facts.today { change(goal.id) { $0.startedOn = facts.today } }
         for goal in goals where goal.isActive && isReady(goal.kind) {
             // A locked phone gives no nights, and that must not turn into missed weeks.
             if goal.kind == .sleep, recovery.nights.isEmpty, goal.ticks.isEmpty { continue }
@@ -287,8 +295,10 @@ final class GoalStore {
         let log = history.current
         var facts = GoalFacts(now: now, calendar: calendar, nights: Array(nights.values), weighings: fuel.weighings, intake: fuel.state.value ?? [], runs: log.runs, modes: recovery.modes)
         for case .lift(let exercise) in kinds {
+            let muscle = log.movements[exercise]?.primary, week = now.addingTimeInterval(-8 * 86_400)
             facts.lifts[exercise] = .init(points: log.log.points[exercise] ?? [], needsDeload: strength.plateau(exercise)?.suggestsDeload ?? false,
-                                          isBarbell: log.movements[exercise]?.equipment.contains(.barbell) ?? false)
+                                          isBarbell: log.movements[exercise]?.equipment.contains(.barbell) ?? false, muscle: muscle,
+                                          muscleDays: Set(log.sets.lazy.filter { $0.kind.isWorking && $0.date > week && log.movements[$0.exercise]?.primary == muscle }.map { facts.stamp($0.date) }))
         }
         if !facts.lifts.isEmpty { facts.firstLift = log.sets.map(\.date).min().map { DayStamp($0, calendar: calendar) } }
         let choice = preferences.current
@@ -329,7 +339,7 @@ extension GoalFacts {
         }
         // A break and a rest day are part of the plan, so the corner is full.
         let step = plan.todayStep
-        corner[today] = step.map { $0.reason == .rest ? .steps(done: 0, all: 0) : .steps(done: $0.isDone && date(today) == $0.day ? 1 : 0, all: 1) } ?? .steps(done: 0, all: 0)
+        corner[today] = step.map { $0.reason.isRest ? .steps(done: 0, all: 0) : .steps(done: $0.isDone && date(today) == $0.day ? 1 : 0, all: 1) } ?? .steps(done: 0, all: 0)
         return corner
     }
 }

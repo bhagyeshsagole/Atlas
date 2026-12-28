@@ -5,22 +5,32 @@ import WidgetKit
 /// Colors and forms of everything Atlas draws outside the app: widgets, the Lock Screen, Live Activities and the Dynamic Island.
 struct GlanceStyle: Equatable {
     var palette = DotPalette(colors: .oceanCoral)
+    /// The background the person picked, or the usual one.
+    var room = Backdrop.mist.tones
     /// The system replaces every color with one: a tinted or clear Home Screen, or the Lock Screen.
     var isFlat = false
     /// Nothing of ours is behind it: StandBy, the Dynamic Island, a dimmed screen.
     var isOnBlack = false
     /// Grayscale or Differentiate Without Color.
     var needsForm = false
+    /// Words on the system's own glass, without a color of ours. The system turns them light or dark for what is behind.
+    var isPlain = false
 
     var use: DisplayUse { isFlat ? .gray : needsForm ? .formAndColor : .color }
-    var ink: Color { isOnBlack ? .white : Tone.ink.color }
-    var soft: Color { isOnBlack ? .white.opacity(0.72) : Tone(0x273640).color }
-    var rule: Color { ink.opacity(isOnBlack ? 0.24 : 0.16) }
+    /// Words are white: on black, and on a dark background of ours.
+    var isLight: Bool { isOnBlack || room.isDark }
+    var ink: Color { isPlain ? .primary : isLight ? .white : Tone.ink.color }
+    var soft: Color { isPlain ? .primary.opacity(0.78) : isOnBlack ? .white.opacity(0.72) : isLight ? .white.opacity(0.92) : Tone(0x273640).color }
+    var rule: Color { ink.opacity(isLight ? 0.24 : 0.16) }
+    /// Signs and numbers on a colored area. The area is light on every background of ours, so they stay dark there.
+    var onArea: Color { !isPlain && !isOnBlack && room.isDark ? Tone.ink.color : ink }
+    /// A button on the background.
+    var button: Color { .white.opacity(isLight ? 0.2 : 0.5) }
 
     /// For words, icons and thin lines with a meaning.
     func words(_ role: DotRole) -> Color {
-        if isFlat { return ink }
-        return isOnBlack ? palette.tone(role, 0.8).color : palette.text(role).color
+        if isFlat || isPlain { return ink }
+        return isOnBlack ? palette.tone(role, 0.8).color : palette.text(role, on: room).color
     }
 
     /// For an area with words on it. One color takes over in a flat widget, so the area has to let the words through.
@@ -31,7 +41,7 @@ struct GlanceStyle: Equatable {
     }
 
     /// An area where nothing happened yet.
-    var empty: Color { ink.opacity(isOnBlack ? 0.12 : 0.09) }
+    var empty: Color { ink.opacity(isLight ? 0.12 : 0.09) }
 }
 
 extension EnvironmentValues {
@@ -42,6 +52,8 @@ extension EnvironmentValues {
 struct GlanceSurface<Content: View>: View {
     /// The name of the person's `ColorSet`.
     var colors: String?
+    /// The name of the `Backdrop` they picked. Nil while they haven't.
+    var background: String?
     /// The Dynamic Island is black whatever the settings say.
     var isOnBlack = false
     @ViewBuilder let content: Content
@@ -51,7 +63,7 @@ struct GlanceSurface<Content: View>: View {
 
     private var style: GlanceStyle {
         let isFlat = mode != .fullColor
-        return GlanceStyle(palette: DotPalette(colors: colors.flatMap(ColorSet.init) ?? .oceanCoral), isFlat: isFlat, isOnBlack: isFlat || isOnBlack || !hasRoom,
+        return GlanceStyle(palette: DotPalette(colors: colors.flatMap(ColorSet.init) ?? .oceanCoral), room: GlanceRoom.tones(colors, background), isFlat: isFlat, isOnBlack: isFlat || isOnBlack || !hasRoom,
                            needsForm: differentiate || UIAccessibility.isGrayscaleEnabled)
     }
 
@@ -67,8 +79,16 @@ struct GlanceSurface<Content: View>: View {
 /// The background of the app, behind a widget.
 struct GlanceRoom: View {
     var colors: String?
+    var background: String?
+
+    /// An unknown name counts as not picked, so a widget of an older version still shows something.
+    static func tones(_ colors: String?, _ background: String?) -> RoomTones {
+        (background.flatMap(Backdrop.init) ?? .usual(for: colors.flatMap(ColorSet.init) ?? .oceanCoral)).tones
+    }
+
     var body: some View {
-        Image(uiImage: RoomPicture.of(colors.flatMap(ColorSet.init) ?? .oceanCoral, isGray: UIAccessibility.isGrayscaleEnabled))
+        let room = Self.tones(colors, background)
+        Image(uiImage: RoomPicture.of(UIAccessibility.isGrayscaleEnabled ? room.withoutColor : room))
             .resizable()
             .accessibilityHidden(true)
     }
@@ -80,7 +100,7 @@ enum GlanceSize { case small, medium, large, tall }
 struct GlanceDots: View {
     let picture: DotPicture
     @Environment(\.glance) private var style
-    var body: some View { DotPicture.Still(picture: picture, use: style.use, isOnBlack: style.isOnBlack).widgetAccentable() }
+    var body: some View { DotPicture.Still(picture: picture, use: style.use, isOnBlack: style.isOnBlack, isOnDark: !style.isOnBlack && style.room.isDark).widgetAccentable() }
 }
 
 /// The black ring. It turns light where the system's background is dark.

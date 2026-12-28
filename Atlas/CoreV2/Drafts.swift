@@ -118,6 +118,7 @@ struct Drafts {
         ProtectedFileStore.remove(key: HealthKitSyncService.progressKey(for: owner))
         ProtectedFileStore.remove(key: SavedInsights.key(for: owner))
         TemplateDraft.remove(for: owner)
+        RoutineTargets.remove(for: owner)
         PinnedTemplateGroups.remove(for: owner)
         MediaLibraryService.remove(for: owner)
     }

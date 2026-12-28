@@ -115,7 +115,7 @@ private struct GradeRow: View {
     var body: some View {
         HStack(spacing: AtlasDesign.Space.related) {
             Text(row.grade).font(.body.monospacedDigit().weight(isChosen ? .semibold : .regular)).frame(minWidth: 56, alignment: .leading)
-            DotPicture.Still(picture: .wall([(row.sends, row.tries)], most: most, palette: Look.shared.palette), use: DisplayUse.now(false)).frame(maxWidth: .infinity).frame(height: 24)
+            DotPicture.still(.wall([(row.sends, row.tries)], most: most, palette: Look.shared.palette)).frame(maxWidth: .infinity).frame(height: 24)
             Text(row.sends.formatted()).font(.body.monospacedDigit()).foregroundStyle(AtlasDesign.Ink.secondary).frame(minWidth: 28, alignment: .trailing)
         }
         .foregroundStyle(AtlasDesign.Ink.primary).frame(minHeight: 44).contentShape(Rectangle())
@@ -176,7 +176,7 @@ struct HandCheckPage: View {
                         let shown = Array(store.checks.prefix(12).reversed()).map { [$0.skin, $0.fingers, $0.forearms][i] }
                         VStack(alignment: .leading, spacing: 8) {
                             Text(labels[i])
-                            DotPicture.Still(picture: .columns(shown.map { .init($0.map { Double($0) / 5 }, .energy) } + Array(repeating: .init(nil, .energy), count: 12 - shown.count), rows: 5, thick: 2, gap: 1, palette: Look.shared.palette), use: DisplayUse.now(false))
+                            DotPicture.still(.columns(shown.map { .init($0.map { Double($0) / 5 }, .energy) } + Array(repeating: .init(nil, .energy), count: 12 - shown.count), rows: 5, thick: 2, gap: 1, palette: Look.shared.palette))
                                 .frame(maxWidth: .infinity).frame(height: 44).accessibilityLabel("Oldest to newest: " + shown.map { $0.map(String.init) ?? "unrated" }.joined(separator: ", "))
                         }
                     }

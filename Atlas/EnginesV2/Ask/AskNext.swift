@@ -17,6 +17,7 @@ enum AskNext {
     }
 
     static func after(_ answer: AskAnswer) -> [String] {
+        if answer.routine != nil { return answer.template == nil ? ["Make it shorter", "Use only dumbbells", "Add two jumps at the start"] : [] }
         guard answer.entries.isEmpty, let fact = answer.facts.first else { return [] }
         let found: [String]
         switch fact.subject {

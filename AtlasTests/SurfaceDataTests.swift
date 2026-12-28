@@ -57,12 +57,29 @@ struct SurfaceDataTests {
         #expect(try JSONDecoder().decode(WorkoutActivityAttributes.ContentState.self, from: Data(state.utf8)).timer == nil)
     }
 
+    @Test("A widget wears the background that was picked, and the usual one for data without a name or with an unknown one")
+    func widgetBackground() throws {
+        let old = #"{"asOf":0,"actions":[],"muscles":[],"colors":"duskGold"}"#
+        #expect(try JSONDecoder().decode(AthleteGlance.self, from: Data(old.utf8)).background == nil)
+        #expect(GlanceRoom.tones("duskGold", nil) == Backdrop.dusk.tones && GlanceRoom.tones(nil, nil) == Backdrop.mist.tones)
+        #expect(GlanceRoom.tones("duskGold", "rust") == Backdrop.rust.tones && GlanceRoom.tones("oceanCoral", "plaid") == Backdrop.mist.tones)
+
+        var style = GlanceStyle(room: Backdrop.obsidian.tones)
+        #expect(style.ink == .white && style.onArea == Tone.ink.color && style.words(.energy) == style.palette.text(.energy, on: Backdrop.obsidian.tones).color)
+        // What the system draws on black, or in one color, doesn't change with the background.
+        style.isOnBlack = true
+        #expect(style.ink == .white && style.onArea == .white)
+        #expect(GlanceStyle(room: Backdrop.sakura.tones).ink == Tone.ink.color)
+        let live = GlanceStyle(room: Backdrop.obsidian.tones, isPlain: true)
+        #expect(live.ink == .primary && live.onArea == .primary)
+    }
+
     @Test("A widget says what it knows about this day, and nothing about it after midnight")
     func widgetWords() throws {
         let now = Date(timeIntervalSince1970: 1_797_000_000), next = now.addingTimeInterval(86_400)
         let day = AthleteGlance.Day(corners: [.init(name: "sleep", share: 0.9, isDone: true, isOver: false), .init(name: "energy", share: 1, isDone: false, isOver: true), .init(name: "protein", share: nil, isDone: false, isOver: false)], signs: [], isComplete: false)
         #expect(day.spoken == "Sleep done, Energy above the target, Protein not logged yet")
-        #expect(day.sentence == "1 of 3 corners done.")
+        #expect(day.sentence == "1 of 3 parts done.")
         var snapshot = WidgetSnapshot(generatedAt: now, weeklyStreak: 4, last7Days: [], monthDays: [], templates: [], nutrition7d: [], nutrition30d: [])
         #expect(snapshot.streak(at: next) == 4)
         snapshot.athlete = AthleteGlance(asOf: now, day: day, streakWeeks: 6)

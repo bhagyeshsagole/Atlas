@@ -47,7 +47,7 @@ struct AfterWorkoutSheet: View {
                     ForEach(1...10, id: \.self) { value in
                         Button { answer { $0.effort = value } } label: {
                             VStack(spacing: 8) {
-                                DotPicture.Still(picture: .columns([.init(Double(value) / 10, .training)], rows: 10, thick: 2, palette: Look.shared.palette), use: DisplayUse.now(false)).frame(height: 130)
+                                DotPicture.still(.columns([.init(Double(value) / 10, .training)], rows: 10, thick: 2, palette: Look.shared.palette)).frame(height: 130)
                                 Text("\(value)").font(.body.monospacedDigit())
                             }
                             .frame(maxWidth: .infinity)

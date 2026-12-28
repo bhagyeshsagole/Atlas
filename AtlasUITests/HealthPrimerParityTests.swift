@@ -50,6 +50,15 @@ enum LocalEntry {
             reveal(skip, in: app)
             skip.tap()
         }
+        passBackground(app)
+    }
+
+    /// The page with the backgrounds follows. Its buttons stay in view at every text size.
+    static func passBackground(_ app: XCUIApplication) {
+        let skip = app.buttons["background.skip"]
+        XCTAssertTrue(skip.waitForExistence(timeout: 6))
+        XCTAssertTrue(app.buttons["background.continue"].isHittable && skip.isHittable)
+        skip.tap()
     }
 
     /// A phone that had an earlier version sees what changed, once.

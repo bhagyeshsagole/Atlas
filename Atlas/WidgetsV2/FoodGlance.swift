@@ -100,7 +100,7 @@ struct FoodGlance: View {
                 .font(.subheadline.weight(.medium))
                 .padding(.horizontal, 13)
                 .frame(minHeight: 34)
-                .background(style.isOnBlack ? Color.white.opacity(0.2) : .white.opacity(0.5), in: .capsule)
+                .background(style.button, in: .capsule)
         }
     }
 }

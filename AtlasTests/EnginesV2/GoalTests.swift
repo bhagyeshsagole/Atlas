@@ -443,3 +443,85 @@ private func start(_ life: Life, _ kind: GoalPlan.Kind, _ target: Double, others
         #expect(start(life, .weight, 87, others: [lift, sleep, Goal(id: UUID(), kind: .run(meters: 5_000), startedOn: slow.startedOn, start: 1_600, target: 1_500, length: 8)]).check == .refused(.tooManyGoals))
     }
 }
+
+/// What a plan says about itself before and while it runs.
+@Suite struct GoalOutlineTests {
+    /// Three bench sessions behind them and the last one this morning.
+    private var strong: Life {
+        var life = Life()
+        for back in [14, 7] { life.press(on: life.first.days(-back), kg: 80, reps: 5, best: 92.5) }
+        life.points.append(StrengthPoint(id: UUID(), date: life.first.addingTimeInterval(9 * 3_600), topKg: 80, topReps: 5, oneRepMax: 92.5, volume: 400, confidence: .high))
+        return life
+    }
+
+    private func evening(_ life: Life) -> GoalFacts { life.facts(life.first.addingTimeInterval(20 * 3_600)) }
+
+    @Test func `A lift goal made in the evening starts today and counts the session from the morning`() throws {
+        let life = strong, facts = evening(life), draft = facts.draft(.lift(exercise: life.bench), target: 100), goal = try #require(draft.goal)
+        #expect(goal.startedOn == DayStamp(life.first, calendar: chicago))
+        let plan = try #require(draft.plan), week = try #require(plan.current)
+        #expect(week.number == 1 && week.done == 1 && week.toGo == 1)
+        #expect(plan.todayStep?.isDone == true && plan.todayStep?.next == life.first.days(3))
+        // A night needs its evening, so sleep still waits when it is late.
+        var tired = Life.tired
+        tired.points = life.points
+        #expect(tired.facts(life.first.addingTimeInterval(23.5 * 3_600)).draft(.sleep, target: 7.5).goal?.startedOn == DayStamp(life.first.days(1), calendar: chicago))
+    }
+
+    @Test func `A lift waits a day when something else worked its muscle`() throws {
+        var life = strong
+        life.points.removeLast()
+        life.press(on: life.first.days(-3), kg: 80, reps: 5, best: 92.5)
+        var facts = evening(life)
+        let goal = try #require(facts.draft(.lift(exercise: life.bench), target: 100).goal)
+        #expect(goal.plan(facts).todayStep?.reason == .workingWeight)
+        facts.lifts[life.bench]?.muscle = "chest"
+        let today = facts.today
+        facts.lifts[life.bench]?.muscleDays = [today]
+        let step = try #require(goal.plan(facts).todayStep)
+        #expect(step.reason == .muscleRest("chest") && step.reason.isRest && step.canTickOff && !step.isDone)
+        #expect(step.next == life.first.days(1))
+        // Someone who meant it as their session ticks it off, and the week counts it.
+        var ticked = goal
+        ticked.ticks = [today]
+        #expect(ticked.plan(facts).current?.done == 1 && ticked.plan(facts).todayStep?.isDone == true)
+    }
+
+    @Test func `The outline has every week with its dates, its sessions and what the body should show`() throws {
+        let life = strong, facts = evening(life), draft = facts.draft(.lift(exercise: life.bench), target: 100), plan = try #require(draft.plan), outline = try #require(draft.outline)
+        #expect(outline.weeks.count == plan.weeks.count && outline.from == life.first)
+        #expect(outline.to == life.first.days(plan.weeks.count * 7 - 1))
+        for (one, next) in zip(outline.weeks, outline.weeks.dropFirst()) { #expect(next.from == one.to.days(1) && next.expected >= one.expected) }
+        #expect(outline.weeks.filter(\.isMark).map(\.number) == plan.weeks.filter { $0.mark != nil }.map(\.number))
+        #expect(outline.weeks.last?.expected == 100 && outline.nextMark?.number == 4)
+        let first = try #require(outline.current)
+        #expect(first.sessions.map(\.isDone) == [true, false] && first.sessions.compactMap(\.day) == [life.first, life.first.days(3)])
+        #expect(outline.weeks.dropFirst().allSatisfy { $0.sessions.count == 2 && $0.sessions.allSatisfy { $0.day == nil && !$0.isDone } })
+        // The heavy session gets heavier over the three weeks before a test.
+        func heavy(_ week: GoalOutline.Week) -> Double { if case .sets(let sets) = week.sessions[0].picture { sets.last?.kg ?? 0 } else { 0 } }
+        #expect(heavy(outline.weeks[0]) < heavy(outline.weeks[1]) && heavy(outline.weeks[1]) < heavy(outline.weeks[2]) && heavy(outline.weeks[2]) < heavy(outline.weeks[3]))
+        #expect(outline.weeks[3].sessions.first?.reason == .test)
+    }
+
+    @Test func `A repeated week moves every date after it`() throws {
+        var life = strong
+        let goal = try #require(evening(life).draft(.lift(exercise: life.bench), target: 100).goal)
+        // One session in the first week, two in the second.
+        life.press(on: life.first.days(8), kg: 80, reps: 5, best: 93)
+        life.press(on: life.first.days(11), kg: 80, reps: 5, best: 93)
+        let facts = life.facts(life.first.days(15).addingTimeInterval(12 * 3_600)), plan = goal.plan(facts), outline = facts.outline(of: goal, plan)
+        #expect(plan.weeks[0].result == .missed && plan.weeks.count == goal.length + 1)
+        #expect(outline.weeks[0].sessions.isEmpty && outline.current?.number == 3)
+        #expect(outline.to == life.first.days(plan.weeks.count * 7 - 1) && outline.weeks.last?.expected == 100)
+    }
+
+    @Test func `Long runs of later weeks grow with the plan`() throws {
+        var life = Life()
+        for back in [20, 14, 9, 4] { life.runs.append(RunRecord(id: UUID(), date: life.first.days(-back).addingTimeInterval(8 * 3_600), meters: 5_000, seconds: 1_650, source: .watch)) }
+        let draft = life.facts(life.first.addingTimeInterval(9 * 3_600)).draft(.run(meters: 10_000), target: 3_350)
+        let outline = try #require(draft.outline)
+        func long(_ week: GoalOutline.Week) -> Double { if case .intervals(let parts) = week.sessions[2].picture { parts.compactMap(\.meters).reduce(0, +) } else { 0 } }
+        #expect(outline.weeks[0].sessions.map(\.reason) == [.hardSession, .easySession, .longSession])
+        #expect(long(outline.weeks[2]) > long(outline.weeks[0]))
+    }
+}

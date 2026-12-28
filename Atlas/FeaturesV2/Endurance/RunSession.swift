@@ -37,7 +37,7 @@ struct RunSession: View {
     /// The run that a goal asks for today.
     private var step: (plan: GoalPlan, step: GoalStep)? {
         for plan in goal.map({ [$0] }) ?? stores.goals.plans {
-            guard case .run = plan.kind, plan.state == .active, let step = plan.todayStep, !step.isDone, step.reason != .rest else { continue }
+            guard case .run = plan.kind, plan.state == .active, let step = plan.todayStep, !step.isDone, !step.reason.isRest else { continue }
             return (plan, step)
         }
         return nil

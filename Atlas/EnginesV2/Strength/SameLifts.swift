@@ -92,7 +92,7 @@ enum ExerciseName {
         }
     }
 
-    private static func singular(_ word: String) -> String {
+    static func singular(_ word: String) -> String {
         guard word.count > 2, word.hasSuffix("s"), !word.hasSuffix("ss") else { return word }
         if word.hasSuffix("ies") { return word.dropLast(3) + "y" }
         if ["sses", "ches", "shes", "xes", "yes"].contains(where: word.hasSuffix) { return String(word.dropLast(2)) }

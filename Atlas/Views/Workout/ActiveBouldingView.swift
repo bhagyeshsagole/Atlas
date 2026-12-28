@@ -130,7 +130,7 @@ struct ActiveBouldingView: View {
         Button {
             withAnimation(.snappy(duration: 0.2)) { selectedGradeIndex += by }
             Haptics.selection()
-        } label: { Image(systemName: symbol).font(.title3.weight(.medium)).frame(width: 56, height: 56).background(Color.white.opacity(0.55), in: Circle()).contentShape(Circle()) }
+        } label: { Image(systemName: symbol).font(.title3.weight(.medium)).frame(width: 56, height: 56).background(AtlasDesign.Paper.white(0.55), in: Circle()).contentShape(Circle()) }
             .buttonStyle(PressStyle()).buttonRepeatBehavior(.enabled).disabled(!grades.indices.contains(selectedGradeIndex + by)).accessibilityLabel(label)
     }
 

@@ -13,10 +13,10 @@ struct TemplateExerciseUpdatePromptModifier: ViewModifier {
             .overlay(alignment: .bottom) {
                 if let exercise = logger.pendingTemplateExercise {
                     ZStack(alignment: .bottom) {
-                        Color.white.opacity(0.35).ignoresSafeArea()
+                        AtlasDesign.Paper.scrim.ignoresSafeArea()
                         AtlasPanel(floats: true) {
                             VStack(alignment: .leading, spacing: 16) {
-                                Text("Add \(exercise.name) to the template too?").font(.title3.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
+                                Text("Add \(exercise.name) to the routine too?").font(.title3.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
                                 Text("You started from \(logger.sessionName). This workout has the exercise either way.").foregroundStyle(AtlasDesign.Ink.secondary)
                                 if let updateError { Text(updateError).font(.subheadline).foregroundStyle(AtlasDesign.Ink.warning) }
                                 HStack(spacing: 12) {
@@ -25,7 +25,7 @@ struct TemplateExerciseUpdatePromptModifier: ViewModifier {
                                         logger.keepAddedExerciseSessionOnly(exercise)
                                     }
                                     .buttonStyle(AtlasActionStyle(emphasis: .secondary))
-                                    Button(isUpdating ? "Adding" : "Add to template") { add(exercise) }.buttonStyle(AtlasActionStyle(emphasis: .primary, showsProgress: isUpdating))
+                                    Button(isUpdating ? "Adding" : "Add to routine") { add(exercise) }.buttonStyle(AtlasActionStyle(emphasis: .primary, showsProgress: isUpdating))
                                 }
                                 .disabled(isUpdating)
                             }
@@ -50,7 +50,7 @@ struct TemplateExerciseUpdatePromptModifier: ViewModifier {
         Task {
             let saved = await logger.applyAddedExerciseToTemplate(exercise, userId: userId)
             isUpdating = false
-            if !saved { updateError = "Couldn’t update the template. Check your connection and try again." }
+            if !saved { updateError = "Couldn’t update the routine. Check your connection and try again." }
         }
     }
 }

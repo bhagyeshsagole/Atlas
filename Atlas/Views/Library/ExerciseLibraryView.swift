@@ -234,7 +234,7 @@ private struct ExerciseRow: View {
                         .font(Theme.Font.rounded(18, weight: .semibold))
                         .foregroundStyle(Theme.accentLifting)
                 } else {
-                    Text(exercise.categoryDisplay)
+                    Text(exercise.styleDisplay)
                         .font(Theme.Font.micro)
                         .foregroundStyle(Theme.accent)
                         .padding(.horizontal, Theme.Spacing.sm)

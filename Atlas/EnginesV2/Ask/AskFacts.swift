@@ -114,6 +114,8 @@ struct AskAnswer: Codable, Equatable, Identifiable, Sendable {
         case nothingToLog(LogKind?)
         /// A part of the text came back broken and isn't among the entries.
         case partOfLog
+        /// No session came back for what the person asked.
+        case noRoutine
     }
 
     var id = UUID()
@@ -131,6 +133,10 @@ struct AskAnswer: Codable, Equatable, Identifiable, Sendable {
     var isGeneral: Bool?
     /// Entries of this answer that were saved.
     var saved: Set<UUID>?
+    /// A session to look over, change and start.
+    var routine: RoutinePlan?
+    /// The routine it was saved as.
+    var template: UUID?
 }
 
 /// Something the person seems to want to log.

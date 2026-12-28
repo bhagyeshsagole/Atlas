@@ -82,7 +82,7 @@ extension MealEntity: OwnershipProvidingEntity {
 struct MealEntityQuery: EntityStringQuery {
     func entities(for identifiers: [MealEntity.ID]) async throws -> [MealEntity] {
         let entities = try await EntityLookup.load { try await AtlasEntityStore.fetchMeals(ids: identifiers) }
-        let byID = Dictionary(uniqueKeysWithValues: entities.map { ($0.id, $0) })
+        let byID = Dictionary(entities.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         return identifiers.compactMap { byID[$0] }
     }
 

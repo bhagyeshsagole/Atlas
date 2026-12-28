@@ -6,7 +6,12 @@ extension GoalFacts {
         switch goal.kind {
         case .sleep: sleepStep(goal, stage)
         case .weight: foodStep(goal, week)
-        case .run, .lift: trainingStep(goal, stage, week)
+        case .run, .lift: trainingStep(goal, stage, week).map { step in
+            guard step.reason.isRest || step.isDone, let first = week.startsOn else { return step }
+            var step = step
+            step.next = sessionDays(of: goal, from: first).first { !$0.isDone && ($0.day.map { $0 > today } ?? false) }?.day.map(date)
+            return step
+        }
         }
     }
 
@@ -87,6 +92,10 @@ extension GoalFacts {
         }
         guard before < goal.sessions, due > before, band != .rest else { return make(goal, on: today, .rest, rest, canTickOff: false) }
         let next = session(before)
+        // The muscle had its work today with something else. Doing the lift on top is a choice, so it can still be ticked off.
+        if case .lift(let exercise) = goal.kind, let lift = lifts[exercise], let muscle = lift.muscle, lift.muscleDays.contains(today), left > 1 {
+            return make(goal, on: today, .muscleRest(muscle), next.picture)
+        }
         // Two demanding days in a row are only for a week that has no other room.
         if next.reason != .easySession, isTrained(day(today, -1), for: goal), left > goal.needed - before { return make(goal, on: today, .rest, rest, canTickOff: false) }
         return make(goal, on: today, next.reason, next.picture)
@@ -104,8 +113,11 @@ extension GoalFacts {
     /// The long run that a distance asks for.
     static func longRun(for meters: Double) -> Double { meters <= 12_000 ? max(6_000, meters * 1.3) : meters <= 25_000 ? meters * 0.85 : 30_000 }
 
-    private func run(_ goal: Goal, _ meters: Double, _ stage: Int, session: Int) -> (reason: GoalStep.Reason, picture: StepPicture) {
-        let fitness = VDOT.needed(meters: meters, seconds: latest(goal) ?? goal.start), limit = longestRun * 1.1
+    /// `ahead` counts the weeks until then. The runs grow with them, and the fitness is the one the plan expects.
+    func run(_ goal: Goal, _ meters: Double, _ stage: Int, session: Int, ahead: Int = 0) -> (reason: GoalStep.Reason, picture: StepPicture) {
+        let now = latest(goal) ?? goal.start, fitness = VDOT.needed(meters: meters, seconds: ahead > 0 ? min(now, goal.expected(stage - 1)) : now)
+        // Three of four weeks add a tenth to the long run.
+        let limit = longestRun * pow(1.1, 1 + Double(ahead) * 0.75)
         func middle(_ effort: VDOT.Effort) -> Double { let pace = fitness.pace(effort); return (pace.lowerBound + pace.upperBound) / 2 }
         func part(_ effort: StepPicture.Segment.Effort, _ meters: Double, _ pace: Double) -> StepPicture.Segment {
             .init(effort: effort, seconds: Int((pace * meters / 1_000).rounded()), meters: meters, pace: pace.rounded())
@@ -144,8 +156,8 @@ extension GoalFacts {
 
     // MARK: - Lifting
 
-    private func lift(_ goal: Goal, _ exercise: UUID, _ stage: Int, session: Int) -> (reason: GoalStep.Reason, picture: StepPicture) {
-        let lift = lifts[exercise] ?? Lift(), best = latest(goal) ?? goal.start, position = (stage - 1) % 4, isMark = goal.isMark(stage)
+    func lift(_ goal: Goal, _ exercise: UUID, _ stage: Int, session: Int, ahead: Int = 0) -> (reason: GoalStep.Reason, picture: StepPicture) {
+        let lift = lifts[exercise] ?? Lift(), now = latest(goal) ?? goal.start, best = ahead > 0 ? max(now, goal.expected(stage - 1)) : now, position = (stage - 1) % 4, isMark = goal.isMark(stage)
         // Heavier with fewer repetitions over three weeks, then a week that shows what is there. The second session is lighter.
         let plan: (share: Double, sets: Int, reps: Int) = session == 0 ? (isMark ? (0.88, 3, 3) : [(0.75, 4, 6), (0.79, 4, 5), (0.83, 4, 4)][min(position, 2)]) : isMark ? (0.65, 2, 6) : (0.68, 3, 8)
         let tired = lift.needsDeload || band == .easy ? 0.9 : 1

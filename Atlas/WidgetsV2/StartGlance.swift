@@ -33,11 +33,11 @@ struct TemplatesGlance: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if size != .medium {
-                HStack(spacing: 8) { GlanceRing(size: 16); Text("Start a template").font(.headline) }.padding(.bottom, 10)
+                HStack(spacing: 8) { GlanceRing(size: 16); Text("Start a routine").font(.headline) }.padding(.bottom, 10)
             }
             if templates.isEmpty {
                 Spacer()
-                Link(destination: GlanceLink.url("workout/start?type=lift")) { GlanceRow(role: .training, symbol: "plus", title: "No templates yet", detail: "Start a workout and save it as one.") }
+                Link(destination: GlanceLink.url("workout/start?type=lift")) { GlanceRow(role: .training, symbol: "plus", title: "No routines yet", detail: "Start a workout and save it as one.") }
                 Spacer()
             } else {
                 TemplateLines(templates: Array(templates.prefix(size == .medium ? 3 : 6)), badge: 30)
@@ -64,7 +64,7 @@ struct TemplateLines: View {
                               value: showsCount && template.exerciseCount > 0 ? GlanceWords.count(template.exerciseCount, "exercise", "exercises") : nil, badge: badge)
                         .frame(minHeight: badge + 8, maxHeight: 50)
                 }
-                .accessibilityHint("Starts this template")
+                .accessibilityHint("Starts this routine")
             }
         }
     }
@@ -90,7 +90,7 @@ struct GroupGlance: View {
                 .padding(.bottom, size == .small ? 4 : 6)
                 if group.templates.isEmpty {
                     Spacer()
-                    Text("This group is empty. Add templates in Atlas.").font(.subheadline)
+                    Text("This group is empty. Add routines in Atlas.").font(.subheadline)
                     Spacer()
                 } else {
                     TemplateLines(templates: Array(group.templates.prefix(limit)), badge: size == .medium ? 24 : 28, showsCount: size != .small)
@@ -102,7 +102,7 @@ struct GroupGlance: View {
             } else {
                 Spacer()
                 GlanceBadge(role: .training, symbol: "folder.badge.plus", size: 34).padding(.bottom, 6)
-                Text("No workout group yet. Make one under Templates in Atlas.").font(.subheadline).minimumScaleFactor(0.8)
+                Text("No workout group yet. Make one under Routines in Atlas.").font(.subheadline).minimumScaleFactor(0.8)
                 Spacer()
             }
         }

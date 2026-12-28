@@ -196,7 +196,9 @@ private extension ViewState<BodyResponse> {
         let all = Set(DayPart.allCases.flatMap { kinds($0) { $0.hasMeals = true; $0.hasGoal = true; $0.checklist = UUID(); $0.sports = Discipline.allCases } })
         let old: [PartAction.Kind] = [.typeOrDictate, .logWorkout, .logMeal, .mealPhoto, .describeMeal, .logWeight, .journal, .hangTimer] + IntakeEntry.Kind.allCases.map(PartAction.Kind.intake) + Discipline.allCases.map(PartAction.Kind.start)
         #expect(old.allSatisfy(all.contains))
-        #expect(kinds(.training) { $0.isInSession = true }.first == .resume)
+        let running = kinds(.training) { $0.isInSession = true }
+        #expect(running.first == .resume && !running.contains(.emptySession) && !running.contains(.planSession))
+        #expect(kinds(.training).prefix(3) == [.start(.lifting), .emptySession, .planSession])
     }
 
     @Test func `Drinks stay reachable when food tracking is off`() {
@@ -206,8 +208,28 @@ private extension ViewState<BodyResponse> {
 
     @Test func `A past day takes finished things only`() {
         let past = Set(DayPart.allCases.flatMap { kinds($0) { $0.isToday = false; $0.sports = [.running] } })
-        #expect(past.isDisjoint(with: [.hangTimer, .start(.running), .resume, .bedtime, .typeOrDictate, .templates]))
+        #expect(past.isDisjoint(with: [.hangTimer, .start(.running), .resume, .bedtime, .typeOrDictate, .templates, .emptySession, .planSession]))
         #expect(past.isSuperset(of: [.logWorkout, .logMeal, .logNight, .logWeight, .journal]))
+    }
+}
+
+@Suite struct DayWordsTests {
+    @Test func `The sentence names what is still open`() {
+        var input = DayShape.Input(day: at(2026, 12, 20))
+        input.sleepHours = 8
+        input.training = .planned
+        input.goal = .steps(done: 0, all: 2)
+        #expect(DayShape(input).openParts == ["training", "goal step"].formatted(.list(type: .and)))
+        input.training = .trained
+        #expect(DayShape(input).openParts == "goal step")
+    }
+
+    @Test func `The body in words says what is off with both numbers`() {
+        func part(_ sign: BodyResponse.Sign, _ position: Double, _ value: Double, _ usual: Double) -> BodyResponse.Part { .init(sign: sign, position: position, value: value, usual: usual, source: .appleWatch, day: at(2026, 12, 20)) }
+        let normal = BodyResponse(parts: [part(.hrv, 0.5, 62, 61), part(.restingPulse, 0.5, 51, 51), part(.breathing, 0.5, 14, 14)])
+        #expect(normal.words == "\(["HRV", "resting pulse", "breathing"].formatted(.list(type: .and))) are at your normal.")
+        let off = BodyResponse(parts: [part(.hrv, 0.1, 41, 61), part(.restingPulse, 0.5, 51, 51)])
+        #expect(off.words == "HRV is lower than usual, 41 instead of 61. Resting pulse is at your normal.")
     }
 }
 

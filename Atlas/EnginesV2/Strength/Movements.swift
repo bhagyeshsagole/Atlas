@@ -1,7 +1,7 @@
 import Foundation
 
 enum Equipment: String, Codable, CaseIterable, Identifiable, Sendable {
-    case barbell, dumbbell, kettlebell, machine, cable, smith, bench, pullUpBar, bands, bodyweight, hangboard
+    case barbell, dumbbell, kettlebell, machine, cable, smith, bench, pullUpBar, bands, bodyweight, hangboard, box, medicineBall, sled, rings
     var id: Self { self }
 }
 
@@ -21,6 +21,8 @@ struct Movement: Equatable, Sendable {
     let primary: String
     /// They count as half a set.
     let secondary: Set<String>
+    /// Jumps, throws and stretches don't count as hard sets for a muscle.
+    let isHardWork: Bool
 
     init(name: String, muscle: String, category: String) {
         let name = " " + name.lowercased().replacing("-", with: " ") + " "
@@ -54,6 +56,9 @@ struct Movement: Equatable, Sendable {
         if has("bench") && !has("bench dip") { found.insert(.bench) }
         if has("band") { found.insert(.bands) }
         if found.isEmpty { found.insert(category == "bodyweight" ? .bodyweight : .barbell) }
+        let known = ExerciseCatalog[name]
+        if let known, !known.isStored { found = known.equipment }
+        isHardWork = ![.plyometric, .mobility].contains(known?.kind ?? ExerciseCatalog.kind(name))
         equipment = found
         let helpers: Set<String> = switch pattern {
         case .horizontalPush, .verticalPush: ["triceps", "shoulders", "chest"]
@@ -159,7 +164,7 @@ struct MuscleWeek: Equatable, Identifiable, Sendable {
         guard let start = calendar.date(byAdding: .day, value: -7, to: now) else { return [:] }
         var counts: [String: Double] = [:], tired: [String: Double] = [:]
         for set in sets where set.kind.isWorking && set.date > start && set.date <= now {
-            guard let movement = movements[set.exercise] else { continue }
+            guard let movement = movements[set.exercise], movement.isHardWork else { continue }
             let left = max(0, 1 - now.timeIntervalSince(set.date) / 3_600 / 72)
             for (muscle, share) in [(movement.primary, 1.0)] + movement.secondary.map({ ($0, 0.5) }) {
                 counts[muscle, default: 0] += share

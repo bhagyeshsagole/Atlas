@@ -66,6 +66,12 @@ struct Exercise: Codable, Identifiable, Hashable {
                 .joined(separator: " ")
     }
 
+    /// What people call this kind of exercise. The category is about how a set counts, so a thrown medicine ball is "bodyweight" there.
+    var styleDisplay: String {
+        let kind = ExerciseCatalog.kind(name)
+        return kind == .strength ? categoryDisplay : kind.title
+    }
+
     /// Title-cased display name for the category (e.g. "bodyweight" → "Bodyweight").
     var categoryDisplay: String {
         category

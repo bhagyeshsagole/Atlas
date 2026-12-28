@@ -220,7 +220,7 @@ struct DayNutritionSheet: View {
             } label: {
                 Image(systemName: "trash")
                     .font(Theme.Font.rounded(14))
-                    .foregroundStyle(.red.opacity(0.7))
+                    .foregroundStyle(AtlasDesign.Ink.warning)
             }
             .buttonStyle(.plain)
         }

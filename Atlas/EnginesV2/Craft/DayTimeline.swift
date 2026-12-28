@@ -66,4 +66,11 @@ struct DayTimelineStream: Equatable, Sendable {
 
     /// The next thing that is planned, from now on.
     func next(after now: Date) -> Event? { events.first { $0.isPlanned && $0.start > now } }
+
+    /// What the top of the day names: when the night ended, and then what comes next, or what came last if nothing is planned.
+    /// `shown` leaves out the sports that the person hides.
+    func headline(at now: Date, shown: [Event]) -> [Event] {
+        let wake = shown.last { $0.kind == .wake }, next = next(after: now) ?? shown.last { $0.start <= now }
+        return wake?.id == next?.id ? [next].compactMap(\.self) : [wake, next].compactMap(\.self)
+    }
 }

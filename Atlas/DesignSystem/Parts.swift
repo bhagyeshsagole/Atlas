@@ -77,12 +77,12 @@ struct AtlasPanel<Content: View>: View {
     var body: some View {
         let inner = content.padding(AtlasDesign.Space.gutter).frame(maxWidth: .infinity, alignment: .leading).foregroundStyle(AtlasDesign.Ink.primary)
         if isOpaque {
-            inner.background(Color.white, in: shape).overlay { shape.strokeBorder(AtlasDesign.Ink.rule) }
+            inner.background(AtlasDesign.Paper.solid, in: shape).overlay { shape.strokeBorder(AtlasDesign.Ink.rule) }
         } else if floats {
-            inner.background(Color.white.opacity(0.35), in: shape).glassEffect(.regular, in: shape)
+            inner.background(AtlasDesign.Paper.sheet(0.35), in: shape).glassEffect(.regular, in: shape)
         } else {
-            inner.background(.linearGradient(colors: [.white.opacity(0.55), .white.opacity(0.3)], startPoint: .topLeading, endPoint: .bottomTrailing), in: shape)
-                .overlay { shape.strokeBorder(.linearGradient(colors: [.white.opacity(0.95), .white.opacity(0.35)], startPoint: .topLeading, endPoint: .bottomTrailing)) }
+            inner.background(AtlasDesign.Paper.box(0.55, 0.3), in: shape)
+                .overlay { shape.strokeBorder(AtlasDesign.Paper.edge) }
         }
     }
 }
@@ -117,6 +117,26 @@ extension AtlasSection where More == EmptyView {
     init(_ title: String, @ViewBuilder content: () -> Content) { self.init(title, content: content) { EmptyView() } }
 }
 
+/// A box with a heading, for things that belong together and have to be told apart at a glance.
+/// The owner asked for boxes on December 27, 2026, because plain text on the room was hard to read.
+struct AtlasBox<Content: View, More: View>: View {
+    let title: String
+    @ViewBuilder let more: More
+    @ViewBuilder let content: Content
+
+    init(_ title: String, @ViewBuilder content: () -> Content, @ViewBuilder more: () -> More) {
+        self.title = title
+        self.content = content()
+        self.more = more()
+    }
+
+    var body: some View { AtlasPanel { AtlasSection(title) { content } more: { more } } }
+}
+
+extension AtlasBox where More == EmptyView {
+    init(_ title: String, @ViewBuilder content: () -> Content) { self.init(title, content: content) { EmptyView() } }
+}
+
 /// A plain row with a hairline under it: what it is on the left, the measurement on the right.
 struct AtlasRow<Lead: View>: View {
     let title: String
@@ -125,6 +145,7 @@ struct AtlasRow<Lead: View>: View {
     var opens = false
     @ViewBuilder let lead: Lead
     @Environment(\.dynamicTypeSize) private var size
+    @Environment(\.hasRule) private var hasRule
 
     init(_ title: String, detail: String? = nil, value: String? = nil, opens: Bool = false, @ViewBuilder lead: () -> Lead) {
         (self.title, self.detail, self.value, self.opens) = (title, detail, value, opens)
@@ -149,7 +170,7 @@ struct AtlasRow<Lead: View>: View {
             .multilineTextAlignment(.leading)
             .padding(.vertical, AtlasDesign.Space.related)
             .frame(minHeight: AtlasDesign.Layout.hit)
-            Rectangle().fill(AtlasDesign.Ink.rule).frame(height: 0.5)
+            if hasRule { Rectangle().fill(AtlasDesign.Ink.rule).frame(height: 0.5) }
         }
         .foregroundStyle(AtlasDesign.Ink.primary)
         .contentShape(Rectangle())
@@ -159,6 +180,25 @@ struct AtlasRow<Lead: View>: View {
 
 extension AtlasRow where Lead == EmptyView {
     init(_ title: String, detail: String? = nil, value: String? = nil, opens: Bool = false) { self.init(title, detail: detail, value: value, opens: opens) { EmptyView() } }
+}
+
+extension EnvironmentValues {
+    /// Whether a row draws its hairline. The last one in a box has none.
+    @Entry var hasRule = true
+}
+
+/// Rows in a box, with a hairline between them.
+struct RowStack<Content: View>: View {
+    @ViewBuilder let content: Content
+    var body: some View {
+        VStack(spacing: 0) {
+            Group(subviews: content) { rows in
+                ForEach(rows) { row in row.environment(\.hasRule, row.id != rows.last?.id) }
+            }
+        }
+        // The last row has its own room below it.
+        .padding(.bottom, -AtlasDesign.Space.tight)
+    }
 }
 
 /// The round button that adds or ticks off. Dark ink on the color of its part, so it reads without color too.
@@ -174,7 +214,7 @@ struct RoundAction: View {
         Button(action: action) {
             Image(systemName: isDone ? "checkmark" : symbol)
                 .font(.title2.weight(.medium))
-                .foregroundStyle(isDone ? AtlasDesign.Ink.onPrimary : AtlasDesign.Ink.primary)
+                .foregroundStyle(isDone ? AtlasDesign.Ink.onPrimary : AtlasDesign.Ink.onColor)
                 .frame(width: size, height: size)
                 .background {
                     if isDone {
@@ -237,7 +277,7 @@ struct ChipStyle: ButtonStyle {
             .padding(.horizontal, AtlasDesign.Space.inset)
             .frame(minHeight: 40)
             .foregroundStyle(isOn ? AtlasDesign.Ink.onPrimary : AtlasDesign.Ink.primary)
-            .background(isOn ? AtlasDesign.Ink.primary : Color.white.opacity(0.5), in: Capsule())
+            .background(isOn ? AtlasDesign.Ink.primary : AtlasDesign.Paper.white(0.5), in: Capsule())
             .opacity(!isEnabled ? 0.45 : configuration.isPressed ? 0.7 : 1)
             .padding(.vertical, 2)
             .contentShape(Capsule())
@@ -267,7 +307,7 @@ struct EmptyPicture: View {
 struct AtlasForm<Content: View>: View {
     @ViewBuilder let content: Content
     var body: some View {
-        Form { Group { content }.listRowBackground(Color.white.opacity(0.42)) }
+        Form { Group { content }.listRowBackground(AtlasDesign.Paper.sheet(0.42)) }
             .scrollContentBackground(.hidden).foregroundStyle(AtlasDesign.Ink.primary).tint(AtlasDesign.Ink.primary).atlasRoom(calm: true)
     }
 }

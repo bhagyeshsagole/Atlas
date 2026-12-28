@@ -69,6 +69,7 @@ extension AthleteStores {
         glance.muscles = (strength.muscles.value ?? []).sorted { $0.sets > $1.sets }.prefix(6).map { .init(name: $0.muscle, sets: $0.sets, rested: $0.rested) }
         glance.actions = today.quickActions(inSession: inSession).compactMap(\.url)
         glance.colors = preferences.colors.rawValue
+        glance.background = preferences.background?.rawValue
         return glance
     }
 

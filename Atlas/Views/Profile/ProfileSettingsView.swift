@@ -101,6 +101,7 @@ struct ProfileSettingsView: View {
     private var app: some View {
         AtlasSection("App") {
             VStack(spacing: 0) {
+                if let stores { link("Background", "The color behind every page", value: Look.shared.backdrop.name) { BackgroundPage(preferences: stores.preferences) } }
                 link("Notifications", "Reminders and friend activity") { NotificationSettings(account: userId) }
                 link("Feel", "Haptics and the screen during training") { FeelSettings() }
                 link("Siri and shortcuts", "Voice commands and actions") { SiriSettings() }

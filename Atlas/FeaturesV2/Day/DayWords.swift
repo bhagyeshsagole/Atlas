@@ -64,6 +64,15 @@ extension DayShape.Corner {
 }
 
 extension BodyResponse.Sign {
+    /// What the reading is, for someone who sees it for the first time.
+    var meaning: String {
+        switch self {
+        case .hrv: "HRV is how much the time between your heartbeats varies. It often drops after hard training, short sleep, alcohol or when you get sick."
+        case .restingPulse: "Your resting pulse is how often your heart beats in a minute while you rest. It often rises when you are tired or getting sick."
+        case .sleepingPulse: "Your sleeping pulse is how often your heart beats in a minute while you sleep. It often rises when you are tired or getting sick."
+        case .breathing: "Breathing is how many breaths you take in a minute while you sleep. It usually changes little from night to night."
+        }
+    }
     var title: String { switch self { case .hrv: "HRV"; case .restingPulse: "Resting pulse"; case .sleepingPulse: "Sleeping pulse"; case .breathing: "Breathing" } }
     var unit: String { switch self { case .hrv: "ms"; case .restingPulse, .sleepingPulse: "bpm"; case .breathing: "breaths a minute" } }
 }
@@ -84,6 +93,36 @@ extension BodyResponse.Part {
     var spoken: String { "\(sign.title), \(number) \(sign.unit), \(word.lowercased()). Your usual is \(usualNumber)." }
 }
 
+extension DayShape.Corner {
+    /// One or two words under its name.
+    var short: String {
+        guard value != nil else { return "Open" }
+        return switch kind {
+        case .sleep: figure
+        case .energy: isDone ? "Done" : isOver ? "Over" : target == nil ? "\(figure) kcal" : "\(Words.whole(left ?? 0)) left"
+        case .protein: isDone ? "Done" : target == nil ? "\(figure) g" : "\(Words.whole(left ?? 0)) g left"
+        case .training: target == 0 && !isDone ? "Rest day" : figure
+        case .goalStep: target == 0 ? "Free" : figure
+        }
+    }
+}
+
+extension BodyResponse {
+    /// What the middle of the pentagon says, in one sentence. A reading that is off comes first and has its numbers.
+    var words: String {
+        func named(_ parts: [Part], start: Bool) -> String {
+            let list = parts.map { $0.sign == .hrv ? "HRV" : $0.sign.title.lowercased() }.formatted(.list(type: .and))
+            return start ? list.capitalizedFirst : list
+        }
+        let off = parts.filter { $0.reading != .normal }, normal = parts.filter { $0.reading == .normal }
+        let first = off.map { part in
+            let isHigher = part.value > part.usual
+            return "\(named([part], start: true)) is \(isHigher ? "higher" : "lower") than usual, \(part.number) instead of \(part.usualNumber)."
+        }
+        return (first + (normal.isEmpty ? [] : ["\(named(normal, start: true)) \(normal.count == 1 ? "is" : "are") at your normal."])).joined(separator: " ")
+    }
+}
+
 extension DayShape {
     /// The sentence under the pentagon.
     func words(isPast: Bool = false, taps: Bool = true) -> String {
@@ -101,11 +140,14 @@ extension DayShape {
         case .complete: isPast ? "Everything this day needed was done." : "Everything today needed is done."
         case .canClose(let kind), .behind(let kind): open(kind, isPast: isPast)
         case .onTrack(let open): isPast ? (open == 0 ? "Nothing was left open." : open == 1 ? "One part stayed open." : "\(open) parts stayed open.")
-            : open == 0 ? "Nothing is open right now." : open == 1 ? "One corner is still open." : "\(open) corners are still open."
+            : open == 0 ? "Nothing is open right now." : "Still open today: \(openParts)."
         case .learning(let days): isPast ? "Atlas was still learning your normal." : days == 1 ? "One more day and Atlas knows your normal." : "In \(days) days Atlas knows your normal."
-        case .nothingYet: isPast ? "Nothing was logged." : taps ? "Nothing logged yet. Tap a corner to add something." : "Nothing logged yet."
+        case .nothingYet: isPast ? "Nothing was logged." : taps ? "Nothing logged yet. Tap a part of the pentagon to add something." : "Nothing logged yet."
         }
     }
+
+    /// "protein and training", in the order of the pentagon.
+    var openParts: String { corners.filter { $0.isInHand && !$0.isDone && !$0.isOver }.map { DayPart($0.kind).title.lowercasedFirst }.formatted(.list(type: .and)) }
 
     private func open(_ kind: Kind, isPast: Bool) -> String {
         let left = self[kind]?.left ?? 0
@@ -125,8 +167,10 @@ extension PartAction {
         switch kind {
         case .resume: "Resume"
         case .start(let sport): "Start \(sport.startWord)"
-        case .logWorkout: "Log a finished workout"
-        case .templates: "Templates and stretching"
+        case .logWorkout: "Log a past workout"
+        case .emptySession: "Empty session"
+        case .planSession: "Plan with Atlas"
+        case .templates: "Your routines"
         case .hangTimer: "Hang timer"
         case .logMeal: "Log a meal"
         case .mealPhoto: "Photo"
@@ -151,8 +195,12 @@ extension PartAction {
 
     var symbol: String {
         switch kind {
-        case .resume, .start: "play"
+        case .resume: "play"
+        // The large button starts what is planned. The small ones say which sport.
+        case .start(let sport): isMain ? "play" : sport.symbol
         case .logWorkout: "checkmark.circle"
+        case .emptySession: "plus.square"
+        case .planSession: "text.bubble"
         case .templates: "folder"
         case .hangTimer: "timer"
         case .logMeal: "plus"

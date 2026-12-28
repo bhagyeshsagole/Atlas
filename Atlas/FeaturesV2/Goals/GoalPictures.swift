@@ -127,11 +127,13 @@ extension DotPicture {
 
     // MARK: - The proof
 
-    /// One warm column for each week. The top row is the goal.
-    static func proof(_ plan: GoalPlan, palette: DotPalette) -> DotPicture {
+    /// One warm column for each week. The faint steps are the plan, and without it the top row is the goal.
+    static func proof(_ plan: GoalPlan, outline: GoalOutline? = nil, palette: DotPalette) -> DotPicture {
         let span = plan.target - plan.start, rows = 8
+        func share(_ value: Double) -> Double { span == 0 ? 1 : min(max((value - plan.start) / span * 0.875 + 0.125, 0.125), 1) }
         return columns(plan.weeks.map { week in
-            Column(week.measured.map { span == 0 ? 1 : min(max(($0 - plan.start) / span * 0.875 + 0.125, 0.125), 1) }, week.number == plan.weeks.count ? .breathing : .hrv, usual: 0.9...1, part: week.number)
+            let expected = outline?.weeks.first { $0.number == week.number }.map { share($0.expected) }
+            return Column(week.measured.map(share), week.number == plan.weeks.count ? .breathing : .hrv, usual: expected.map { 0...$0 } ?? 0.9...1, part: week.number)
         }, rows: rows, thick: plan.weeks.count > 10 ? 2 : 3, gap: 1, palette: palette)
     }
 }

@@ -191,7 +191,7 @@ private struct RackPlate: View {
     var body: some View {
         Button(action: add) {
             Text("\(size.formatted()) \(unit.rawValue)").font(.callout.monospacedDigit())
-                .frame(maxWidth: .infinity, minHeight: 52).background(Color.white.opacity(0.5), in: Capsule())
+                .frame(maxWidth: .infinity, minHeight: 52).background(AtlasDesign.Paper.white(0.5), in: Capsule())
         }
         .buttonStyle(PressStyle())
         .accessibilityLabel("Add \(size.formatted()) \(unit.rawValue)")

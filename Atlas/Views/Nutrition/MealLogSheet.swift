@@ -28,6 +28,7 @@ struct MealLogSheet: View {
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var type
     @State private var service = NutritionService.shared
     @StateObject private var speech = MealSpeechTranscriber()
 
@@ -248,19 +249,23 @@ struct MealLogSheet: View {
                     Text(speechError).font(.subheadline).foregroundStyle(AtlasDesign.Ink.warning)
                 }
                 if let image = pickedImage { photo(image) }
-                HStack(spacing: AtlasDesign.Space.tight) {
-                    Button {
-                        dismissKeyboard()
-                        if speech.isRecording { speech.cancelRecording() } else { gatePermission(.voiceDictation) }
-                    } label: { Label(speech.isRecording ? "Stop" : "Talk", systemImage: speech.isRecording ? "stop.fill" : "mic").labelStyle(.iconOnly) }
-                    .buttonStyle(ChipStyle(isOn: speech.isRecording))
-                    Button {
-                        dismissKeyboard()
-                        showPhotoSource = true
-                    } label: { Label(pickedImage == nil ? "Add a meal photo" : "Use another photo", systemImage: "camera").labelStyle(.iconOnly) }
-                    .buttonStyle(ChipStyle())
-                    .accessibilityHint("Choose the camera or photo library for nutrition estimation")
-                    Spacer(minLength: 0)
+                // At the largest text sizes the button gets a row of its own.
+                let row = type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: AtlasDesign.Space.related)) : AnyLayout(HStackLayout(spacing: AtlasDesign.Space.tight))
+                row {
+                    HStack(spacing: AtlasDesign.Space.tight) {
+                        Button {
+                            dismissKeyboard()
+                            if speech.isRecording { speech.cancelRecording() } else { gatePermission(.voiceDictation) }
+                        } label: { Label(speech.isRecording ? "Stop" : "Talk", systemImage: speech.isRecording ? "stop.fill" : "mic").labelStyle(.iconOnly) }
+                        .buttonStyle(ChipStyle(isOn: speech.isRecording))
+                        Button {
+                            dismissKeyboard()
+                            showPhotoSource = true
+                        } label: { Label(pickedImage == nil ? "Add a meal photo" : "Use another photo", systemImage: "camera").labelStyle(.iconOnly) }
+                        .buttonStyle(ChipStyle())
+                        .accessibilityHint("Choose the camera or photo library for nutrition estimation")
+                    }
+                    if !type.isAccessibilitySize { Spacer(minLength: 0) }
                     Button(aiItems.isEmpty ? "Estimate with AI" : "Estimate again") {
                         dismissKeyboard()
                         Task { if pickedImage != nil { await runPhotoEstimate() } else { await runEstimate() } }
@@ -561,7 +566,7 @@ private struct MealItemEditRow: View {
             Text(" g").foregroundStyle(AtlasDesign.Ink.secondary)
             stepButton("plus", "Increase \(item.name) by 10 grams") { adjust(by: 10) }
         }
-        .background(Color.white.opacity(0.4), in: Capsule())
+        .background(AtlasDesign.Paper.white(0.4), in: Capsule())
     }
 
     private func stepButton(_ symbol: String, _ label: String, action: @escaping () -> Void) -> some View {
@@ -610,18 +615,25 @@ final class MealSpeechTranscriber: NSObject, ObservableObject {
     @Published var errorMessage: String?
 
     private lazy var recognizer = SFSpeechRecognizer()
-    private lazy var audioEngine = AVAudioEngine()
+    /// A new one for each recording. An old engine keeps the sample rate of the last microphone, and iOS ends the app when a headset changes it.
+    private var audioEngine: AVAudioEngine?
     private var audioSessionActive = false
     private var request: SFSpeechAudioBufferRecognitionRequest?
     private var recognitionTask: SFSpeechRecognitionTask?
 
     func startRecordingAuthorized() {
-        guard !isRecording else { return }
-        Task { await startRecording() }
+        start()
     }
 
     func cancelRecording() {
         stopRecording(cancelTask: true)
+    }
+
+    /// Listens on the phone when the language allows it, and through Apple otherwise.
+    @MainActor
+    func start() {
+        guard !isRecording else { return }
+        begin(localOnly: recognizer?.supportsOnDeviceRecognition == true)
     }
 
     @MainActor
@@ -630,15 +642,11 @@ final class MealSpeechTranscriber: NSObject, ObservableObject {
         begin(localOnly: true)
     }
 
-    private func startRecording() async {
-        begin(localOnly: false)
-    }
-
     private func begin(localOnly: Bool) {
         errorMessage = nil
 
         guard MealPermissionManager.shared.status(for: .voiceDictation) == .authorized else {
-            errorMessage = "Enable Speech Recognition and Microphone access in Settings to dictate meals."
+            errorMessage = "Allow the microphone and speech recognition for Atlas in Settings to speak instead of typing."
             return
         }
         if localOnly && recognizer?.supportsOnDeviceRecognition != true {
@@ -666,9 +674,15 @@ final class MealSpeechTranscriber: NSObject, ObservableObject {
             request.shouldReportPartialResults = true
             self.request = request
 
-            let inputNode = audioEngine.inputNode
+            let audioEngine = AVAudioEngine(), inputNode = audioEngine.inputNode
             let recordingFormat = inputNode.outputFormat(forBus: 0)
-            inputNode.removeTap(onBus: 0)
+            // During a call there is no microphone to read, and iOS ends an app that listens to it anyway.
+            guard recordingFormat.sampleRate > 0, recordingFormat.channelCount > 0 else {
+                errorMessage = "Another app is using the microphone. Try again when it’s done, or type instead."
+                stopRecording(cancelTask: true)
+                return
+            }
+            self.audioEngine = audioEngine
             inputNode.installTap(onBus: 0, bufferSize: 1024, format: recordingFormat) { [weak self] buffer, _ in
                 self?.request?.append(buffer)
             }
@@ -700,8 +714,11 @@ final class MealSpeechTranscriber: NSObject, ObservableObject {
     private func stopRecording(cancelTask: Bool) {
         guard audioSessionActive else { return }
         audioSessionActive = false
-        if audioEngine.isRunning { audioEngine.stop() }
-        if request != nil { audioEngine.inputNode.removeTap(onBus: 0) }
+        if let audioEngine {
+            if audioEngine.isRunning { audioEngine.stop() }
+            audioEngine.inputNode.removeTap(onBus: 0)
+        }
+        audioEngine = nil
         request?.endAudio()
         request = nil
 

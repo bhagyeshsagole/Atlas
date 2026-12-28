@@ -3,10 +3,23 @@ import SwiftUI
 
 struct RootView: View {
     @Environment(AthleteSession.self) private var session
+    @Environment(AuthViewModel.self) private var auth
 
     var body: some View {
         LaunchGate { SignedInView() }
-            .onChange(of: session.stores?.preferences.colors, initial: true) { _, colors in if let colors { Look.shared.colors = colors } }
+            .onChange(of: wish, initial: true) { _, wish in if let wish { Look.shared.wear(wish.colors, on: wish.background) } }
+    }
+
+    private struct Wish: Equatable {
+        var colors: ColorSet
+        var background: Backdrop?
+    }
+
+    /// Nil while it isn't known yet who is there, so the look of the last start stays. A background that someone picked goes away with them.
+    private var wish: Wish? {
+        if let preferences = session.stores?.preferences { return !preferences.isKnown ? nil : Wish(colors: preferences.colors, background: preferences.background) }
+        if case .welcome = auth.entry { return Wish(colors: Look.shared.colors) }
+        return nil
     }
 }
 

@@ -135,7 +135,7 @@ struct SeasonPage: View {
                     ForEach(Discipline.allCases) { sport in
                         if let share = data.share[sport] {
                             AtlasRow(sport.rawValue.athleteTitle, detail: data.loadShare[sport].map { "\(Self.part($0)) of the load" }, value: Self.part(share)) {
-                                DotPicture.Still(picture: .bar(share, .training, dots: 10, rows: 2, palette: Look.shared.palette), use: DisplayUse.now(false)).frame(width: 74).accessibilityHidden(true)
+                                DotPicture.still(.bar(share, .training, dots: 10, rows: 2, palette: Look.shared.palette)).frame(width: 74).accessibilityHidden(true)
                             }
                         }
                     }
@@ -269,7 +269,7 @@ struct RacePage: View {
         if let goal = race.goalSeconds { Facts([.init("Goal time", Units.clock(goal))]) }
         VStack(spacing: 0) {
             NavigationLink { RacePage(stores: stores, id: id, checklist: true) } label: {
-                AtlasRow("Packing list", value: "\(packed) of \(items)", opens: true) { DotPicture.Still(picture: .bar(items == 0 ? 0 : Double(packed) / Double(items), .goalStep, dots: 10, rows: 2, palette: Look.shared.palette), use: DisplayUse.now(false)).frame(width: 74).accessibilityHidden(true) }
+                AtlasRow("Packing list", value: "\(packed) of \(items)", opens: true) { DotPicture.still(.bar(items == 0 ? 0 : Double(packed) / Double(items), .goalStep, dots: 10, rows: 2, palette: Look.shared.palette)).frame(width: 74).accessibilityHidden(true) }
             }
             NavigationLink { RunTools(distance: race.distance) } label: { AtlasRow("Splits, fuel and pace", opens: true) }
             if race.distance.isTriathlon {

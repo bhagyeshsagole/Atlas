@@ -222,7 +222,7 @@ struct FeelingForm: View {
                     } label: {
                         Text("\(level)").font(.headline.monospacedDigit()).frame(maxWidth: .infinity, minHeight: 44)
                             .foregroundStyle(value.wrappedValue == level ? AtlasDesign.Ink.onPrimary : AtlasDesign.Ink.primary)
-                            .background(value.wrappedValue == level ? AtlasDesign.Ink.primary : Color.white.opacity(0.5), in: Capsule())
+                            .background(value.wrappedValue == level ? AtlasDesign.Ink.primary : AtlasDesign.Paper.white(0.5), in: Capsule())
                     }
                     .buttonStyle(PressStyle())
                     .accessibilityLabel("\(title), \(words[level - 1])")

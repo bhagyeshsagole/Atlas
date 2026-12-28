@@ -69,6 +69,8 @@ final class WorkoutSessionManager {
     /// Called from WorkoutPickerSheet / QuickStartSessionSheet instead of
     /// setting up WorkoutLoggerService locally.
     func startSession(_ logger: WorkoutLoggerService) {
+        // Exercises were added to the session that runs already.
+        guard logger !== activeLogger else { return resume() }
         // Starting again would replace the sets already logged. Show the running session.
         guard !isSessionActive, !ActiveSession.resume() else {
             logger.stopTimer()

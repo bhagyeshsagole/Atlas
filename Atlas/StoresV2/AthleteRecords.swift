@@ -112,7 +112,8 @@ final class AthleteRecords {
 
     private var rows: [UUID: Row] = [:]
     @ObservationIgnored private var decoded: [String: (revision: Int, values: Any)] = [:]
-    @ObservationIgnored private var isOpen = false
+    /// False while this device's copy can't be read, because the phone was locked when Atlas started.
+    @ObservationIgnored private(set) var isOpen = false
 
     private let backend: any AthleteBackend
     private let sync: SyncStore

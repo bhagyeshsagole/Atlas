@@ -29,7 +29,7 @@ enum IntroCard: Int, CaseIterable, Identifiable {
     }
     var title: String {
         switch self {
-        case .day: "Your day has five corners"
+        case .day: "Your day has five parts"
         case .goal: "A goal grows week by week"
         case .notes: "Log it your way"
         case .history: "All your training"
@@ -40,7 +40,7 @@ enum IntroCard: Int, CaseIterable, Identifiable {
     }
     var sentence: String {
         switch self {
-        case .day: "Sleep, food, protein, training and your goal. A corner fills when you do something, and the middle shows how your body answered."
+        case .day: "Sleep, food, protein, training and your goal. A part fills when you do something, and the middle shows how your body answered."
         case .goal: "Better sleep, your weight, a run or a lift. You get one step for each day, and every week adds a layer."
         case .notes: "Paste your workout notes, and Atlas sorts them into exercises, sets and reps. Each dot is one rep."
         case .history: "Workouts from Apple Health sit next to the ones you log in Atlas."
@@ -61,7 +61,7 @@ struct IntroUnits: Equatable {
     var pace: String { miles ? "8:24 /mi" : "5:15 /km" }
     func description(_ card: IntroCard) -> String {
         switch card {
-        case .day: "A pentagon of dots. Its corners stand for sleep, food, protein, training and a goal, and they fill one after the other. The middle lights up last and shows how the body answered."
+        case .day: "A pentagon of dots. Its parts stand for sleep, food, protein, training and a goal, and they fill one after the other. The middle lights up last and shows how the body answered."
         case .goal: "A pentagon of dots with ten layers, one for each week. The first six weeks are filled."
         case .notes: "Typed workout notes become three exercises, nine sets and a total of \(kg ? "5,820 kilograms" : "12,810 pounds")."
         case .history: "\(miles ? "A 5 mile" : "An 8 kilometer") run from Apple Health and a lift logged in Atlas share one history."

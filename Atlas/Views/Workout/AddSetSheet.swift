@@ -101,7 +101,7 @@ struct AddSetSheet: View {
         Button {
             action()
             HapticPlayer.shared.play(.tick)
-        } label: { Image(systemName: symbol).font(.title3.weight(.medium)).frame(width: 56, height: 56).background(Color.white.opacity(0.55), in: Circle()).contentShape(Circle()) }
+        } label: { Image(systemName: symbol).font(.title3.weight(.medium)).frame(width: 56, height: 56).background(AtlasDesign.Paper.white(0.55), in: Circle()).contentShape(Circle()) }
             .buttonStyle(PressStyle()).buttonRepeatBehavior(.enabled).accessibilityLabel(label)
     }
 

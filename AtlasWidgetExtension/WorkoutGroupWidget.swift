@@ -13,7 +13,7 @@ struct WorkoutGroupEntity: AppEntity, Identifiable {
     var displayRepresentation: DisplayRepresentation {
         DisplayRepresentation(
             title: "\(name)",
-            subtitle: "\(templateCount) template\(templateCount == 1 ? "" : "s")"
+            subtitle: "\(templateCount) routine\(templateCount == 1 ? "" : "s")"
         )
     }
 
@@ -106,7 +106,7 @@ struct WorkoutGroupWidget: Widget {
             SnapshotFrame(snapshot: entry.snapshot) { GroupGlance(group: entry.group, size: $0) }
         }
         .configurationDisplayName("Workout group")
-        .description("Start a template from a group you choose.")
+        .description("Start a routine from a group you choose.")
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
         .contentMarginsDisabled()
     }

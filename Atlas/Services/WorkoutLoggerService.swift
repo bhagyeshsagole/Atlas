@@ -13,6 +13,8 @@ struct SessionSnapshot: Codable {
         let exercise: Exercise
         var sets: [SetEntry]
         var note: String
+        /// Missing in drafts from earlier versions.
+        var target: SetTarget?
     }
     struct SetEntry: Codable {
         let id: UUID
@@ -62,6 +64,8 @@ final class LoggedExercise: Identifiable {
     var sets: [LoggedSet]
     var isExpanded: Bool
     var note: String = ""   // in-memory note for this session (shown in summary)
+    /// What the routine plans. It is never counted as done.
+    var target: SetTarget?
 
     init(exercise: Exercise, prefillSets: [LoggedSet]) {
         self.id = UUID()
@@ -218,7 +222,8 @@ final class WorkoutLoggerService {
                         isEachHand: s.isEachHand
                     )
                 },
-                note: ex.note
+                note: ex.note,
+                target: ex.target
             )
         }
         return SessionSnapshot(
@@ -238,6 +243,7 @@ final class WorkoutLoggerService {
             }
             let ex = LoggedExercise(exercise: entry.exercise, prefillSets: sets)
             ex.note = entry.note
+            ex.target = entry.target
             return ex
         }
         currentExerciseIndex = max(0, min(snapshot.currentExerciseIndex, max(0, exercises.count - 1)))
@@ -268,8 +274,11 @@ final class WorkoutLoggerService {
         guard let detail = await ExerciseService.shared.loadTemplateDetail(templateId: templateId) else { return }
         // Start each exercise empty — sets section begins blank, Last Session card shows history
         let orderedIds = detail.exercises.map { $0.exercise.id }
+        let targets = RoutineTargets.load(for: userId)[templateId]
         let loggedExercises = detail.exercises.map { pair in
-            LoggedExercise(exercise: pair.exercise, prefillSets: [])
+            let logged = LoggedExercise(exercise: pair.exercise, prefillSets: [])
+            logged.target = targets[pair.exercise.id] ?? (workoutType == "lift" ? SetTarget(sets: pair.templateExercise.default_sets) : nil)
+            return logged
         }
         exercises = loggedExercises.sorted {
             (orderedIds.firstIndex(of: $0.exercise.id) ?? 99) < (orderedIds.firstIndex(of: $1.exercise.id) ?? 99)

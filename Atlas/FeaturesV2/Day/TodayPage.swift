@@ -60,6 +60,12 @@ struct TodayPage: View {
     @State private var showsCalendar = false
     @State private var next: QuickDestination?
     @State private var asksUnlogged: UnloggedSession?
+    @State private var isPlanning = false
+    /// The session from the planner. It opens over the whole app, so the planner has to be gone first.
+    @State private var planned: WorkoutLoggerService?
+    /// The panel closed because someone scrolled on, and the page stays where they are.
+    @State private var isPutAway = false
+    private enum Place { case top, pentagon }
     @Environment(AppShell.self) private var shell: AppShell?
     @Environment(ShellSurface.self) private var surface: ShellSurface?
     @Environment(WorkoutSessionManager.self) private var workout: WorkoutSessionManager?
@@ -70,19 +76,32 @@ struct TodayPage: View {
     private var isTraining: Bool { workout?.isSessionActive == true || climb?.isSessionActive == true }
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: AtlasDesign.Space.section) {
-                DayTop(stores: stores, part: $part, wave: wave, openBody: { form = .readings })
-                TodaySections(stores: stores, isTraining: isTraining, open: { form = $0 }, unlogged: { asksUnlogged = $0 })
+        ScrollViewReader { page in
+            ScrollView {
+                VStack(spacing: AtlasDesign.Space.section) {
+                    TimelineView(.everyMinute) { DayLine(stores: stores, now: $0.date) }.id(Place.top)
+                    DayTop(stores: stores, part: $part, wave: wave, openBody: { form = .readings }).id(Place.pentagon)
+                    TodaySections(stores: stores, isTraining: isTraining, open: { form = $0 }, unlogged: { asksUnlogged = $0 }, start: start)
+                }
+                .padding(.horizontal, AtlasDesign.Space.gutter)
+                .padding(.bottom, part == nil ? AtlasDesign.Space.breakBetweenSections : 400)
+                .frame(maxWidth: AtlasDesign.Layout.readingWidth)
+                .frame(maxWidth: .infinity)
             }
-            .padding(.horizontal, AtlasDesign.Space.gutter)
-            .padding(.bottom, part == nil ? AtlasDesign.Space.breakBetweenSections : 260)
-            .frame(maxWidth: AtlasDesign.Layout.readingWidth)
-            .frame(maxWidth: .infinity)
+            // The panel needs the lower half, so the pentagon moves up to stay in sight.
+            .onChange(of: part) { old, new in
+                guard (old == nil) != (new == nil) else { return }
+                if new != nil { withAnimation(isStill ? nil : .smooth(duration: 0.28)) { page.scrollTo(Place.pentagon, anchor: UnitPoint(x: 0.5, y: 0.04)) } } else if !isPutAway { withAnimation(isStill ? nil : .smooth(duration: 0.28)) { page.scrollTo(Place.top, anchor: .bottom) } }
+                isPutAway = false
+            }
         }
         .scrollDismissesKeyboard(.immediately)
         .modifier(TabsAtTop(tab: .today))
-        .onScrollPhaseChange { _, phase in if phase == .interacting, part != nil, !type.isAccessibilitySize { close() } }
+        .onScrollPhaseChange { _, phase in
+            guard phase == .interacting, part != nil, !type.isAccessibilitySize else { return }
+            isPutAway = true
+            close()
+        }
         .refreshable { await shell?.refresh() }
         .foregroundStyle(AtlasDesign.Ink.primary)
         .atlasRoom()
@@ -107,6 +126,11 @@ struct TodayPage: View {
             .presentationDetents(form.isShort ? [.medium, .large] : [.large])
             .presentationBackground { AtlasRoom(isCalm: true) }
         }
+        .sheet(isPresented: $isPlanning, onDismiss: {
+            guard let logger = planned else { return }
+            planned = nil
+            begin(logger)
+        }) { SessionPlanner(stores: stores) { planned = $0 } }
         .sheet(item: $asksUnlogged) { UnloggedForm(stores: stores, session: $0).presentationBackground { AtlasRoom(isCalm: true) } }
         .onChange(of: part) { _, part in surface?.panel = part }
         .onChange(of: surface?.panel) { _, open in if open == nil, part != nil { part = nil } }
@@ -120,11 +144,8 @@ struct TodayPage: View {
             if !isStill { wave += 1 }
             HapticPlayer.shared.play(.success)
         }
-        .onChange(of: filled) { old, new in if new > old, stores.days.today.value?.isComplete != true { HapticPlayer.shared.play(.tick) } }
         .onChange(of: stores.days.today.value == nil, initial: true) { _, isEmpty in if !isEmpty { Speed.end(.start); Speed.end(.tab) } }
     }
-
-    private var filled: Int { stores.days.today.value?.corners.filter(\.isDone).count ?? 0 }
 
     private func close() { withAnimation(.smooth(duration: 0.24)) { part = nil } }
 
@@ -142,9 +163,20 @@ struct TodayPage: View {
         }
     }
 
+    private func start() { if isTraining { resume() } else { shell?.sheet = .startWorkout() } }
+
+    private func resume() { if workout?.isSessionActive == true { workout?.resume() } else { climb?.resume() } }
+
+    private func begin(_ logger: WorkoutLoggerService) {
+        if logger !== workout?.activeLogger { logger.startTimer() }
+        workout?.startSession(logger)
+    }
+
     private func run(_ action: PartAction) {
         switch action.kind {
-        case .resume: if workout?.isSessionActive == true { workout?.resume() } else { climb?.resume() }
+        case .resume: resume()
+        case .emptySession: begin(.open())
+        case .planSession: isPlanning = true
         case .start, .hangTimer: if let route = action.route { AppDeepLinkRouter.shared.go(to: route) }
         case .templates: shell?.sheet = .startWorkout()
         case .tickOffStep:
@@ -196,7 +228,7 @@ extension PartAction {
         case .sickOrInjured: .modes
         case .measurements: .readings
         case .typeOrDictate: .write
-        case .resume, .start, .templates, .hangTimer, .meals, .tickOffStep, .startGoal: nil
+        case .resume, .start, .emptySession, .planSession, .templates, .hangTimer, .meals, .tickOffStep, .startGoal: nil
         }
     }
 }
@@ -217,6 +249,18 @@ private struct DayTop: View {
                 DayPentagon(shape: shape, response: response, part: $part, wave: wave, lightsUp: true, canTap: stores.sharing.scope.canEdit)
                     .containerRelativeFrame(.vertical) { height, _ in tall(height) }
                     .frame(maxWidth: .infinity)
+                    .padding(.top, type.isAccessibilitySize ? 0 : 26)
+                    .overlay {
+                        if !type.isAccessibilitySize {
+                            PartNames(shape: shape) { name in
+                                guard stores.sharing.scope.canEdit else { return }
+                                HapticPlayer.shared.play(.tick)
+                                withAnimation(.smooth(duration: 0.28)) { part = part == name ? nil : name }
+                            }
+                        }
+                    }
+                    // Smaller while the panel is open, so the part that changes stays in sight above it.
+                    .scaleEffect(part == nil || type.isAccessibilitySize ? 1 : 0.86, anchor: .top)
                 Text(shape.words(taps: stores.sharing.scope.canEdit)).font(.title3).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity).contentTransition(.opacity).accessibilityIdentifier("day.sentence")
                 if case .offline = state {
@@ -235,6 +279,6 @@ private struct DayTop: View {
     /// A share of the whole screen. The room above the tabs changes when the bar makes way for the panel, and the pentagon has to stay where it is.
     private func tall(_ room: CGFloat) -> CGFloat {
         let screen = surface?.height ?? 0, large = type.isAccessibilitySize
-        return min(screen > 0 ? screen * (large ? 0.3 : 0.4) : room * (large ? 0.42 : 0.56), 460)
+        return min(screen > 0 ? screen * (large ? 0.3 : 0.36) : room * (large ? 0.42 : 0.5), 460)
     }
 }

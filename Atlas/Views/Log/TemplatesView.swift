@@ -74,13 +74,13 @@ struct TemplatesView: View {
                 .padding(.horizontal, Theme.Spacing.md)
             }
             .atlasBackground()
-            .navigationTitle("Templates")
+            .navigationTitle("Routines")
             .navigationBarTitleDisplayMode(.large)
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Menu {
                         Button { showCreateSheet = true } label: {
-                            Label("New Template", systemImage: "plus.rectangle")
+                            Label("New routine", systemImage: "plus.rectangle")
                         }
                         Button { newGroupName = ""; showCreateGroup = true } label: {
                             Label("New Group", systemImage: "folder.badge.plus")
@@ -111,7 +111,7 @@ struct TemplatesView: View {
                     .presentationBackground { AtlasRoom() }
             }
             .task { await service.loadTemplates(userId: userId) }
-            .alert("New Template Group", isPresented: $showCreateGroup) {
+            .alert("New routine group", isPresented: $showCreateGroup) {
                 TextField("e.g. Upper / Lower", text: $newGroupName)
                 Button("Create") {
                     let name = newGroupName.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -126,7 +126,7 @@ struct TemplatesView: View {
                 }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text("This creates an empty folder. Touch and hold any template card, then drag it onto the folder.")
+                Text("This creates an empty folder. Touch and hold any routine card, then drag it onto the folder.")
             }
             .alert(
                 "Couldn't Save Folder",
@@ -153,7 +153,7 @@ struct TemplatesView: View {
                 }
                 Button("Cancel", role: .cancel) { templateToDelete = nil }
             } message: {
-                Text("This will permanently delete the template and all its exercises.")
+                Text("This will permanently delete the routine and all its exercises.")
             }
         }
     }
@@ -184,7 +184,7 @@ struct TemplatesView: View {
                                 .font(Theme.Font.headline)
                                 .foregroundStyle(Theme.textPrimary)
                                 .lineLimit(1)
-                            Text(templates.isEmpty ? "Drop templates here" : "\(templates.count) template\(templates.count == 1 ? "" : "s")")
+                            Text(templates.isEmpty ? "Drop routines here" : "\(templates.count) routine\(templates.count == 1 ? "" : "s")")
                                 .font(Theme.Font.caption)
                                 .foregroundStyle(isDropTarget ? Theme.textPrimary : Theme.textSecondary)
                         }
@@ -198,7 +198,7 @@ struct TemplatesView: View {
                 .buttonStyle(.plain)
 
                 Menu {
-                    Button { groupToEdit = group } label: { Label("Manage Templates", systemImage: "checklist") }
+                    Button { groupToEdit = group } label: { Label("Manage routines", systemImage: "checklist") }
                     Button(role: .destructive) {
                         Task { await service.deleteTemplateGroup(id: group.id) }
                     } label: { Label("Delete Group", systemImage: "trash") }
@@ -230,7 +230,7 @@ struct TemplatesView: View {
                 if templates.isEmpty {
                     HStack(spacing: 8) {
                         Image(systemName: "arrow.down")
-                        Text("Touch and hold a template below, then drag it onto this folder")
+                        Text("Touch and hold a routine below, then drag it onto this folder")
                     }
                     .font(Theme.Font.caption)
                     .foregroundStyle(Theme.textSecondary)
@@ -378,7 +378,7 @@ struct TemplatesView: View {
 
     private var emptyState: some View {
         VStack(spacing: Theme.Spacing.sm) {
-            Text("No templates yet. Tap + to create your first workout template.")
+            Text("No routines yet. Tap + to create your first routine.")
                 .font(Theme.Font.callout)
                 .foregroundStyle(Theme.textSecondary)
                 .multilineTextAlignment(.center)

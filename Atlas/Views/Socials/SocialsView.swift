@@ -217,7 +217,7 @@ struct SocialsView: View {
 
     @ViewBuilder private var sharesList: some View {
         if social.pendingShares.isEmpty {
-            if !social.failed.contains(.shares) && !social.isLoading { EmptyPicture(picture: .weeks(Array(repeating: 0, count: 7), palette: Look.shared.palette), sentence: "Workouts, templates and meals that friends send you appear here.") }
+            if !social.failed.contains(.shares) && !social.isLoading { EmptyPicture(picture: .weeks(Array(repeating: 0, count: 7), palette: Look.shared.palette), sentence: "Workouts, routines and meals that friends send you appear here.") }
         } else {
             VStack(spacing: 0) {
                 ForEach(social.pendingShares) { share in

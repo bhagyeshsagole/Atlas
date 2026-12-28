@@ -7,8 +7,8 @@ struct TemplateShareReviewSheet: View {
     @State private var picking = false
 
     var body: some View {
-        ShareReview(share: share, title: "Review template", from: "From", accept: "Add to my templates", payload: .template(payload), canAccept: !payload.exercises.isEmpty && !payload.name.trimmed.isEmpty, userId: userId) {
-            Section("Name") { TextField("Template name", text: $payload.name) }
+        ShareReview(share: share, title: "Review routine", from: "From", accept: "Add to my routines", payload: .template(payload), canAccept: !payload.exercises.isEmpty && !payload.name.trimmed.isEmpty, userId: userId) {
+            Section("Name") { TextField("Routine name", text: $payload.name) }
             Section {
                 ForEach($payload.exercises) { $exercise in
                     Stepper(value: $exercise.default_sets, in: 1...20) {
@@ -21,7 +21,7 @@ struct TemplateShareReviewSheet: View {
                 .onDelete { payload.exercises.remove(atOffsets: $0) }
                 Button("Add an exercise", systemImage: "plus") { picking = true }
             } header: { Text("Exercises") } footer: {
-                Text(payload.exercises.isEmpty ? "Add at least one exercise to save this template." : "Swipe an exercise to remove it.")
+                Text(payload.exercises.isEmpty ? "Add at least one exercise to save this routine." : "Swipe an exercise to remove it.")
             }
         }
         .sheet(isPresented: $picking) {

@@ -13,7 +13,7 @@ enum DayPart: String, Codable, CaseIterable, Identifiable, Sendable {
 /// One entry in the panel of a part. The first one of a list is the main action, and the interface writes the words.
 struct PartAction: Hashable, Identifiable, Sendable {
     enum Kind: Hashable, Sendable {
-        case resume, start(Discipline), logWorkout, templates, hangTimer
+        case resume, start(Discipline), emptySession, planSession, logWorkout, templates, hangTimer
         case logMeal, mealPhoto, describeMeal, meals, setFoodTarget
         case intake(IntakeEntry.Kind)
         case logNight, chooseSleepDevice, bedtime
@@ -62,7 +62,7 @@ struct PartAction: Hashable, Identifiable, Sendable {
         case .training:
             // A timer and a running session belong to now. A past day only takes finished workouts.
             let sports = moment.sports.isEmpty ? [Discipline.lifting] : moment.sports
-            kinds = !moment.isToday ? [.logWorkout] : (moment.isInSession ? [.resume] : sports.map(Kind.start)) + [.logWorkout, .templates, .hangTimer]
+            kinds = !moment.isToday ? [.logWorkout] : (moment.isInSession ? [.resume] : sports.map(Kind.start) + [.emptySession, .planSession]) + [.logWorkout, .templates, .hangTimer]
         case .goalStep:
             kinds = (moment.hasGoal ? [.tickOffStep] : [.startGoal]) + [.logWeight] + (moment.checklist.map { [.checklist($0)] } ?? [])
         case .body:

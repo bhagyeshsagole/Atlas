@@ -168,6 +168,9 @@ struct RecoveryPage: View {
             }
             if case .insufficientData = model.score { DotView(picture: dots).frame(maxWidth: .infinity, maxHeight: 150).accessibilityHidden(true) }
             AtlasSection("Today’s readings") { VStack(spacing: 0) { VitalLinks(model: model, now: now, editable: stores.sharing.scope.canEdit) } }
+            AtlasSection("What they are") {
+                VStack(alignment: .leading, spacing: 14) { ForEach(levels.compactMap(\.vital.meaning), id: \.self) { Text($0) } }.foregroundStyle(AtlasDesign.Ink.secondary)
+            }
             VStack(spacing: 0) {
                 StrapDayLink(stores: stores, now: now)
                 NavigationLink { SleepPage(stores: stores, now: now) } label: { AtlasRow("Sleep and bedtime", opens: true) }
@@ -189,11 +192,11 @@ struct RecoveryPage: View {
                             Spacer()
                             Text(now.formatted(date: .long, time: .omitted)).foregroundStyle(AtlasDesign.Ink.secondary)
                         }
-                        DotPicture.Still(picture: dots, use: DisplayUse.now(false))
+                        DotPicture.still(dots)
                         RecoverySummary(value: value)
                     }
                     .padding(28).frame(width: 380).foregroundStyle(AtlasDesign.Ink.primary).background { AtlasRoom() }
-                    let renderer = ImageRenderer(content: snapshot.environment(\.colorScheme, .light))
+                    let renderer = ImageRenderer(content: snapshot.asPicture())
                     renderer.scale = 3
                     picture = renderer.uiImage
                     error = picture == nil
@@ -231,6 +234,16 @@ extension Confidence {
 }
 
 extension Vital {
+    /// What the reading is, for someone who sees it for the first time.
+    var meaning: String? {
+        switch self {
+        case .hrvSDNN, .hrvRMSSD: BodyResponse.Sign.hrv.meaning
+        case .sleepHours: nil
+        case .restingHeartRate: BodyResponse.Sign.restingPulse.meaning
+        case .respiratoryRate: BodyResponse.Sign.breathing.meaning
+        }
+    }
+
     /// For small places under a picture.
     var shortName: String {
         switch self {
@@ -292,6 +305,7 @@ struct VitalPage: View {
                         Figure(value: reading?.value.map(vital.amount) ?? "Nothing", note: reading?.name)
                         Text(sentence(reading?.value)).font(.title3)
                     }
+                    if let meaning = vital.meaning { Text(meaning).foregroundStyle(AtlasDesign.Ink.secondary) }
                 }
             }
             Picker("Period", selection: $span) {

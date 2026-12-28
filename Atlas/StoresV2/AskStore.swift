@@ -33,6 +33,8 @@ final class AskStore {
     var photos: [UUID: Data] = [:]
     /// Atlas is turning a text into entries, not answering a question.
     var isLogging = false
+    /// A session is being planned.
+    var isPlanning = false
     let past: AskHistory
 
     /// When the person allowed the question, and the training and food numbers it needs, to go to the assistant.
@@ -145,12 +147,12 @@ final class AskStore {
     /// The answer on the page becomes an earlier one, and the place for the next is free.
     func moveOn() {
         if case .answered(let answer) = state { earlier.append(answer) }
-        (state, isLogging) = (.idle, false)
+        (state, isLogging, isPlanning) = (.idle, false, false)
     }
 
     func begin(_ question: String) {
         if asked >= Self.questions { (tools, messages, asked) = (nil, [], 0) }
-        (state, isLogging) = (.working(nil), false)
+        (state, isLogging, isPlanning) = (.working(nil), false, false)
         running = Task { await answer(question) }
     }
 
@@ -183,14 +185,14 @@ final class AskStore {
     func stop() {
         guard isWorking else { return }
         running?.cancel()
-        isLogging = false
+        (isLogging, isPlanning) = (false, false)
         state = earlier.popLast().map(State.answered) ?? .idle
     }
 
     func startOver() {
         running?.cancel()
         (running, tools, messages, earlier, state) = (nil, nil, [], [], .idle)
-        (asked, pending, photos, isLogging, thread) = (0, nil, [:], false, UUID())
+        (asked, pending, photos, isLogging, isPlanning, thread) = (0, nil, [:], false, false, UUID())
     }
 
     /// Works on a copy of the conversation. A question that fails, gets stopped or needs care leaves no trace in it.
@@ -376,6 +378,12 @@ final class AskStore {
         // A strap that the chat may not read stays out of its questions too.
         if healthAllowed != nil, !stores.recovery.readsStrap || stores.strap.uses.contains(.ask) { days[.sleep] = known.count { $0.sleepHours != nil } }
         return AskNext.first(days, hasGoal: !stores.goals.plans.isEmpty, mostTrained: mostTrained)
+    }
+
+    /// What the rotating suggestions are made of.
+    var ideaFacts: ChatIdeas.Facts {
+        ChatIdeas.Facts(hour: context.calendar.component(.hour, from: context.now()), mass: stores.strength.unit, miles: miles(), meals: usualMeals(3).map(\.name), lift: mostTrained,
+                        questions: suggestions, hasNight: stores.days.known.contains { $0.day == DayStamp(context.now(), calendar: context.calendar) && $0.sleepHours != nil })
     }
 
     /// One look at the stores for a whole question.

@@ -47,6 +47,7 @@ struct ProgressPage: View {
     var body: some View {
         AtlasPage {
             map
+            ThenAndNowBox(stores: stores)
             lifts
             links
         }
@@ -73,27 +74,39 @@ struct ProgressPage: View {
         return "Log your lifts, and this body fills with what gets stronger."
     }
 
+    /// The dates that the body compares: the first session of the last sixteen weeks, and today.
+    private var period: String? {
+        guard !marks.isEmpty, let since = Calendar.current.date(byAdding: .day, value: -MuscleMark.days, to: .now),
+              let first = stores.history.current.sets.lazy.map(\.date).filter({ $0 > since }).min(), !Calendar.current.isDateInToday(first) else { return nil }
+        return "Your strength today against your first sessions since \(GoalWords.pastDate(first)), muscle by muscle. Front on the left, back on the right."
+    }
+
     @ViewBuilder private var map: some View {
         let palette = Look.shared.palette, chosen = marks.first { $0.muscle == muscle }
-        VStack(spacing: AtlasDesign.Space.inset) {
+        VStack(alignment: .leading, spacing: AtlasDesign.Space.inset) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(sentence).font(.title2.weight(.medium)).fixedSize(horizontal: false, vertical: true)
+                if let period { Text(period).font(.subheadline).foregroundStyle(AtlasDesign.Ink.secondary).fixedSize(horizontal: false, vertical: true) }
+            }
             BodyPicture(picture: .strength(marks, palette: palette), muscle: $muscle) { name in "\(name.athleteTitle), \(marks.first { $0.muscle == name }?.words ?? "no sessions yet")" }
-                .frame(maxWidth: .infinity).containerRelativeFrame(.vertical) { height, _ in min(height * 0.5, 420) }
+                .frame(maxWidth: .infinity).containerRelativeFrame(.vertical) { height, _ in min(height * 0.46, 400) }
+            BodyLegend(marks: marks)
             if let muscle {
-                VStack(spacing: 4) {
+                VStack(alignment: .leading, spacing: 4) {
                     Text(muscle.athleteTitle).font(AtlasDesign.TypeStyle.support).foregroundStyle(AtlasDesign.Ink.secondary)
                     Text(chosen?.words ?? "No sessions yet").font(.title3)
                     if let chosen {
                         Text("\(Words.tenth(chosen.hardSets)) hard sets in seven days, about \(Words.whole(chosen.rested * 100))% rested").font(AtlasDesign.TypeStyle.support).foregroundStyle(AtlasDesign.Ink.secondary)
                     }
                 }
-                .multilineTextAlignment(.center).frame(maxWidth: .infinity).accessibilityElement(children: .combine)
+                .frame(maxWidth: .infinity, alignment: .leading).accessibilityElement(children: .combine)
             } else {
-                Text(sentence).font(.title3).multilineTextAlignment(.center).frame(maxWidth: .infinity)
+                Text("Tap a muscle to see the lifts behind it.").font(.subheadline).foregroundStyle(AtlasDesign.Ink.secondary)
             }
         }
         if let chosen, !chosen.lifts.isEmpty {
-            AtlasSection("Lifts for \(chosen.muscle.lowercased())") {
-                VStack(spacing: 0) {
+            AtlasBox("Lifts for \(chosen.muscle.lowercased())") {
+                RowStack {
                     ForEach(chosen.lifts) { lift in
                         NavigationLink { LiftProgress(stores: stores, id: lift.exercise) } label: {
                             AtlasRow(lift.name, detail: "\(lift.sessions) \(lift.sessions == 1 ? "session" : "sessions")" + (lift.bestKg.map { ", best about \(GoalWords.load($0, stores))" } ?? ""),
@@ -110,49 +123,53 @@ struct ProgressPage: View {
     // MARK: - Rankings
 
     @ViewBuilder private var lifts: some View {
-        AtlasSection("Squat, bench press, deadlift") {
-            VStack(spacing: 0) { ForEach(BigLift.allCases, id: \.self) { RankRow(stores: stores, lift: $0) } }
+        AtlasBox("Against other lifters") {
+            RowStack { ForEach(BigLift.allCases, id: \.self) { RankRow(stores: stores, lift: $0) } }
         } more: { NavigationLink("All lifts") { StrengthPage(stores: stores) } }
     }
 
     // MARK: - Everything else
 
     private var links: some View {
-        VStack(alignment: .leading, spacing: AtlasDesign.Space.section) {
-            AtlasSection("Training") {
-                VStack(spacing: 0) {
-                    NavigationLink(value: AppShell.Page.history) { AtlasRow("Workout history", value: count(stores.history.current.workouts.count), opens: true) }.accessibilityIdentifier("progress.history")
-                    NavigationLink { TrainingWeek(stores: stores) } label: { AtlasRow("Training load", detail: "This week against your usual", opens: true) }
-                    NavigationLink { MuscleWeekPage(stores: stores) } label: { AtlasRow("Muscle week", detail: "Hard sets of the last seven days", opens: true) }
+        VStack(alignment: .leading, spacing: AtlasDesign.Space.group) {
+            AtlasBox("Training") {
+                RowStack {
+                    NavigationLink(value: AppShell.Page.history) { row("Workout history", nil, "clock.arrow.circlepath", value: count(stores.history.current.workouts.count)) }.accessibilityIdentifier("progress.history")
+                    NavigationLink { TrainingWeek(stores: stores) } label: { row("Training load", "This week against your usual", "chart.bar") }
+                    NavigationLink { MuscleWeekPage(stores: stores) } label: { row("Muscle week", "Hard sets of the last seven days", "figure.arms.open") }
                     if let shell {
-                        NavigationLink { StatsView(vm: shell.progress) } label: { AtlasRow("Activity calendar", detail: "Workouts and meals by month", opens: true) }.accessibilityIdentifier("progress.calendar")
-                        NavigationLink { LiftingDetailScreen(vm: shell.progress, userId: shell.account) } label: { AtlasRow("Lifting", detail: "Volume, sessions and records", opens: true) }
-                        NavigationLink { RunningDetailScreen(vm: shell.progress, userId: shell.account) } label: { AtlasRow("Running", detail: "Distance, pace and goals", opens: true) }
+                        NavigationLink { StatsView(vm: shell.progress) } label: { row("Activity calendar", "Workouts and meals by month", "calendar") }.accessibilityIdentifier("progress.calendar")
+                        NavigationLink { LiftingDetailScreen(vm: shell.progress, userId: shell.account) } label: { row("Lifting", "Volume, sessions and records", "dumbbell") }
+                        NavigationLink { RunningDetailScreen(vm: shell.progress, userId: shell.account) } label: { row("Running", "Distance, pace and goals", "figure.run") }
                     }
-                    if shows([.bouldering, .ropeClimbing]) { NavigationLink { GradePage(stores: stores) } label: { AtlasRow("Climbing", detail: "Grade pyramid and hands", opens: true) } }
+                    if shows([.bouldering, .ropeClimbing]) { NavigationLink { GradePage(stores: stores) } label: { row("Climbing", "Grade pyramid and hands", "figure.climbing") } }
                     EnduranceLinks(stores: stores)
                 }
             }
-            AtlasSection("Body and food") {
-                VStack(spacing: 0) {
-                    NavigationLink { RecoveryPage(stores: stores) } label: { AtlasRow("Recovery", detail: "HRV, pulse and breathing against your normal", opens: true) }
-                    NavigationLink { SleepPage(stores: stores) } label: { AtlasRow("Sleep", detail: "The last 14 nights", opens: true) }
-                    NavigationLink { WeightPage(stores: stores) } label: { AtlasRow("Weight", detail: "Your trend and what you use", opens: true) }
+            AtlasBox("Body and food") {
+                RowStack {
+                    NavigationLink { RecoveryPage(stores: stores) } label: { row("Recovery", "HRV, pulse and breathing against your normal", "waveform.path.ecg", .hrv) }
+                    NavigationLink { SleepPage(stores: stores) } label: { row("Sleep", "The last 14 nights", "moon", .sleep) }
+                    NavigationLink { WeightPage(stores: stores) } label: { row("Weight", "Your trend and what you use", "scalemass", .goalStep) }
                     if let shell {
-                        NavigationLink { NutritionDetailScreen(userId: shell.account, vm: shell.progress) } label: { AtlasRow("Food", detail: "Energy and protein over time", opens: true) }
-                        NavigationLink { RecoveryDetailScreen(vm: shell.progress, userId: shell.account) } label: { AtlasRow("Health trends", detail: "Charts from Apple Health", opens: true) }
+                        NavigationLink { NutritionDetailScreen(userId: shell.account, vm: shell.progress) } label: { row("Food", "Energy and protein over time", "fork.knife", .energy) }
+                        NavigationLink { RecoveryDetailScreen(vm: shell.progress, userId: shell.account) } label: { row("Health trends", "Charts from Apple Health", "heart", .hrv) }
                     }
                 }
             }
-            AtlasSection("Looking back") {
-                VStack(spacing: 0) {
-                    NavigationLink { TrainingReview(stores: stores) } label: { AtlasRow("Month and year in review", opens: true) }
-                    if let shell { NavigationLink { StreakDetailScreen(vm: shell.progress) } label: { AtlasRow("Weeks in a row", opens: true) } }
-                    NavigationLink { StudioPage(stores: stores) } label: { AtlasRow("Atlas Studio", detail: "Pictures of your training to share", opens: true) }
+            AtlasBox("Looking back") {
+                RowStack {
+                    NavigationLink { TrainingReview(stores: stores) } label: { row("Month and year in review", nil, "calendar.badge.clock") }
+                    if let shell { NavigationLink { StreakDetailScreen(vm: shell.progress) } label: { row("Weeks in a row", nil, "flame", .energy) } }
+                    NavigationLink { StudioPage(stores: stores) } label: { row("Atlas Studio", "Pictures of your training to share", "photo", .goalStep) }
                 }
             }
         }
         .buttonStyle(PressStyle())
+    }
+
+    private func row(_ title: String, _ detail: String?, _ symbol: String, _ role: DotRole = .training, value: String? = nil) -> some View {
+        AtlasRow(title, detail: detail, value: value, opens: true) { PartBadge(role: role, symbol: symbol, size: 34) }
     }
 
     private func shows(_ sports: [Discipline]) -> Bool { sports.contains { stores.today.disciplines.shows($0) } }
@@ -169,15 +186,24 @@ struct RankRow: View {
         NavigationLink { RankPage(stores: stores, lift: lift) } label: {
             switch state {
             case .ranked(let rank):
-                AtlasRow(lift.title, detail: rank.next.map { "\(GoalWords.load($0.kg, stores)) passes \(Words.whole($0.share * 100))% of your group" } ?? "At the top of the table", value: GoalWords.load(rank.oneRepMaxKg, stores), opens: true) {
-                    DotPicture.Still(picture: .bar(rank.ahead.lowerBound, .training, dots: 10, rows: 2, palette: Look.shared.palette), use: DisplayUse.now(false)).frame(width: 74).accessibilityHidden(true)
+                AtlasRow(lift.title, detail: "Ahead of \(Words.whole(rank.ahead.lowerBound * 100)) to \(Words.whole(rank.ahead.upperBound * 100))% of people your size who compete", opens: true) {
+                    DotPicture.still(.bar(rank.ahead.lowerBound, .training, dots: 10, rows: 2, palette: Look.shared.palette)).frame(width: 74).accessibilityHidden(true)
                 }
-            case .needs:
-                let best = stores.strength.recentBest(lift)
-                AtlasRow(lift.title, detail: best.kg == nil ? "No recent sets" : "Best of the last weeks", value: best.kg.map { GoalWords.load($0, stores) }, opens: true)
+            case .needs(let missing): AtlasRow(lift.title, detail: missing.first.map(needs) ?? "No comparison yet", opens: true)
             }
         }
         .buttonStyle(PressStyle())
+    }
+
+    private func needs(_ missing: LiftRank.Missing) -> String {
+        switch missing {
+        case .sex: "Say which group to compare you with"
+        case .birthYear: "Needs your year of birth"
+        case .bodyweight: "Needs a recent body weight"
+        case .sessions(let left): "\(left) more \(left == 1 ? "session" : "sessions") until it can be compared"
+        case .under18: "Only for adults. Your own progress is inside"
+        case .noCrowd: "Too few people of your age and weight compete"
+        }
     }
 }
 

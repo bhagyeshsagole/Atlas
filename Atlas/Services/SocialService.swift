@@ -584,7 +584,7 @@ final class SocialService {
             .execute()
             .value) ?? []
 
-        let nameMap = Dictionary(uniqueKeysWithValues: exercises.map { ($0.id, $0.name) })
+        let nameMap = Dictionary(exercises.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
         return sets.map { s in
             FriendWorkoutSet(exercise_name: nameMap[s.exercise_id] ?? "Exercise",
                              set_number: s.set_number,

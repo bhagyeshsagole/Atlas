@@ -83,6 +83,7 @@ enum AskWords {
             case nil: "I found nothing to log in this."
             }
         case .partOfLog: "I couldn’t read one part of this. Check what is missing."
+        case .noRoutine: "No session came back for this. Name the muscles or exercises you want, and the time you have."
         }
     }
 
@@ -177,6 +178,20 @@ extension AskMetric {
         case .strain, .workouts, .trainingMinutes, .load, .sets, .lifted, .distance, .climbs: .training
         }
     }
+    var symbol: String {
+        switch self {
+        case .sleep: "moon"
+        case .hrv, .strapRecovery: "waveform.path.ecg"
+        case .restingPulse: "heart"
+        case .breathing: "lungs"
+        case .energy, .protein: "fork.knife"
+        case .water, .caffeine: "drop"
+        case .weight: "scalemass"
+        case .distance: "figure.run"
+        case .strain, .workouts, .trainingMinutes, .load, .sets, .lifted, .climbs: "dumbbell"
+        }
+    }
+
     /// Readings that go up and down around a level. The others start at the ground.
     var isLevel: Bool { [.hrv, .restingPulse, .breathing, .weight].contains(self) }
 }

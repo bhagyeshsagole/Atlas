@@ -18,7 +18,7 @@ enum MealPermissionKind: String, Sendable {
         case .camera:
             "Atlas uses the camera only when you take a meal photo, so it can estimate foods and nutrition faster."
         case .voiceDictation:
-            "Atlas uses speech recognition and the microphone only while you dictate a meal description."
+            "Atlas uses speech recognition and the microphone only while you speak. It writes your words into the text, and you can change them."
         }
     }
 

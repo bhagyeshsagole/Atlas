@@ -1173,7 +1173,7 @@ struct WorkoutDetailView: View {
 struct GoalBar: View {
     let share: Double
     var role = DotRole.training
-    var body: some View { DotPicture.Still(picture: .bar(min(max(share, 0), 1), role, dots: 10, rows: 2, palette: Look.shared.palette), use: DisplayUse.now(false)).frame(width: 74, height: 16).accessibilityHidden(true) }
+    var body: some View { DotPicture.still(.bar(min(max(share, 0), 1), role, dots: 10, rows: 2, palette: Look.shared.palette)).frame(width: 74, height: 16).accessibilityHidden(true) }
 }
 
 // MARK: - AtlasSetRow (Supabase decode)

@@ -22,12 +22,12 @@ struct TemplateDetailView: View {
 
         var failure: String {
             switch self {
-            case .load: "Couldn’t load this template."
+            case .load: "Couldn’t load this routine."
             case .add: "Couldn’t add the exercise."
             case .remove: "Couldn’t remove the exercise."
             case .reorder: "Couldn’t save the new order."
-            case .rename: "Couldn’t rename this template."
-            case .delete: "Couldn’t delete this template."
+            case .rename: "Couldn’t rename this routine."
+            case .delete: "Couldn’t delete this routine."
             }
         }
     }
@@ -59,8 +59,8 @@ struct TemplateDetailView: View {
             Group {
                 if let problem { LoadRetry(problem.failure) { await perform(problem) } }
                 if exercises.isEmpty {
-                    if isLoading { Text("Loading the template").foregroundStyle(AtlasDesign.Ink.secondary) } else if !templateName.isEmpty {
-                        EmptyPicture(picture: pattern, sentence: "Add the exercises you want in this template.", action: "Add an exercise") { showExercisePicker = true }
+                    if isLoading { Text("Loading the routine").foregroundStyle(AtlasDesign.Ink.secondary) } else if !templateName.isEmpty {
+                        EmptyPicture(picture: pattern, sentence: "Add the exercises you want in this routine.", action: "Add an exercise") { showExercisePicker = true }
                     }
                 } else {
                     lead
@@ -95,7 +95,7 @@ struct TemplateDetailView: View {
         .navigationTitle(templateName).pageSubtitle(templateName.isEmpty ? "" : kind).navigationBarTitleDisplayMode(.inline)
         .toolbar { if !templateName.isEmpty { toolbarItems } }
         .disabled(busy)
-        .alert("This template was deleted.", isPresented: $deleted) {
+        .alert("This routine was deleted.", isPresented: $deleted) {
             Button("Close") { dismiss() }
         }
         .task { await perform(.load) }
@@ -107,7 +107,7 @@ struct TemplateDetailView: View {
                 Task { await perform(.add(picked.id)) }
             }
         }
-        .alert("Rename the template", isPresented: $showRenameAlert) {
+        .alert("Rename the routine", isPresented: $showRenameAlert) {
             TextField("Name", text: $newName)
             Button("Save") { Task { await perform(.rename(newName.trimmed)) } }
             Button("Cancel", role: .cancel) {}
@@ -147,7 +147,7 @@ struct TemplateDetailView: View {
                         newName = templateName
                         showRenameAlert = true
                     }
-                    Button("Delete template", systemImage: "trash", role: .destructive) { showDeleteTemplateAlert = true }
+                    Button("Delete routine", systemImage: "trash", role: .destructive) { showDeleteTemplateAlert = true }
                 }
             }
         }

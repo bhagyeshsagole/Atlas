@@ -15,7 +15,7 @@ extension GoalFacts {
                 return item(evening, from: time(bed - Goal.windDown, on: evening), to: time(bed, on: evening))
             }
         }
-        guard !goal.kind.isDaily, !step.isDone, step.reason != .rest, let usualStart = usualStarts[goal.kind.discipline] else { return [] }
+        guard !goal.kind.isDaily, !step.isDone, !step.reason.isRest, let usualStart = usualStarts[goal.kind.discipline] else { return [] }
         let start = time(usualStart, on: today)
         return [item(today, from: start.addingTimeInterval(-3_600), to: start.addingTimeInterval(3_600))]
     }

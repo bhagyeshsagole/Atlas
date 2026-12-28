@@ -3,16 +3,6 @@
     {
       "filename" : "launch-logo.svg",
       "idiom" : "universal"
-    },
-    {
-      "appearances" : [
-        {
-          "appearance" : "luminosity",
-          "value" : "dark"
-        }
-      ],
-      "filename" : "launch-logo-dark.svg",
-      "idiom" : "universal"
     }
   ],
   "info" : {

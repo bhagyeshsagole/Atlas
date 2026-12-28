@@ -3,7 +3,7 @@ import HealthKit
 import SwiftUI
 
 struct PermissionFlow: View {
-    enum Step { case health, about, notifications }
+    enum Step { case health, about, background, notifications }
 
     let account: UUID
     @Environment(AuthViewModel.self) private var auth
@@ -25,11 +25,13 @@ struct PermissionFlow: View {
                     Task {
                         await stores?.preferences.fillFromHealth()
                         guard step == .health, current else { return }
-                        step = AboutPrimer.isNeeded(stores) ? .about : .notifications
+                        step = AboutPrimer.isNeeded(stores) ? .about : afterAbout
                     }
                 }
             case .about:
                 if let stores { AboutPrimer(stores: stores, onContinue: leaveAbout) } else { AtlasRoom().onAppear(perform: leaveAbout) }
+            case .background:
+                if let stores { BackgroundPrimer(stores: stores, onContinue: leaveBackground) } else { AtlasRoom().onAppear(perform: leaveBackground) }
             case .notifications:
                 NotificationPrimer(onContinue: finish)
             }
@@ -40,6 +42,13 @@ struct PermissionFlow: View {
 
     private func leaveAbout() {
         guard step == .about, current else { return }
+        step = afterAbout
+    }
+
+    private var afterAbout: Step { BackgroundPrimer.isNeeded(stores) ? .background : .notifications }
+
+    private func leaveBackground() {
+        guard step == .background, current else { return }
         step = .notifications
     }
 
@@ -133,6 +142,8 @@ struct PermissionPage<Details: View, Note: View, Actions: View>: View {
     let picture: DotPicture
     let title: LocalizedStringKey
     let introduction: LocalizedStringKey
+    /// Long pages keep their buttons in view at every text size.
+    var keepsActions = false
     @ViewBuilder let details: () -> Details
     @ViewBuilder let note: () -> Note
     @ViewBuilder let actions: () -> Actions
@@ -140,7 +151,7 @@ struct PermissionPage<Details: View, Note: View, Actions: View>: View {
     @Environment(\.horizontalSizeClass) private var width
     @Environment(\.dynamicTypeSize) private var type
     @Environment(\.verticalSizeClass) private var height
-    private var scrollChoices: Bool { type.isAccessibilitySize || height == .compact }
+    private var scrollChoices: Bool { !keepsActions && (type.isAccessibilitySize || height == .compact) }
     private typealias Space = AtlasDesign.Space
     private var gutter: CGFloat { AtlasDesign.Layout.gutter(for: width) }
 
@@ -164,13 +175,18 @@ struct PermissionPage<Details: View, Note: View, Actions: View>: View {
             .frame(maxWidth: .infinity)
         }
         .safeAreaBar(edge: .bottom, spacing: 0) {
-            if !scrollChoices { choices.padding(.horizontal, gutter).padding(.vertical, Space.related).frame(maxWidth: .infinity) }
+            if !scrollChoices {
+                choices.padding(.horizontal, gutter).padding(.vertical, Space.related).frame(maxWidth: .infinity)
+                    // Light and dark tiles pass below, so the words on these buttons need a ground of their own.
+                    .background { if keepsActions { Look.shared.room.base.color.ignoresSafeArea().overlay(alignment: .top) { AtlasDesign.Ink.rule.frame(height: 0.5) } } }
+            }
         }
         .atlasRoom()
     }
 
     private var choices: some View {
-        VStack(spacing: Space.tight, content: actions)
+        // Beside each other on a phone held sideways, where height is short.
+        (height == .compact ? AnyLayout(HStackLayout(spacing: Space.tight)) : AnyLayout(VStackLayout(spacing: Space.tight))) { actions() }
             .frame(maxWidth: AtlasDesign.Layout.formWidth)
     }
 }

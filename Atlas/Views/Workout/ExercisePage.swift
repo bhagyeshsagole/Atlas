@@ -38,11 +38,12 @@ struct ExercisePage: View {
             VStack(alignment: .leading, spacing: 16) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(exercise.name).font(AtlasDesign.TypeStyle.masthead).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
-                    Text("\(exercise.muscleGroupDisplay), \(exercise.categoryDisplay.lowercasedFirst)").font(AtlasDesign.TypeStyle.support).foregroundStyle(AtlasDesign.Ink.secondary)
+                    Text("\(exercise.muscleGroupDisplay), \(exercise.styleDisplay.lowercasedFirst)").font(AtlasDesign.TypeStyle.support).foregroundStyle(AtlasDesign.Ink.secondary)
                 }
                 DotView(picture: .reps(logged.map { ($0.reps ?? 0, $0.isWarmup) }, last: last?.sets.map { $0.reps ?? 0 } ?? [], palette: Look.shared.palette), lightsUp: true)
                     .frame(maxWidth: .infinity, maxHeight: 190)
                     .accessibilityElement().accessibilityLabel(meaning).accessibilityAddTraits(.isImage)
+                if let target = loggedEx.target { planned(target) }
                 if let stores { NextSetTarget(stores: stores, logger: logger, exercise: loggedEx, details: $details) }
                 if let tip = logger.sessionTipCache[exercise.id] { Text(tip.text).font(.title3).fixedSize(horizontal: false, vertical: true) }
             }
@@ -75,6 +76,13 @@ struct ExercisePage: View {
     private var meaning: String {
         guard !logged.isEmpty else { return last == nil ? "No sets yet" : "No sets yet. The small dots show last time." }
         return "\(logged.count) \(logged.count == 1 ? "set" : "sets"): " + logged.map { "\($0.reps ?? 0)" }.joined(separator: ", ") + " reps"
+    }
+
+    /// What the routine asks for, and how much of it is done.
+    private func planned(_ target: SetTarget) -> some View {
+        let done = logged.count(where: { !$0.isWarmup }), each = target.seconds.map { " of \($0) s" } ?? target.reps.map { " of \($0)" } ?? ""
+        return Label(done >= target.sets ? "All \(target.sets) planned sets are done" : "Planned: \(target.sets) \(target.sets == 1 ? "set" : "sets")\(each)" + (done > 0 ? ", \(target.sets - done) to go" : ""), systemImage: done >= target.sets ? "checkmark" : "list.bullet.clipboard")
+            .font(.headline).accessibilityIdentifier("exercise.planned")
     }
 
     // MARK: - Sets

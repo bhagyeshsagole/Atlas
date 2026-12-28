@@ -109,7 +109,9 @@ struct LiftSessionTools: View {
         }
         guard replaceable, let item = service.exercises.first(where: { $0.id == option.id }),
               let index = logger.exercises.firstIndex(where: { $0.id == exercise.id }) else { failed = true; return }
-        logger.exercises[index] = LoggedExercise(exercise: item, prefillSets: [])
+        let swapped = LoggedExercise(exercise: item, prefillSets: [])
+        swapped.target = exercise.target
+        logger.exercises[index] = swapped
         logger.saveSnapshot()
         HapticPlayer.shared.play(.confirm)
         tool = nil

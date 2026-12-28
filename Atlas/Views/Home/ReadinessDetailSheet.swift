@@ -66,7 +66,7 @@ struct ReadinessDetailSheet: View {
     private func share(_ score: HealthMetrics.ReadinessScore) {
         let snapshot = RecoveryShareCard(score: score, scoreColor: score.uiColor, scoreSubtitle: summary(score),
                                          whatToDoTitle: "Today’s plan", whatToDoBody: guidance(score))
-        let renderer = ImageRenderer(content: snapshot.frame(width: 360).padding(24).background(Theme.background))
+        let renderer = ImageRenderer(content: snapshot.frame(width: 360).padding(24).background(Theme.background).asPicture())
         renderer.scale = 3
         shareImage = renderer.uiImage
         shareFailed = shareImage == nil

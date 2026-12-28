@@ -71,7 +71,7 @@ struct DaySources: Equatable, Sendable {
     /// The meals of each day. `facts` say where a day happened.
     func meals(_ facts: [DayStamp: DayFacts]) -> [DayStamp: [MealMemory.Item]] {
         let home = calendar.timeZone.identifier, away = facts.values.filter { $0.zone != home }
-        let zones = Dictionary(uniqueKeysWithValues: away.map { ($0.day, $0.zone) })
+        let zones = Dictionary(away.map { ($0.day, $0.zone) }, uniquingKeysWith: { first, _ in first })
         return Dictionary(grouping: meals) { day(of: $0.date, zones: zones) }
     }
 
